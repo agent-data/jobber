@@ -1,8 +1,9 @@
-## What & why
+## What changes for users?
 
-## Checklist
-- [ ] `python3 -m pytest -q` passes (0 failed)
-- [ ] `python3 scripts/doc_lint.py --root .` is clean
-- [ ] `python3 scripts/philosophy_guard.py --root .` is clean
-- [ ] Scoped Conventional-Commit messages
-- [ ] No numeric scores / budget / credit knobs; no PII in `examples/` or any skill's `templates/`
+## How did you verify it?
+
+Include the commands, observed results, skipped checks and remaining limits. Leave out personal data, job records, credentials and private logs.
+
+## Does this change setup, costs or data access?
+
+Describe any effect on existing installations, instructions or external services.

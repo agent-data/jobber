@@ -1,0 +1,234 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { directBases, publicBase } from '../models/direct-endpoints.mjs';
+import { generationRoute, memorySetup } from './managed-memory.mjs';
+import { notificationDestination } from '../notifications/destination.mjs';
+import { hermesSecret } from '../notifications/hermes-configuration.mjs';
+import { modelDefaults, modelsFromSettings, updateSettings, validateModelSettings } from '../models/settings.mjs';
+
+if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
+export const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
+export const configPath = join(home, 'config.json');
+export const envPath = join(home, '.env');
+const processKeys = new Set(Object.keys(process.env));
+export const fromShell = key => processKeys.has(key);
+if (existsSync(envPath)) process.loadEnvFile(envPath);
+process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== undefined);
+
+// Eve loads project files after Jobber has resolved the process and private
+// environment. Protect the absence of a quick override and each direct key’s
+// destination during start and dev. See docs/model-controls.md.
+export function eveEnvironment() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(JOBBER_LINQ_|LINQ_TOKEN$|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
+  // Eve protects even an empty inherited value from project files. The Find
+  // client omits an empty base so SDK 0.3.0 supplies its own default.
+  // https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/internal/development-environment.ts#L144-L168
+  env.AGENT_DATA_BASE_URL ??= '';
+  for (const [provider, standard] of Object.entries(directBases)) {
+    const key = provider.toUpperCase() + '_API_KEY';
+    const base = provider.toUpperCase() + '_BASE_URL';
+    if (!env[key]) continue;
+    if (!publicBase(provider, env[base]) && processKeys.has(key) !== processKeys.has(base))
+      throw new Error(`Set ${base} and ${key} together in the same private environment before launching Jobber.`);
+    env[base] ??= standard;
+  }
+  return env;
+}
+
+export function defaults() {
+  return {
+    models: {
+      ...modelDefaults(),
+      importedFrom: null,
+      quick: undefined,
+    },
+    workspace: join(home, 'workspace'),
+    memory: { namespace: 'jobber-personal', scope: 'personal' },
+    runtime: { port: 3000, workflowData: join(home, 'workflow') },
+    // An unavailable host zone stays empty so setup can request a configured zone.
+    // It must not silently become UTC; saved settings/environment can resolve it.
+    scheduling: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' },
+    notifications: { destination: null, recoveryCron: '*/5 * * * *' },
+    linq: null,
+    hindsight: {
+      mode: 'managed', python: join(home, 'hindsight', 'venv', 'bin', 'python'),
+      cache: join(home, 'cache', 'huggingface'), pg0Home: join(home, 'hindsight', 'pg0'),
+      pg0Installation: join(home, 'hindsight', 'pg0', 'installation'),
+      url: 'http://127.0.0.1:8888', provider: undefined, model: undefined, reasoning: undefined,
+      embeddingsProvider: 'local', embeddingsModel: 'BAAI/bge-small-en-v1.5', embeddingsForceCpu: true,
+      rerankerProvider: 'local', rerankerModel: 'hindsight-ai/hs-rerank-1', rerankerForceCpu: true,
+      knowledgeEmbeddingsProvider: 'text',
+    },
+  };
+}
+
+// Only this application's settings are composed here. Provider behavior stays in native Eve/Hindsight.
+const overrides = {
+  workspace: 'JOBBER_WORKDIR', 'memory.namespace': 'JOBBER_MEMORY_NAMESPACE',
+  'memory.scope': 'JOBBER_MEMORY_SCOPE', 'runtime.port': 'JOBBER_PORT', 'runtime.workflowData': 'WORKFLOW_LOCAL_DATA_DIR',
+  'scheduling.timezone': 'JOBBER_TIMEZONE',
+  'notifications.recoveryCron': 'JOBBER_NOTIFICATION_RECOVERY_CRON',
+  'hindsight.mode': 'JOBBER_HINDSIGHT_MODE', 'hindsight.python': 'JOBBER_HINDSIGHT_PYTHON',
+  'hindsight.cache': 'HF_HOME', 'hindsight.pg0Home': 'PG0_HOME', 'hindsight.pg0Installation': 'PG0_INSTALLATION_DIR',
+  'hindsight.url': 'HINDSIGHT_API_URL', 'hindsight.provider': 'HINDSIGHT_API_LLM_PROVIDER', 'hindsight.model': 'HINDSIGHT_API_LLM_MODEL',
+  'hindsight.reasoning': 'HINDSIGHT_API_LLM_REASONING_EFFORT', 'hindsight.embeddingsProvider': 'HINDSIGHT_API_EMBEDDINGS_PROVIDER',
+  'hindsight.embeddingsModel': 'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL', 'hindsight.embeddingsForceCpu': 'HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU',
+  'hindsight.rerankerProvider': 'HINDSIGHT_API_RERANKER_PROVIDER', 'hindsight.rerankerModel': 'HINDSIGHT_API_RERANKER_LOCAL_MODEL',
+  'hindsight.rerankerForceCpu': 'HINDSIGHT_API_RERANKER_LOCAL_FORCE_CPU', 'hindsight.knowledgeEmbeddingsProvider': 'HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER',
+};
+
+function validateSettingPaths(saved, supported, parentPath) {
+  for (const key of Object.keys(saved)) {
+    const path = parentPath ? `${parentPath}.${key}` : key;
+    if (!Object.hasOwn(supported, key)) {
+      throw new Error(`${configPath}: ${path} is an unrecognized Jobber setting and cannot be applied. Correct the setting name. Supported fields in ${parentPath || 'the root object'}: ${Object.keys(supported).join(', ')}.`);
+    }
+    if (supported[key] !== null && typeof supported[key] === 'object' && saved[key] && typeof saved[key] === 'object' && !Array.isArray(saved[key])) {
+      validateSettingPaths(saved[key], supported[key], path);
+    }
+  }
+}
+
+export function readSettingsFile() {
+  let saved = {};
+  if (existsSync(configPath)) {
+    try { saved = JSON.parse(readFileSync(configPath, 'utf8')); }
+    catch (error) { throw new Error(`Cannot read JSON settings at ${configPath}. Correct the file and retry.`, { cause: error }); }
+  }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error(`${configPath} must contain a JSON object.`);
+  return saved;
+}
+
+export function savedMain() {
+  return readSettingsFile().models?.main;
+}
+
+export function settings(saved = readSettingsFile()) {
+  const values = defaults();
+  validateSettingPaths(saved, { ...values, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
+  const sources = {};
+  for (const [path, envName] of Object.entries(overrides)) {
+    const parts = path.split('.');
+    let savedValue = saved;
+    for (const part of parts) {
+      if (savedValue === undefined) break;
+      if (!savedValue || typeof savedValue !== 'object' || Array.isArray(savedValue)) throw new Error(`${configPath}: ${path} must be inside an object.`);
+      savedValue = savedValue[part];
+    }
+    const target = parts.slice(0, -1).reduce((value, part) => value[part], values);
+    const field = parts.at(-1);
+    let value = savedValue ?? target[field];
+    let source = savedValue === undefined ? 'default' : configPath;
+    if (savedValue === null) throw new Error(`${configPath}: ${path} must not be null.`);
+    if (process.env[envName] !== undefined) {
+      value = process.env[envName];
+      source = `${processKeys.has(envName) ? 'environment' : envPath}:${envName}`;
+      if (typeof target[field] === 'number') value = Number(value);
+      if (typeof target[field] === 'boolean') {
+        if (!['true', 'false'].includes(value)) throw new Error(`${source}: ${path} must be true or false.`);
+        value = value === 'true';
+      }
+    }
+    // Optional generation settings have no bundled provider or model.
+    if (target[field] === undefined && value === undefined) continue;
+    const expected = target[field] === undefined ? 'string' : typeof target[field];
+    if (typeof value !== expected || (typeof value === 'string' && value.trim() === '')) throw new Error(`${source}: ${path} must be a nonempty ${expected}.`);
+    target[field] = value;
+    sources[path] = source;
+  }
+  try { new URL(values.hindsight.url); } catch (error) { throw new Error(`${sources['hindsight.url']}: hindsight.url must be a complete URL.`, { cause: error }); }
+  try { new Intl.DateTimeFormat('en', { timeZone: values.scheduling.timezone }); }
+  catch (error) { throw new Error('Set scheduling.timezone in config.json or JOBBER_TIMEZONE to your IANA timezone before building Jobber.', { cause: error }); }
+  if (!Number.isInteger(values.runtime.port) || values.runtime.port < 0 || values.runtime.port > 65535) throw new Error('runtime.port must be a TCP port (0–65535; 0 selects an available port).');
+  if (!['managed', 'external'].includes(values.hindsight.mode)) throw new Error('hindsight.mode must be managed (Jobber starts it) or external (you manage it).');
+  const { hindsight } = values;
+  if (hindsight.mode === 'managed' && saved.hindsight?.model && !hindsight.provider) {
+    throw new Error('Confirm hindsight.provider for the existing memory model in config.json or set HINDSIGHT_API_LLM_PROVIDER.');
+  }
+  const generation = hindsight.mode === 'managed'
+    ? generationRoute(hindsight.provider ?? values.models.main.provider, processKeys) : undefined;
+  if (generation) hindsight.generationRoute = generation.digest;
+  if (hindsight.mode === 'managed' && saved.hindsight?.provider && saved.hindsight.provider !== hindsight.provider) {
+    if (saved.hindsight.model && !process.env.HINDSIGHT_API_LLM_MODEL) {
+      throw new Error('Changing HINDSIGHT_API_LLM_PROVIDER cannot reuse a different provider’s saved model. Set HINDSIGHT_API_LLM_MODEL and matching credentials, or edit the saved provider and remove its old model and reasoning before rerunning setup.');
+    }
+    if (!process.env.HINDSIGHT_API_LLM_REASONING_EFFORT) {
+      hindsight.reasoning = undefined;
+      delete sources['hindsight.reasoning'];
+    }
+  }
+  values.workspace = resolve(home, values.workspace);
+  values.runtime.workflowData = resolve(home, values.runtime.workflowData);
+  for (const field of ['python', 'cache', 'pg0Home', 'pg0Installation']) values.hindsight[field] = resolve(home, values.hindsight[field]);
+  values.notifications.destination = notificationDestination(saved.notifications?.destination ?? null);
+  if (values.notifications.destination?.kind === 'hermes') hermesSecret(values.notifications.destination);
+  sources['notifications.destination'] = saved.notifications?.destination === undefined ? 'default' : configPath;
+  values.linq = saved.linq ?? null;
+  if (values.linq !== null) {
+    if (typeof values.linq !== 'object' || Array.isArray(values.linq)) throw new Error(`${configPath}: linq must be null or an owner enrollment object.`);
+    validateSettingPaths(values.linq, { ownerId: '', line: '' }, 'linq');
+    if (values.linq.ownerId === 'unknown') throw new Error(`${configPath}: linq.ownerId must identify the enrolled sender. The native missing-sender value cannot grant access.`);
+    for (const field of ['ownerId', 'line']) {
+      if (typeof values.linq[field] !== 'string' || values.linq[field].trim() === '') throw new Error(`${configPath}: linq.${field} must be a nonempty string. Complete the approved phone enrollment or set linq to null.`);
+    }
+  }
+  sources.linq = saved.linq === undefined ? 'default' : configPath;
+  return { values, sources, generationEndpoints: generation?.endpoints ?? [] };
+}
+
+// Merge deliberate edits into the current saved document. A change of
+// memory provider cannot carry a previous provider's model or effort.
+export function setupCandidate(saved, selection, edits = {}) {
+  const models = { ...modelDefaults(), ...saved.models };
+  if (selection) models.main = selection;
+  const candidate = { ...saved, models };
+  if (edits.channel) candidate.setupChannel = edits.channel;
+  if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
+  if (edits.memory || edits['memory-url'] || edits['memory-provider']) {
+    const h = { ...saved.hindsight };
+    if (edits.memory) h.mode = edits.memory;
+    if (edits['memory-url']) h.url = edits['memory-url'];
+    if (edits['memory-provider'] && h.provider !== edits['memory-provider']) {
+      h.provider = edits['memory-provider'];
+      delete h.model;
+      delete h.reasoning;
+    }
+    candidate.hindsight = h;
+  }
+  return candidate;
+}
+
+export function setup(selection, edits, resolvedMemory) {
+  let message;
+  function prepare(saved) {
+    const candidate = setupCandidate(saved, selection, edits);
+    const { values } = settings(candidate);
+    const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
+    message = memory.message;
+    if (memory.provider && memory.model && (!candidate.hindsight?.provider || candidate.hindsight.provider === memory.provider)) {
+      candidate.hindsight = { ...candidate.hindsight, provider: memory.provider, model: candidate.hindsight?.model ?? memory.model };
+    }
+    return candidate;
+  }
+  if (existsSync(configPath)) {
+    updateSettings(prepare);
+  } else {
+    const initial = prepare(defaults());
+    validateModelSettings(initial);
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    writeFileSync(configPath, `${JSON.stringify(initial, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  }
+  const workspace = settings().values.workspace;
+  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Existing process variables take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
+  mkdirSync(workspace, { recursive: true });
+  // Explicit setup introduces editable policy; ordinary build/start never repopulate it.
+  // Exclusive create preserves existing edits and intentionally empty files.
+  try {
+    writeFileSync(join(workspace, 'notification-preferences.md'),
+      readFileSync(new URL('../notifications/preferences-default.md', import.meta.url), 'utf8'), { flag: 'wx', mode: 0o600 });
+  } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  return message;
+}

@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { first, main, setupArgs, specialist } from './model-catalog.mjs';
+
+const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+assert.ok(python, 'Point JOBBER_HINDSIGHT_PYTHON at an installed Hindsight environment.');
+function installation() {
+  const home = mkdtempSync(join(tmpdir(), 'memory-setup-'));
+  const config = join(home, 'config.json');
+  const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home,
+    JOBBER_HINDSIGHT_PYTHON: python, EVE_TELEMETRY_DISABLED: '1' };
+  return { home, config, saved: () => JSON.parse(readFileSync(config)),
+    run: (args, overrides) => spawnSync(process.execPath, ['scripts/jobber.mjs', ...args],
+      { encoding: 'utf8', env: { ...env, ...overrides } }) };
+}
+
+// The installed distribution's own provider table is independent of Jobber setup.
+function installedDefault(provider) {
+  return execFileSync(python, ['-I', '-B', '-c',
+    'import sys; from hindsight_api.config import PROVIDER_DEFAULT_MODELS; print(PROVIDER_DEFAULT_MODELS[sys.argv[1]])', provider],
+    { encoding: 'utf8', env: { PATH: process.env.PATH } }).trim();
+}
+
+test('managed setup saves and displays the installed provider default without credentials', () => {
+  const { run, saved } = installation();
+  const result = run(setupArgs);
+  assert.equal(result.status, 0, result.stderr);
+  const { hindsight } = saved();
+  assert.equal(hindsight.provider, main.provider);
+  assert.equal(hindsight.model, installedDefault(main.provider));
+  assert.equal(hindsight.reasoning, undefined);
+  assert.ok(result.stdout.includes(hindsight.provider + ' / ' + hindsight.model), result.stdout);
+  assert.match(result.stdout, /OPENAI_API_KEY/);
+});
+
+test('a failed managed setup preserves both the existing main and the operator’s external mode', () => {
+  const { config, run } = installation();
+  const external = run(setupArgs, { JOBBER_HINDSIGHT_MODE: 'external', JOBBER_HINDSIGHT_PYTHON: undefined });
+  assert.equal(external.status, 0, external.stderr);
+  assert.match(external.stdout, /External Hindsight/);
+  const before = readFileSync(config);
+  const changed = run(['setup', '--provider', specialist.provider, '--model', specialist.model],
+    { JOBBER_HINDSIGHT_MODE: 'managed', JOBBER_HINDSIGHT_PYTHON: undefined });
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /JOBBER_HINDSIGHT_PYTHON.*external/);
+  assert.ok(readFileSync(config).equals(before), 'Failed setup must preserve settings.');
+});
+
+test('a provider override cannot reuse another provider’s saved model or reasoning', () => {
+  const { run, saved } = installation();
+  assert.equal(run(setupArgs).status, 0);
+  const settings = saved();
+  const override = { HINDSIGHT_API_LLM_PROVIDER: specialist.provider };
+  const mismatch = run(['setup'], override);
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /HINDSIGHT_API_LLM_MODEL/);
+  const complete = { ...override, HINDSIGHT_API_LLM_MODEL: specialist.model, HINDSIGHT_API_LLM_REASONING_EFFORT: specialist.reasoning };
+  const rerun = run(['setup'], complete);
+  assert.equal(rerun.status, 0, rerun.stderr);
+  assert.ok(rerun.stdout.includes(specialist.provider + ' / ' + specialist.model));
+  assert.equal(JSON.parse(run(['config'], complete).stdout).requested.hindsight.reasoning, specialist.reasoning);
+  assert.deepEqual(saved(), settings);
+});
+
+test('Gateway requires a separate supported memory connection even with an explicit model', () => {
+  const { config, run, saved } = installation();
+  const args = ['setup', '--provider', 'gateway', '--model', first.slug];
+  for (const options of [{}, { HINDSIGHT_API_LLM_MODEL: first.slug }]) {
+    const failed = run(args, options);
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /gateway.*HINDSIGHT_API_LLM_PROVIDER.*external/);
+    assert.equal(existsSync(config), false);
+  }
+  const selected = run(args, { HINDSIGHT_API_LLM_PROVIDER: specialist.provider });
+  assert.equal(selected.status, 0, selected.stderr);
+  const { hindsight } = saved();
+  assert.equal(hindsight.provider, specialist.provider);
+  assert.equal(hindsight.model, installedDefault(specialist.provider));
+});
+
+test('Anthropic setup reports its own missing credential and preserves the memory pair across a main switch', () => {
+  const { run, saved } = installation();
+  const result = run(['setup', '--provider', specialist.provider, '--model', specialist.model]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /ANTHROPIC_API_KEY/);
+  assert.doesNotMatch(result.stdout, /OPENAI_API_KEY/);
+  const { hindsight } = saved();
+  assert.equal(hindsight.model, installedDefault(specialist.provider));
+  const rerun = run(setupArgs);
+  assert.equal(rerun.status, 0, rerun.stderr);
+  assert.deepEqual(saved().models.main, main);
+  assert.deepEqual(saved().hindsight, hindsight);
+});
+
+test('ChatGPT setup explains separate plan consent without asking for an API key', () => {
+  const { run, saved } = installation();
+  const model = installedDefault('chatgpt');
+  const result = run(['setup', '--provider', 'chatgpt', '--model', model]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(saved().hindsight.provider, 'chatgpt');
+  assert.equal(saved().hindsight.model, model);
+  assert.match(result.stdout, /hindsight-admin chatgpt login.*plan/);
+  assert.doesNotMatch(result.stdout, /API_KEY/);
+});
+
+test('custom endpoints and per-operation overrides explain their separate credentials and model choices', () => {
+  const { run } = installation();
+  const result = run(setupArgs, { HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1',
+    HINDSIGHT_API_RETAIN_LLM_PROVIDER: specialist.provider });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /OPENAI_API_KEY/);
+  assert.match(result.stdout, /HINDSIGHT_API_LLM_API_KEY/);
+  assert.match(result.stdout, /HINDSIGHT_API_RETAIN_LLM_API_KEY/);
+  assert.match(result.stdout, /HINDSIGHT_API_RETAIN_LLM_BASE_URL/);
+  assert.ok(result.stdout.includes(specialist.provider + ' / ' + installedDefault(specialist.provider)));
+});
+
+test('a saved memory model without a provider requires explicit confirmation before changing main', () => {
+  const { run, config, saved } = installation();
+  assert.equal(run(setupArgs).status, 0);
+  const prior = saved();
+  delete prior.hindsight.provider;
+  writeFileSync(config, JSON.stringify(prior));
+  const args = ['setup', '--provider', specialist.provider, '--model', specialist.model];
+  const ambiguous = run(args);
+  assert.notEqual(ambiguous.status, 0);
+  assert.match(ambiguous.stderr, /hindsight.provider/);
+  assert.deepEqual(saved(), prior);
+  const confirmed = run(args, { HINDSIGHT_API_LLM_PROVIDER: main.provider });
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  assert.equal(saved().hindsight.provider, main.provider);
+  assert.equal(saved().hindsight.model, prior.hindsight.model);
+});
+
+test('a process provider change cannot reuse a previous endpoint from the private environment file', () => {
+  const { run, home, saved } = installation();
+  assert.equal(run(setupArgs).status, 0);
+  const before = saved();
+  writeFileSync(join(home, '.env'), 'HINDSIGHT_API_LLM_BASE_URL=https://api.openai.com/v1\n');
+  const changed = run(['setup'], { HINDSIGHT_API_LLM_PROVIDER: specialist.provider, HINDSIGHT_API_LLM_MODEL: specialist.model });
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /HINDSIGHT_API_LLM_BASE_URL/);
+  assert.deepEqual(saved(), before);
+});
+
+test('a key-optional retain provider must not receive a required global credential', () => {
+  const { run } = installation();
+  const result = run(setupArgs, { HINDSIGHT_API_RETAIN_LLM_PROVIDER: 'ollama' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /HINDSIGHT_API_RETAIN_LLM_API_KEY/);
+});
+
+test('repeating the provider for refresh or vision can reset its parent’s custom endpoint', () => {
+  const { run } = installation();
+  const result = run(setupArgs, {
+    HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1',
+    HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_PROVIDER: main.provider,
+    HINDSIGHT_API_VLM_PROVIDER: main.provider,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_API_KEY/);
+  assert.match(result.stdout, /HINDSIGHT_API_VLM_API_KEY/);
+});
+
+test('two optional-key providers can remain keyless with distinct endpoints', () => {
+  const { run } = installation();
+  const result = run(setupArgs, {
+    HINDSIGHT_API_LLM_PROVIDER: 'ollama',
+    HINDSIGHT_API_RETAIN_LLM_PROVIDER: 'lmstudio',
+    HINDSIGHT_API_RETAIN_LLM_BASE_URL: 'http://localhost:1234/v1',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /retain: lmstudio/);
+  assert.doesNotMatch(result.stdout, /HINDSIGHT_API_RETAIN_LLM_API_KEY/);
+});
+
+test('a shell endpoint cannot reuse a private file credential even on first setup or the same provider', () => {
+  const { config, home, run } = installation();
+  const secret = randomBytes(32).toString('hex');
+  const endpoint = 'https://ai-gateway.vercel.sh/v1';
+  const file = join(home, '.env');
+  for (const prefix of ['HINDSIGHT_API_LLM_', 'HINDSIGHT_API_RETAIN_LLM_']) {
+    const key = prefix + 'API_KEY';
+    const base = prefix + 'BASE_URL';
+    writeFileSync(file, key + '=' + secret + '\n', { mode: 0o600 });
+    const conflict = run(setupArgs, { [base]: endpoint });
+    assert.notEqual(conflict.status, 0);
+    assert.ok(conflict.stderr.includes(key) && conflict.stderr.includes(base));
+    assert.ok(!conflict.stderr.includes(secret) && !conflict.stderr.includes(endpoint));
+    assert.equal(existsSync(config), false);
+  }
+  writeFileSync(file, 'HINDSIGHT_API_LLM_BASE_URL=' + endpoint + '\n');
+  const split = run(setupArgs, { HINDSIGHT_API_LLM_API_KEY: secret });
+  assert.notEqual(split.status, 0);
+  assert.equal(existsSync(config), false);
+  writeFileSync(file, 'HINDSIGHT_API_LLM_API_KEY=' + secret + '\n');
+  assert.equal(run(setupArgs).status, 0);
+  const before = readFileSync(config);
+  assert.notEqual(run(['setup'], { HINDSIGHT_API_LLM_BASE_URL: endpoint }).status, 0);
+  assert.deepEqual(readFileSync(config), before);
+});
+
+test('an explicit public memory URL cannot borrow a custom SDK connection’s key', () => {
+  const { run } = installation();
+  const result = run(setupArgs, {
+    HINDSIGHT_API_LLM_BASE_URL: 'https://api.openai.com/v1',
+    OPENAI_BASE_URL: 'https://ai-gateway.vercel.sh/v1',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /HINDSIGHT_API_LLM_API_KEY/);
+  assert.doesNotMatch(result.stdout, /OPENAI_API_KEY/);
+});
+
+test('a dedicated operation key cannot follow its parent’s shell endpoint', () => {
+  const { config, home, run } = installation();
+  writeFileSync(join(home, '.env'), 'HINDSIGHT_API_RETAIN_LLM_API_KEY=' + randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
+  const result = run(setupArgs, { HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /HINDSIGHT_API_LLM_BASE_URL.*HINDSIGHT_API_RETAIN_LLM_API_KEY/);
+  assert.equal(existsSync(config), false);
+});

@@ -1,0 +1,116 @@
+# Standard MCP Events producer
+
+This is a separate stdio endpoint using **@modelcontextprotocol/server 2.5.0**, protocol **2026-07-28**,
+and beta **io.modelcontextprotocol/events** at spec commit `20c68d9b665e4c3325295246fcf5789002cd2352`.
+Claude retains SDK 1.29.0. Ordinary Eve conversation MCP is unchanged.
+
+## Supported native surface
+
+The [normative Events contract](https://github.com/modelcontextprotocol/ext-events/blob/20c68d9b665e4c3325295246fcf5789002cd2352/specification/beta/events/events.mdx)
+defines discovery, catalog, push, cursor, heartbeat and cancellation semantics.
+The producer offers `jobber.notification` with push delivery and no subscription arguments.
+Its process is bound to one configured destination. Subscription input is not destination authorization.
+Local OS process authority and existing private runtime storage credentials own access.
+The destination label cannot attest the receiving host's conversation ID.
+
+The released [extension API](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/advanced/extensions.md)
+and [custom method API](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/advanced/custom-methods.md)
+provide typed handlers and related notifications. The official
+[reference server](https://github.com/modelcontextprotocol/servers/blob/e849e7cd19678b358ec1cd0465a74e122b6443c1/src/everything/server/events.ts)
+uses the same supported mechanism. No unreleased helper, protocol fork or synthetic reference event is used.
+Exact pins isolate the experimental extension API from minor-version changes.
+
+[serveStdio](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/serving/stdio.md)
+owns wire dispatch, cancellation and EOF. `legacy:'reject'` selects the extension's required modern boundary.
+The [client](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/protocol-versions.md)
+default remains legacy. SDK consumers need `versionNegotiation:{mode:{pin:'2026-07-28'}}` or supported modern discovery.
+The native negotiation can spawn a short probe sibling before its session process.
+
+## Durable order and shared ownership
+
+```mermaid
+flowchart LR
+  A[Eve notify_user] --> B[Commit unresolved original custody]
+  B --> R[Resolve policy and established destination]
+  R --> P[Atomically select Events destination and publish position]
+  P --> C[PostgreSQL committed Events history]
+  R --> U[Retained blocker without publication]
+  C --> D[Native Events stream]
+  D --> E[Consumer-owned saved cursor]
+  E -->|reconnect| C
+```
+
+Original custody commits first, before policy or destination resolution. As specified in
+[the shared two-stage custody contract](DESTINATIONS.md#custody-and-selection), only a selected
+Events original receives a position. The second checked-out transaction locks that original,
+selects its destination, updates one counter row, inserts its publication, and records `published`
+atomically. A failed publication transaction preserves the earlier unresolved original without
+a publication position; it does not roll back custody or automatically release it later.
+Existing selected Codex/Claude records remain unchanged. A real `NOTIFY` wakes active publishers after commit.
+Events needs no unused pg-boss delivery job. Other adapters keep their native jobs and recovery.
+
+An ordinary [sequence](https://www.postgresql.org/docs/18/functions-sequence.html) or creation timestamp
+can precede commit. A later allocated value could commit first and cause skipped originals.
+A counter UPDATE holds a conflicting [row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
+through transaction end. [Read Committed](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)
+then updates the latest committed row. Thus visible positions form a committed prefix.
+This is an application of the existing [transactional outbox pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html),
+not an official MCP storage recipe. It serializes a short local publication section. No network send runs inside it.
+
+Replay first captures committed high-water position H. Indexed pages drain only `(cursor,H]` for the selected destination.
+After that interval is checked, a heartbeat can advance to H. Reading a newer head after an empty page would create a skip race.
+Bigint positions remain strings outside PostgreSQL. Cursors bind store identity, destination and position.
+The cursor can also retain an explicitly requested time floor for its initial bounded replay interval.
+
+[LISTEN](https://www.postgresql.org/docs/18/sql-listen.html#SQL-LISTEN-NOTES) is committed before the first history read.
+[NOTIFY](https://www.postgresql.org/docs/18/sql-notify.html) is only a wake signal; database history supplies every original.
+The listener retains a wake generation, not payload copies. Heartbeats also requery history.
+Per-stream work awaits native transport backpressure. It never queues the whole backlog in memory.
+
+## Cursor, evidence, and failure meaning
+
+Null or missing cursor means now. The actual consumer must save its first active cursor before notifications begin.
+No consumer cursor means no standard claim of offline replay before that subscription.
+A supplied `maxAgeMs` is a consumer-selected replay bound and reports possible gaps through `truncated`.
+Without it, Jobber imposes no retention ceiling or total backlog limit. The 50-row page bounds working memory only.
+
+`published` means producer custody. Standard Events has no processing or display acknowledgment.
+Each stream records the presented cursor. Each attempted occurrence records its identity and whether the notify call resolved.
+The SDK [stdio write](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/packages/server/src/server/stdio.ts#L186)
+uses stdout acceptance/drain, not consumer acknowledgment. Its
+[closed instance channel](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/packages/server/src/server/serveStdio.ts#L175)
+can resolve without writing. Consequently `write_resolved_at` means call resolution only.
+The shared host `accepted` transition is never used for Events. Replay depends on the supplied cursor, not prior send status.
+
+Source/error evidence lives in the existing notification schema. Operational logs carry IDs and outcomes, not original bodies.
+Unchanged heartbeats do not create durable evidence rows. Native timestamp objects become ISO strings at the public Eve boundary.
+Cancellation closes stream activity. EOF closes native transport, active requests, timers, listener and the caller-owned pool.
+The [pg release contract](https://node-postgres.com/apis/pool#releasing-clients) supports destroying the owned LISTEN connection.
+Storage or evidence failures surface and close the owned endpoint; originals and presented cursors remain retained.
+
+The standard recommends a 30-second heartbeat. A positive client suggestion is honored.
+[Node timers](https://nodejs.org/api/timers.html#settimeoutcallback-delay-args) limit each wait to 2,147,483,647 ms.
+Longer intervals use successive waits without restricting the granted interval. This adds no retention or workload cap.
+
+## Observed checks and limits
+
+Real isolated PostgreSQL 18.7, pg-boss 12.41.0 and Eve public tools produced the tested originals.
+The real SDK 2.5 stdio client observed discovery, active, event, heartbeat, cancellation and reconnect.
+Original IDs, text, times and replay cursors matched. Null bootstrap skipped existing history.
+Public reads retained `published` and no host acceptance after stream calls resolved.
+Two real public publication transactions waited behind the native counter lock, then obtained consecutive positions.
+Rollback preserved the head, and same-intent persistence reused the actual original and position.
+A captured high-water query excluded a later real publication until the next interval.
+
+These observations are local protocol/persistence evidence. They do not qualify a host UI, consumer cursor durability,
+user follow-up, full installation or a model-driven scheduled journey. The
+[setup reference](../skills/jobber-setup/references/mcp-events.md) retains those checks.
+Inspected OpenCode V2 watches impose age/size/failure skips and are not the full-original replay consumer.
+
+For N originals averaging B bytes and R stream attempts, storage is O(NB + R metadata).
+With S streams and P=50 working rows, payload memory is O(SPB), plus JSON/transport buffers and process overhead.
+For Q matching originals, the observed plan uses an indexed publication range and Q original-key lookups.
+Worst-case work is O(log N + Q log N), plus O(QB) serialization per stream.
+These local timings do not measure performance with a large backlog.
+Idle query and heartbeat traffic scale with active streams and their granted interval.
+Producer transport makes no model call. Host reaction and context growth have separate costs.

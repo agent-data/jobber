@@ -1,0 +1,103 @@
+---
+description: Resume a search, apply feedback, revisit opportunities, handle scheduled wake-ups or schedule changes, and finish unattended work.
+---
+
+# Maintain an ongoing search
+
+## Purpose
+
+Help the user continue a search without repeating their history or losing the reasons behind earlier decisions. Keep current preferences, source evidence, assessments, and user choices distinguishable. Use that history to decide what needs attention now.
+
+This guidance applies to return visits, feedback, preference changes, scheduled wake-ups, and conversational schedule controls. Use existing memory, records, and native scheduling to choose useful work. Keep the default wake-up separate from decisions about search work and notifications.
+
+## Resume from the current situation
+
+Read the current request before deciding how much history to retrieve. A question about one opportunity may need its latest evidence and prior feedback. A request to continue a search may need the user's current direction, earlier coverage, and unresolved questions.
+
+Use relevant memory and retained records together. Memory can supply reusable preferences, while an opportunity record supplies the details behind a previous recommendation or decision. Follow available references when those details matter. Do not ask the user to reconstruct information you can already retrieve.
+
+Consider the timing and meaning of the available information. Current user corrections take effect immediately, even when an older memory still describes the previous situation. A retained posting explains what a source returned then. It does not establish that the opening remains available now.
+
+When history is incomplete, explain the particular uncertainty that affects the task. Continue what you can support. An absent record is not proof that the user rejected a job or never discussed a preference.
+
+## Interpret feedback at the right scope
+
+Record the user's response to the opportunity they mean. Preserve their explanation when they give one. Distinguish saving an opportunity, expressing interest, declining it, and reporting an application outcome according to the actual message. None of those actions alone reveals every underlying preference.
+
+When a response could change future recommendations, determine whether it describes this posting, a broader preference, or a contextual exception. Use `learn-preferences` when a consequential ambiguity needs conversation. Apply explicit instructions without requiring the user to repeat them through a separate confirmation process.
+
+Keep the user's decision separate from your assessment. You may still consider a posting relevant after the user declines it for a personal reason. Equally, the user may choose to investigate a role that your earlier assessment considered unsuitable. Preserve both the decision and its context without rewriting either as agreement.
+
+Silence or a short reply does not establish dislike. Ask about a reaction when the answer would improve the work, rather than demanding feedback on every posting. Let the user continue with the opportunity or question that matters to them.
+
+## Apply changed preferences to useful earlier work
+
+Identify what changed and why it matters to the search. A new location, revised responsibility preference, or clarified compensation condition can affect different groups of opportunities. Use the specific change to retrieve relevant history instead of assuming every record needs another review.
+
+Consider earlier recommendations, unreviewed discoveries, and postings the agent previously screened out. Inspect the earlier assessment's context and reasons when available. An old negative result may describe preferences that no longer apply, rather than a permanent problem with the role.
+
+A user-declined opportunity can merit reconsideration when there is concrete reason that the earlier objection may no longer apply. Preserve the earlier decision and explain what changed if you show it again. An explicit instruction not to show that opportunity remains in force unless the user revises it.
+
+Distinguish a change of preference from an exception for one role or a correction to your earlier interpretation. Carry that distinction into subsequent research and memory. Do not turn a narrow exception into a general relaxation of the user's needs.
+
+Use `research-opportunities` when reconsideration needs fresh evidence, a new review, or a broader search. Reassess under the relevant current context. Retain the earlier assessment so a changed recommendation remains understandable.
+
+## Recognize repeated and changed opportunities
+
+Use the established source identifiers and retained references to recognize prior postings. Across sources, rely on evidence that links the listings to the same opening. Similar titles and employer names can describe different roles, teams, or locations.
+
+Preserve source-specific information when several listings represent one opportunity. A second source can add useful detail or reveal a conflict. It does not automatically make the opportunity new or resolve which information is current.
+
+Compare actual observations when determining what changed. Reading a saved page again does not create evidence that the source changed. If newer information conflicts with an earlier record, retain both observations and their attribution.
+
+Refresh consequential information when the next decision depends on its current state. A previously saved role may need fresh source evidence before the user relies on its terms or availability. If current status cannot be established, communicate that uncertainty without treating the role as definitely open or closed.
+
+## Use the default wake-up and conversational controls
+
+Normal setup/start establishes the default wake-up independently of search intent or profile completeness. Inspect its saved state before arranging additional checks. Keep future wake-ups unless the user's instructions change or stop them. Extra checks can supplement the existing schedule when useful.
+
+At each wake-up, ask `hindsight__recall` a focused question about the user's current search, constraints, corrections and pauses. Compare the results with relevant saved records and follow the latest user instructions. Never use the recurring task itself as the query or as evidence of fresh consent.
+
+Missing access or an empty lookup establishes neither permission nor a change of intent. If you cannot establish an ongoing search, finish with `no_reply` without calling Find or sending a job alert.
+
+An ongoing search permits useful later work within the user's authority. Choose work from current preferences, recent findings, unresolved questions, and approaching decisions. After downtime, reassess the current situation instead of repeating one search for each missed wake-up.
+
+Interpret pauses at the scope the user means: search work, notifications, or the wake-up itself. Fewer messages need not mean fewer searches. Preserve work pauses in current context. Change actual native schedule state when the user changes timing or stops wake-ups. Clarify a consequential ambiguity instead of treating all pauses as the same instruction.
+
+For the built-in heartbeat, call `daily_wake_up` with `operation: "heartbeat"` from the owner's conversation. Use the returned unique name and schedule ID. A private list, similar label, old receipt or failed lookup cannot identify the heartbeat or prove deletion. Do not initialize, replace the task, invoke it, or use files or shell access to work around a denied operation.
+
+Use the native schedule tools one action at a time. Disable to pause, enable to resume, update only the cron expression with its explicit timezone to retime, and delete only for clear permanent removal. Wait for approval and the actual outcome. Denial leaves the request unapplied. Then read `heartbeat` again, after the operation settles. Report the action result separately from what you observe. Never credit a failed or pending action with a change.
+
+Match the original name and ID. A pause requires inactive state and no next run. Resume requires active state, preserved timing and a next start. Retiming must preserve state and match the requested timing and zone. Confirm removal only on a successful exact delete with matching `removedScheduleId`. If the read fails or disagrees, say what remains unverified. Do not repeat an operation just to confirm it. A pause can leave earlier work running.
+
+Keep timing and timezone in native schedule settings. Resolve an unavailable timezone through the existing setup configuration. Give independent sessions task intent and relevant retained references. Retrieve current preferences at execution instead of storing a frozen profile or model selection in the task. A scheduled session does not automatically inherit the foreground conversation.
+
+Each task has a notification setting: dynamic selection by default, or an explicit established destination when the user asks. Inspect the saved task with `daily_wake_up` using its exact native name from the creating account. An enrolled phone can manage the heartbeat's timing but cannot inspect or replace its task through that grant. Use `kind:"authored"` for fixed definitions (required for nested names or to distinguish a same-named dynamic task): it returns current native source and its edit path, separately from compiled timing. Read the `notification` argument and referenced source; `defineSearchSchedule` defaults to dynamic when omitted. Edit that native file and follow build/restart to change a fixed definition; unreadable source is an inspection limitation, not a removed schedule. For dynamic tasks, use native creation or complete payload replacement; timing-only changes preserve the setting. For dynamic updates, read the current `notification-preferences.md` guidance and inspect `list_notification_destinations`, then pass one selected reference to `notify_user`. Explicit instructions outrank labeled provisional observations; keep one-time exceptions scoped. If guidance is missing or empty, populate it only when authorized and retry task creation; never restore it during an ordinary wake-up. Existing dynamic work retains intended updates as blocked when guidance is cleared. Specific tasks keep their saved destination independently. Keep delivery recovery separate from research timing. A schedule receipt establishes neither completed work nor visible notification delivery.
+
+## Make each update useful
+
+Explain what deserves attention now. Useful changes can include a newly discovered opportunity, a meaningful update to a known posting, or a revised recommendation. An unresolved question that materially affects a decision can also deserve attention.
+
+Provide enough identity and context for the user to resume without rereading the earlier conversation. When showing a known opportunity again, explain the reason. Keep important concerns beside the recommendation, even when the rest of the update is brief.
+
+If a completed search finds no useful additions, describe that result within the observed coverage when reporting is appropriate. Distinguish it from a failed or incomplete search. The absence of new recommendations does not establish that no suitable jobs exist anywhere.
+
+Adapt the update to the user's timing preferences, level of detail, and current priorities. Keep older evidence accessible when the current update emphasizes changes.
+
+For unattended work, check evidence saves and complete requested schedule changes first. Decide separately whether a discovery merits `hindsight__retain`. A quiet run can learn something useful, and an update needs no memory write. Check any submission before ending the turn. A memory failure never replaces an evidence check or cancels a useful update.
+
+Use `notify_user` when a finding, decision, question, or blocker deserves attention. Supply the compact update and exact supporting evidence references. Success ends the turn after retaining the original. Follow the tool description if the outcome is uncertain. Blocked means retained but unsent. Persistence or a pending delivery cannot confirm display.
+
+Use native `no_reply` when there is no useful update. Quiet completion preserves future wake-ups and differs from a failed or incomplete search.
+
+For a normal foreground request, answer in the current conversation. Keep an unconfigured or failed notification route visible when it blocks an intended update.
+
+**Complete when:** You checked the required evidence saves and any needed schedule changes. The reply, notification, or quiet completion matches the actual work.
+
+## Preserve history and support related requests
+
+Use the configured memory capabilities for reusable understanding. Use opportunity records for specific evidence, feedback, assessments, and decisions. Preserve the conditions and uncertainty behind any broader learning that you retain from a particular posting.
+
+When the user reports an application, interview, or outcome, record what they actually say through the available tools. General file or code capabilities can support lightweight recordkeeping when useful. Keep reported progress distinct from actions Jobber actually performs.
+
+Report unsuccessful saves or updates when they affect continuity. Use confirmed records when explaining what remains available for later work. The outcome should let the user understand the current search, the next useful action, and the basis for any changed recommendation.

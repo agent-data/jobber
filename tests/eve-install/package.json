@@ -1,0 +1,29 @@
+{
+  "name": "jobber-eve-install-qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "postinstall": "npm run apply-patches",
+    "apply-patches": "patch-package --patch-dir patches/distribution --error-on-fail && node scripts/check-eve-patch.mjs",
+    "build": "node scripts/jobber.mjs build",
+    "start": "node scripts/jobber.mjs start",
+    "build:native": "node scripts/check-eve-patch.mjs && eve build"
+  },
+  "dependencies": {
+    "eve": "1.11.0",
+    "patch-package": "8.0.0",
+    "@ai-sdk/openai": "4.0.117",
+    "ai": "7.0.188",
+    "zod": "4.6.7",
+    "@vercel/connect": "2.9.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": "26.x"
+  }
+}

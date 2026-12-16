@@ -1,0 +1,29 @@
+Jobber
+Copyright (c) 2026 Aptiq Labs, Inc.
+Jobber's MIT license is in LICENSE.
+
+The patches include portions of these Apache License 2.0 works. Jobber
+contributors modified the files identified in each diff. The original
+licenses, copyright statements and notices accompany the patches.
+
+Eve 1.11.0
+Copyright 2026 Vercel, Inc. and contributors
+https://github.com/vercel/eve/tree/4086132dfefa40f8dab5657af7ccd7f6f6015f8d
+Jobber added scheduler delivery and MCP session continuation, and changed
+the build to bundle the Linq formatting fix described below.
+See patches/licenses/eve/LICENSE and patches/licenses/eve/NOTICE, including
+the notices for run, devalue, quickjs-wasi and QuickJS.
+
+@linqapp/chat-sdk-adapter 0.5.1
+Copyright 2026 Linq
+https://github.com/linq-team/linq-chat-sdk/pull/38
+Jobber backported Linq's paragraph and list formatting fix into Eve.
+See patches/licenses/linq-adapter/LICENSE.
+
+@linqapp/cli 2.8.0
+Copyright 2025 Linq
+Package author Josh Flayhart
+https://github.com/linq-team/linq-cli/tree/v2.8.0
+Jobber changed the webhook listener for line filtering, private signing
+secret handoff and subscription lifecycle tracking.
+See patches/licenses/linq-cli/LICENSE.

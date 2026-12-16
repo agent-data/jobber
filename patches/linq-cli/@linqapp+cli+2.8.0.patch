@@ -1,0 +1,140 @@
+diff --git a/node_modules/@linqapp/cli/dist/commands/webhooks/listen.js b/node_modules/@linqapp/cli/dist/commands/webhooks/listen.js
+--- a/node_modules/@linqapp/cli/dist/commands/webhooks/listen.js
++++ b/node_modules/@linqapp/cli/dist/commands/webhooks/listen.js
+@@ -1,3 +1,6 @@
++// Modified by Jobber for a private listener handoff and lifecycle receipt.
++import { appendFileSync, renameSync, writeFileSync } from 'node:fs';
++import { basename } from 'node:path';
+ import { Flags } from '@oclif/core';
+ import { bail } from '../../lib/errors.js';
+ import chalk from 'chalk';
+@@ -121,7 +124,39 @@
+     // Cached so private methods (which run outside the run() closure) can
+     // route errors through the right output mode.
+     jsonMode = false;
++    jobberStatus = process.env.JOBBER_LINQ_STATUS;
++    jobberSubscription;
++    recordJobber(state, httpStatus) {
++        if (!this.jobberStatus || !process.env.JOBBER_LINQ_HISTORY) return;
++        const event = { at: new Date().toISOString(), listener: basename(this.jobberStatus), pid: process.pid, state };
++        if (Number.isInteger(httpStatus)) event.httpStatus = httpStatus;
++        try {
++            appendFileSync(process.env.JOBBER_LINQ_HISTORY, JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
++        }
++        catch {
++            this.historyIncomplete = true;
++        }
++    }
++    reportJobber(state, httpStatus) {
++        if (!this.jobberStatus) return;
++        this.recordJobber(state, httpStatus);
++        const tmp = this.jobberStatus + '.tmp';
++        const record = { pid: process.pid, at: new Date().toISOString(), state, httpStatus, historyIncomplete: this.historyIncomplete, subscription: this.jobberSubscription };
++        writeFileSync(tmp, JSON.stringify(record), { mode: 0o600, flush: true });
++        renameSync(tmp, this.jobberStatus);
++    }
+     async run() {
++        if (this.jobberStatus) {
++            if (!process.connected) throw new Error('Missing private Jobber connection.');
++            this.reportJobber('waiting');
++            this.jobberLine = await new Promise(resolve => {
++                process.once('message', resolve);
++                process.once('disconnect', () => resolve(null));
++                process.send('waiting');
++            });
++            if (!this.jobberLine) throw new Error('Jobber cancelled listener startup.');
++            this.reportJobber('connecting');
++        }
+         const { flags } = await this.parse(WebhooksListen);
+         this.jsonMode = flags.json;
+         const config = await loadConfig(flags.profile);
+@@ -240,6 +275,12 @@
+     async listenLoop(wsUrl, token, relayUrl, subscribedEvents, eventFilter, jsonOutput, forwardTo) {
+         let reconnectDelay = 1000;
+         this.setupMessageHandler(eventFilter, jsonOutput, forwardTo);
++        if (this.jobberStatus) {
++            if (!this.signingSecret || !process.connected || this.ws?.readyState !== WebSocket.OPEN)
++                throw new Error('Linq listener setup did not complete.');
++            this.reportJobber('connected');
++            process.send({ id: this.webhookId, secret: this.signingSecret });
++        }
+         while (!this.shuttingDown) {
+             // Wait for WebSocket to close
+             await new Promise((resolve) => {
+@@ -251,6 +292,7 @@
+             });
+             if (this.shuttingDown)
+                 return;
++            this.reportJobber('disconnected');
+             this.log(`Disconnected. Reconnecting in ${reconnectDelay / 1000}s...`);
+             await new Promise((r) => setTimeout(r, reconnectDelay));
+             reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
+@@ -268,6 +310,7 @@
+             catch (error) {
+                 if (this.shuttingDown)
+                     return;
++                this.recordJobber('reconnect_failed', error?.status);
+                 this.log(`Reconnect failed: ${error.message}`);
+             }
+         }
+@@ -381,19 +424,31 @@
+     }
+     async createWebhook(webhookUrl, subscribedEvents) {
+         try {
++            if (this.jobberStatus) this.jobberSubscription = { target: webhookUrl };
++            this.reportJobber('creating');
+             const data = await this.client.webhookSubscriptions.create({
+                 target_url: webhookUrl,
+                 subscribed_events: subscribedEvents,
+-            });
++                ...(this.jobberStatus && { phone_numbers: [this.jobberLine] }),
++            }, this.jobberStatus ? { maxRetries: 0 } : undefined);
+             this.webhookId = data.id;
+             this.signingSecret = data.signing_secret || null;
++            if (this.jobberStatus) {
++                this.jobberSubscription = { id: data.id, createdAt: data.created_at, target: data.target_url };
++                this.reportJobber('created');
++                if (!data.is_active || data.target_url !== webhookUrl || data.phone_numbers?.length !== 1 ||
++                    data.phone_numbers[0] !== this.jobberLine || data.subscribed_events.join() !== 'message.received')
++                    throw new Error('Linq subscription mismatch.');
++            }
+             this.log(`Webhook created: ${data.id}`);
+             this.log(`Events: ${data.subscribed_events.join(', ')}`);
+-            if (this.signingSecret) {
++            if (this.signingSecret && !this.jobberStatus) {
+                 this.log(`Signing secret: ${chalk.dim(this.signingSecret)} ${chalk.dim('(this session only)')}`);
+             }
+         }
+         catch (e) {
++            if (this.jobberStatus && !this.webhookId && e.status >= 400 && e.status < 500 && e.status !== 408)
++                this.reportJobber('rejected', e.status);
+             bail(this, this.jsonMode, e);
+         }
+     }
+@@ -404,8 +459,13 @@
+             await this.client.webhookSubscriptions.update(this.webhookId, {
+                 target_url: webhookUrl,
+             });
++            if (this.jobberStatus) {
++                this.jobberSubscription.target = webhookUrl;
++                this.reportJobber('connected');
++            }
+         }
+         catch (e) {
++            this.reportJobber('target_update_failed', e.status);
+             this.log(`Warning: Failed to update webhook target: ${e instanceof Error ? e.message : String(e)}`);
+         }
+     }
+@@ -432,9 +492,11 @@
+         if (this.webhookId && this.client) {
+             try {
+                 await this.client.webhookSubscriptions.delete(this.webhookId);
++                this.recordJobber('native_delete_accepted');
+                 this.log(`Webhook ${this.webhookId} deleted`);
+             }
+-            catch {
++            catch (error) {
++                this.recordJobber('native_delete_failed', error?.status);
+                 // Ignore cleanup errors
+             }
+         }

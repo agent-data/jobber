@@ -1,0 +1,114 @@
+import { verifyEvePatch } from './check-eve-patch.mjs';
+import { platformEnvironment } from './service-environment.mjs';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { configPath, envPath, eveEnvironment, home, settings, setup, savedMain } from './settings.mjs';
+import { buildSettings, modelSettingsReport, readModelSettings } from '../models/settings.mjs';
+
+const appRoot = fileURLToPath(new URL('../', import.meta.url));
+const snapshotPath = join(appRoot, '.jobber-build', 'config.json');
+const builtPath = join(appRoot, '.output', 'jobber-config.json');
+const nativeBuiltPath = join(appRoot, '.output', 'jobber-native-models.json');
+const mainSource = join(appRoot, 'agent', 'agent.ts');
+const operation = process.argv[2];
+const buildEnvironment = () => ({ ...platformEnvironment(), EVE_TELEMETRY_DISABLED: process.env.EVE_TELEMETRY_DISABLED });
+if (['build', 'start', 'info', 'dev'].includes(operation)) verifyEvePatch(appRoot);
+function nativeSource() {
+  return { path: mainSource, sha256: createHash('sha256').update(readFileSync(mainSource)).digest('hex') };
+}
+function inspectBuiltModels() {
+  // Eve 1.11 removed the private compiled manifest. Public CLI inspection reports
+  // the root model and subagent inventory, not the deep model or per-turn memo.
+  // Contract, retained policy, and evidence limits: ../docs/model-controls.md.
+  const result = spawnSync(process.execPath, [join(appRoot, 'node_modules/eve/bin/eve.js'), 'info', '--json'], {
+    cwd: appRoot, env: buildEnvironment(), encoding: 'utf8',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Native build inspection failed: ${result.stderr}`);
+  const catalog = JSON.parse(result.stdout);
+  if (catalog.status !== 'ready' || !catalog.subagents.includes('posting_reviewer'))
+    throw new Error('Native build inspection is not ready or lacks posting_reviewer. Inspect npm run info.');
+  return {
+    models: { main: { model: catalog.model }, deep: { mode: 'not-inspected' } },
+    declaredPolicy: 'Main and deep resolve shared saved settings per turn. This is authored policy, not an observed model call.',
+    evidence: { kind: 'eve-info', status: catalog.status, subagents: catalog.subagents,
+      limitation: 'A null root model means no compiled default. The offline catalog does not expose dynamic resolution, the deep model, or memo lifetime. Native runtime info and model.started events establish runtime declarations and actual selection.' },
+  };
+}
+function execute(script, args) {
+  if (!existsSync(join(appRoot, script))) throw new Error('Jobber dependencies are missing. Install the package dependencies before this operation; see README.md.');
+  const env = operation === 'dev' ? eveEnvironment() : buildEnvironment();
+  const result = spawnSync(process.execPath, [join(appRoot, script), ...args], { cwd: appRoot, env, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${script} ${args[0] ?? ''} failed (${result.signal ?? result.status}). See the native error above.`);
+}
+if (operation === 'models') {
+  const { modelCommand } = await import('./models.mjs');
+  console.log(JSON.stringify(await modelCommand(process.argv.slice(3)), null, 2));
+} else if (operation === 'setup' && (process.argv.includes('--json') || process.argv.includes('--credential') ||
+    process.argv.length === 3 && process.stdin.isTTY)) {
+  const { setupCommand } = await import('./setup.mjs');
+  await setupCommand(process.argv.slice(3));
+} else if (operation === 'setup') {
+  const { setupChoice } = await import('./models.mjs');
+  const choice = await setupChoice(process.argv.slice(3), savedMain());
+  if (choice === null) {
+    console.error('Setup cancelled. No settings changed.');
+    process.exitCode = 1;
+  } else {
+    const memory = setup(choice);
+    const { effective: { main }, quickIssue } = modelSettingsReport(readModelSettings());
+    if (quickIssue) console.error('Quick review unavailable. ' + quickIssue);
+    console.log(`Saved main model: ${main.provider} / ${main.model} (${main.reasoning}). Access and inference are unverified.`);
+    console.log(memory);
+    console.log(`Jobber settings: ${configPath}\nProvider secrets: ${envPath}\nNotification preferences: ${join(settings().values.workspace, 'notification-preferences.md')}\nSetup preserves existing files. No services or model calls were started.`);
+  }
+} else if (operation === 'config') {
+  const { values: requested, sources } = settings();
+  const built = existsSync(builtPath) ? JSON.parse(readFileSync(builtPath, 'utf8')) : null;
+  const nativeBuilt = existsSync(nativeBuiltPath) ? JSON.parse(readFileSync(nativeBuiltPath, 'utf8')) : null;
+  const source = nativeSource();
+  const nativeModels = { authority: configPath + ':models', definitionSource: source,
+    built: nativeBuilt?.models ?? null, builtSource: nativeBuilt?.source ?? null,
+    builtPolicy: nativeBuilt?.declaredPolicy ?? null, builtEvidence: nativeBuilt?.evidence ?? null,
+    ...modelSettingsReport(readModelSettings()) };
+  console.log(JSON.stringify({ home, project: appRoot, configPath, envPath, requested, sources, built, nativeModels,
+    pendingBuild: JSON.stringify(buildSettings(requested)) !== JSON.stringify(built) || source.sha256 !== nativeBuilt?.source.sha256, running: 'Not checked by this command.',
+    runtime: { node: process.version, dependencies: JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).dependencies },
+    credentials: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(process.env[key]?.trim())])),
+  }, null, 2));
+} else if (operation === 'build') {
+  const { values } = settings();
+  const { quickIssue } = modelSettingsReport(values.models);
+  if (quickIssue) console.error('Quick review unavailable. ' + quickIssue);
+  // Native preview parses the same recurrence as schedule(); construction opens no connection.
+  const { PgBoss } = await import('pg-boss');
+  new PgBoss({}).previewSchedule(values.notifications.recoveryCron, { count: 1 });
+  mkdirSync(values.workspace, { recursive: true });
+  mkdirSync(join(appRoot, '.jobber-build'), { recursive: true });
+  const previous = existsSync(snapshotPath) ? readFileSync(snapshotPath, 'utf8') : null;
+  const buildValues = buildSettings(values);
+  writeFileSync(snapshotPath, `${JSON.stringify(buildValues, null, 2)}\n`);
+  try {
+    execute('node_modules/typescript/bin/tsc', []);
+    execute('node_modules/eve/bin/eve.js', ['build', ...process.argv.slice(3)]);
+    const nativeBuilt = { source: nativeSource(), ...inspectBuiltModels() };
+    writeFileSync(builtPath, `${JSON.stringify(buildValues, null, 2)}\n`);
+    writeFileSync(nativeBuiltPath, `${JSON.stringify(nativeBuilt, null, 2)}\n`);
+  } catch (error) {
+    if (previous === null) unlinkSync(snapshotPath);
+    else writeFileSync(snapshotPath, previous);
+    throw error;
+  }
+} else if (operation === 'info' || operation === 'dev') {
+  if (!existsSync(snapshotPath)) throw new Error('Run npm run build to resolve your settings before native inspection or development.');
+  execute('node_modules/eve/bin/eve.js', operation === 'info' ? ['info', '--json'] : ['dev', '--no-default-extensions', ...process.argv.slice(3)]);
+} else if (['start', 'stop', 'status', 'connect', 'usage', 'remote-info'].includes(operation)) {
+  const { operate } = await import('./runtime.mjs');
+  await operate(operation, appRoot);
+} else {
+  throw new Error('Use setup, config, models, build, info, dev, start, connect, usage, status, remote-info, or stop. See README.md.');
+}

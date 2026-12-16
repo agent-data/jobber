@@ -1,19 +1,7 @@
-# Security Policy
+# Security and privacy
 
-## Reporting a vulnerability
+**Keep suspected vulnerabilities and unintended disclosures out of public issues and pull requests.** This includes access to another person’s data, unexpected messages and exposed credentials.
 
-If you find a security or privacy issue in Job Search, please report it **privately** — do not
-open a public issue:
+Jobber has no verified private reporting channel at present. Keep the details private until a reporting method is listed here. Preserve the affected version, minimal reproduction steps and observed impact securely. If a credential was exposed, [rotate it with the provider](https://docs.github.com/en/code-security/tutorials/remediate-leaked-secrets/remediating-a-leaked-secret#step-4-revoke-the-secret).
 
-- Use GitHub's private vulnerability reporting: the **"Report a vulnerability"** button on this
-  repository's **Security** tab.
-
-We aim to acknowledge a report within 5 business days and will coordinate a fix and disclosure
-with you.
-
-## Posture and scope
-
-Job Search handles career-sensitive data **locally**. How that data is kept on your machine and
-out of any public repository — the deny-all workspace `.gitignore`, the no-PII-in-repo rule, the
-offline test shim — and the **explicit out-of-scope** items (a compromised machine,
-prompt-injection in fetched postings) are documented in [`docs/SECURITY.md`](../docs/SECURITY.md).
+Use [support](SUPPORT.md) for ordinary setup and usage questions that are safe to discuss publicly.

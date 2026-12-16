@@ -1,15 +1,18 @@
 ---
 name: Bug report
-about: Something didn't work as documented
-labels: bug
+about: Report unexpected behavior or get help with setup
 ---
 
-**What happened**
+This issue is public. Omit private data, credentials, screenshots and full logs. For security or privacy concerns, follow the repository’s security policy.
 
-**What you expected**
+## What happened
 
-**Steps to reproduce** (the slash command or sentence you used)
+## What you expected
 
-**Run health / named error** (e.g. `E-NO-AUTH`), if the digest or home view showed one
+## Steps to reproduce
 
-**Environment** — Claude Code version (`claude --version`), OS, `agent-data --version`
+Include the first unexpected result and a short redacted error if available.
+
+## Environment
+
+Include the Jobber version or commit, operating system, Node and npm versions, and the channel you used.

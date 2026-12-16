@@ -1,0 +1,64 @@
+const help = `npm run connect                       Start a fresh terminal session.
+npm run connect -- --session ID       Resume the displayed session ID.
+npm run connect -- --print "prompt"   Send once in a separate session and exit.
+npm run usage -- --session ID         Show session tokens and model costs.
+
+Use /exit to disconnect and leave Jobber running. Use /new to end
+the current session. Run npm run stop to stop Jobber.`;
+
+
+export function terminalOptions(operation, args) {
+  const [flag, value] = args;
+  if (args.length === 1 && ['--help', '-h'].includes(flag)) {
+    console.log(help);
+    return;
+  }
+  if (!args.length && operation !== 'usage') return {};
+  if (args.length === 2 && value.trim()) {
+    if (operation === 'connect' && flag === '--print') return { prompt: value };
+    if (operation !== 'remote-info' && ['--session', '--resume'].includes(flag) && /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(value))
+      return { sessionId: value };
+  }
+  console.error('Use one command and copy the full session ID shown by Jobber.\n' + help);
+  process.exitCode = 1;
+}
+
+// Eve 1.11.0's bin entry exports the same bootstrap it runs as a subprocess.
+// Supply Basic auth in memory so neither ps nor spawn diagnostics include it.
+export async function operateTerminal(operation, options, baseUrl, authorization, main) {
+  const runEveCli = async argv => (await import('../node_modules/eve/bin/eve.js')).runEveCli(argv);
+  const args = ['remote', operation === 'remote-info' ? 'info' : 'connect', '--url', baseUrl, '-H', 'Authorization: ' + authorization];
+  if (operation === 'remote-info') return runEveCli([...args, '--json']);
+  if (options.prompt) return runEveCli([...args, '--print', '--', options.prompt]);
+  const response = await fetch(baseUrl + '/eve/v1/terminal/session', {
+    method: 'POST', headers: { authorization, 'content-type': 'application/json' }, redirect: 'error',
+    body: JSON.stringify({ sessionId: options.sessionId, usage: operation === 'usage' }),
+  });
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    console.error(failure?.error ?? 'Session unavailable. Check npm run status and your session ID.');
+    process.exitCode = 1;
+    return;
+  }
+  const { id, context } = await response.json();
+  if (!id || (options.sessionId && id !== options.sessionId)) throw new Error('Session ID mismatch. Check npm run status before reconnecting.');
+  console.log('Jobber session ' + id + ' · Saved model ' + main.provider + '/' + main.model);
+  if (operation === 'usage') {
+    const { Client } = await import('eve/client');
+    const { sessionReport } = await import('./session-report.mjs');
+    const session = new Client({ baseUrl, headers: { authorization } }).sessions.attach(id);
+    const { readSessionEvents } = await import('../models/context.mjs');
+    let events;
+    try {
+      events = await readSessionEvents(session, 0);
+    } catch {
+      console.error('Jobber could not read the retained session history. Check npm run status and the session ID.');
+      process.exitCode = 1;
+      return;
+    }
+    console.log(await sessionReport(events, session));
+    return;
+  }
+  console.log(context + ' · Resume with npm run connect -- --session ' + id);
+  await runEveCli([...args, '--name', 'Jobber', '--assistant-response-stats', 'tokens', '--session', id, '-H', 'X-Jobber-Terminal: interactive']);
+}

@@ -1,15 +1,56 @@
 {
-  "name": "job-search",
-  "version": "0.9.0",
-  "description": "A private, local-first job-search assistant: pulls postings, judges each one's relevance against your prose preferences (qualitative — no scores), and digests the matches on a schedule you control.",
-  "author": { "name": "Aptiq Labs, Inc." },
-  "homepage": "https://github.com/agent-data/job-search",
-  "repository": "https://github.com/agent-data/job-search",
-  "license": "MIT",
-  "keywords": ["job-search", "career", "agent-data", "linkedin", "skills", "automation", "pi-package"],
+  "name": "jobber",
+  "version": "0.1.0",
+  "private": true,
   "type": "module",
-  "main": ".opencode/plugins/job-search.js",
-  "pi": {
-    "skills": ["./skills"]
+  "scripts": {
+    "dev": "node scripts/jobber.mjs dev",
+    "build": "node scripts/jobber.mjs build",
+    "info": "node scripts/jobber.mjs info",
+    "typecheck": "tsc",
+    "test": "node --test tests/*.test.mjs",
+    "setup": "node scripts/jobber.mjs setup",
+    "config": "node scripts/jobber.mjs config",
+    "models": "node scripts/jobber.mjs models",
+    "start": "node scripts/jobber.mjs start",
+    "connect": "node scripts/jobber.mjs connect",
+    "usage": "node scripts/jobber.mjs usage",
+    "status": "node scripts/jobber.mjs status",
+    "stop": "node scripts/jobber.mjs stop",
+    "remote-info": "node scripts/jobber.mjs remote-info",
+    "test:operation": "node --test tests/local-operation.mjs",
+    "postinstall": "npm run apply-patches",
+    "apply-patches": "patch-package --patch-dir patches/distribution --error-on-fail && node scripts/check-eve-patch.mjs && patch-package --patch-dir patches/linq-cli --error-on-fail && node scripts/check-linq-patch.mjs",
+    "setup:claude": "node scripts/setup-claude.mjs",
+    "setup:claude-channel": "node scripts/setup-claude-channel.mjs",
+    "setup:events": "node scripts/setup-events.mjs",
+    "setup:linq-destination": "node scripts/setup-linq-destination.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@agent-data/sdk": "0.3.0",
+    "@linqapp/cli": "2.8.0",
+    "@linqapp/sdk": "0.47.1",
+    "@ai-sdk/openai": "4.0.117",
+    "@ai-sdk/provider-utils": "5.0.81",
+    "@vectorize-io/hindsight-eve": "0.3.1",
+    "ai": "7.0.188",
+    "eve": "1.11.0",
+    "zod": "4.6.7",
+    "patch-package": "8.0.0",
+    "pg": "8.23.1",
+    "pg-boss": "12.41.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@opencode-ai/sdk": "1.18.18",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@clack/prompts": "1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "just-bash": "3.6.2",
+    "typescript": "7.0.2",
+    "@modelcontextprotocol/client": "2.5.0"
   }
 }

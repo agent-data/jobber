@@ -1,0 +1,147 @@
+# Established destinations and retained routing
+
+Jobber uses Eve 1.11.0, pg-boss 12.41.0 and PostgreSQL 18. The normal public tools are
+`list_notification_destinations`, `notify_user` and `get_notification`. Discovery
+reads authorized Linq conversations, [interactive terminal sessions](../docs/terminal.md)
+and the explicitly configured host from local state. It makes no provider query.
+Reachability stays unknown. No model-visible tool can enroll an address.
+
+## Authority and observation
+
+The existing built Linq owner/line remains the access authority. Trusted setup or an
+already-authorized inbound message records the exact owner/line/chat tuple in the
+existing notification schema. The deterministic opaque reference hashes that whole
+identity, not the channel route or mutable `configured` alias. A fixed tuple encoded
+as JSON and [Node SHA-256](https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options)
+provides stable references across restart (the API predates the installed Node 26.14).
+This digest is an opaque identifier, not authorization or secrecy. Host identity rules
+continue excluding repairable transport settings. Discovery omits secrets and private
+connection configuration. Current built enrollment is propagated to Eve and the
+scheduler in the same runtime configuration receipt; pending requested edits do not
+change running authorization.
+
+The native hook runs all previous non-bot/non-self/direct-owner/line admission checks
+before recording a chat ID, message ID and observation time. It stores no body or
+transcript. First verification evidence remains intact; a later admitted observation
+updates only the latest evidence. Listing, selection and dispatch each require matching
+current enrollment and the persisted binding. Revocation hides the destination and
+rejects dispatch without deleting evidence or retargeting originals.
+
+This uses Eve's awaited `onMessage` rather than wrapping transport/private session
+internals: [released 1.11 hook](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L235-L261),
+[adapter 0.5.1 parser](https://github.com/linq-team/linq-chat-sdk/blob/c617693d1f2997f8760116feff1a6885e6e65a44/packages/adapter-linq/src/message-parser.ts#L30-L68).
+Ordinary explicit tool discovery avoids a database read before every model call;
+[Eve dynamic-capability lifetime](https://eve.dev/docs/guides/dynamic-capabilities)
+requires more deliberate freshness when using that alternative.
+
+## Trusted setup
+
+[Guided iMessage setup](../docs/linq.md) verifies the direct conversation through Linq history. At startup Jobber records and resolves the exact owner, line and chat after initializing storage and before starting the scheduler. A successful check establishes a destination. It sends no update.
+
+The optional `npm run setup:linq-destination -- --proof /absolute/private/proof.json` command imports an existing verified enrollment record for a ready runtime. Guided setup does not require this command. The [importer](../scripts/setup-linq-destination.mjs) uses the running configuration and the [same binding checks](../scripts/linq-enrollment.mjs). Use only actual verified evidence. Keep this file private. Missing or invalid proof blocks the import.
+
+## Custody and selection
+
+`persistNotification({message, findings, origin, destinationRef?, blocker?, prepareRouting?})`
+is the internal application seam. `prepareRouting` is an optional asynchronous function
+returning `{destinationRef?, blocker?:{code,message}}`. It runs only after immutable
+original custody commits, and never on a same-turn repeat. Task/preference owners may
+read current policy there, return a named blocker, or enforce their task's fixed
+reference. The public tool accepts only authored text, findings and optional
+`destination_ref`, never an arbitrary destination object or policy override.
+
+1. Commit original identity, content, time, origin, requested ref and call identity as
+   `routing.state=unresolved`, `delivery=blocked`, with no destination/job/publication.
+2. Resolve policy and established reference. Missing/invalid selection or a returned
+   blocker remains readable as `custody=persisted` and retained-but-unsent. An exception
+   retains its actionable message. An interrupted process remains `routing_incomplete`.
+3. Under the original's row lock, commit concrete destination, stable ref and native
+   job (or Events publication) together. A failed admission transaction leaves the
+   already-committed original unresolved and reports its ID. No external send occurs.
+
+The old explicit host default is preserved when no ref is supplied. A discovered Linq
+binding does not automatically become a global default. Identical same-turn retries
+return the original; changed content conflicts. Configuration changes do not release
+blocked backlog or change a selected recipient. Successful blocked tool results end
+the terminal action but explicitly describe unsent custody, not delivery success.
+
+The [Eve durable notification pattern](https://eve.dev/docs/patterns/durable-cross-channel-notifications)
+separates authored custody from delivery, and the
+[AWS transactional outbox pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)
+requires atomic dispatch admission plus duplicate handling. Two local transactions
+are deliberate: dispatch failure cannot roll back the earlier authored intent.
+
+## Native queue owners and compatibility
+
+New ordinary transport work uses `jobber.notification.background`; Claude uses
+`jobber.notification.claude.<recipient-hash>`; Events has no worker job. Queue policy
+remains `exclusive`, with unchanged native retries/retention and recovery cadence.
+Originals retain queue name as well as job ID, so recovery never searches/retries the
+wrong queue. Admission rejects an unrelated native job before allocating an attempt.
+The background adapter switch is exhaustive; Linq uses its [official SDK sender](LINQ.md),
+and an unsupported adapter fails before external work.
+
+pg-boss `work(name)` claims a queue; payload inspection is not a receiver filter.
+Returning completes a claimed job and throwing spends retries. Native owner queues
+therefore prevent the wrong receiver from claiming work rather than inspecting and
+rejecting it afterward. No custom claim loop, broker or parallel outbox is added.
+[Workers](https://pgboss.io/api/workers#work-name-options-handler),
+[queues and exclusive policy](https://pgboss.io/api/queues),
+[pinned fetch options](https://github.com/timgit/pg-boss/blob/1867b043fde7cf79c5cadd24a955e3478a391b89/src/types.ts).
+
+Schema initialization preserves legacy selected rows and gives them the original
+`jobber.notification` queue identity. Their native jobs, attempts, retry counts,
+cancellations and uncertainty stay unchanged. That queue is consumed only when all
+unfinished legacy originals have the same still-configured recipient as the consumer.
+Transport repairs do not split that identity. Mixed or unconfigured legacy recipients
+remain untouched with a startup diagnostic, requiring explicit repair rather than
+cancel/requeue/reset migration. New rows never enter that legacy queue.
+
+Recovery keyset-pages only selected nonaccepted/nonpublished IDs and rechecks under
+lock. Unresolved rows create no jobs/attempts and do not count as pending. The new
+`notification_pending_v3` partial predicate matches those literal query conditions.
+Accepted follow-up lookup uses `(destination_ref,created_at DESC,id DESC) WHERE
+delivery='accepted'`, current authority, and an inbound-time upper bound; it returns
+only the most recently authored accepted original plus its existing factual evidence.
+It never presents a pending/uncertain original as seen or scans transcripts.
+[PostgreSQL partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html),
+[multicolumn ordering](https://www.postgresql.org/docs/18/indexes-multicolumn.html).
+
+Startup uses ordinary additive columns and replacement-index naming, before consumers.
+[ALTER TABLE](https://www.postgresql.org/docs/18/ddl-alter.html) preserves existing data;
+constant defaults avoid table rewrites for each added column. The initial destination-ref
+backfill keyset-pages existing selected rows in batches of 100, using one bulk
+`UPDATE ... FROM jsonb_to_recordset` per page. The source IDs are primary keys, ensuring
+one source match per target; the JSON contains only ID/ref pairs. This bounds memory
+and round trips without repeated prefix scans or native job mutation.
+[PostgreSQL JSON recordsets](https://www.postgresql.org/docs/18/functions-json.html),
+[UPDATE join contract](https://www.postgresql.org/docs/18/sql-update.html#SQL-UPDATE-NOTES). Startup DDL may lock tables and index creation scans retained rows; this is
+not a nonblocking large-backlog migration. No ongoing transcript/catalog duplication
+is introduced. Runtime discovery reads one enrollment's indexed compact bindings;
+accepted lookup is bounded to one original, recovery retains its existing O(pending)
+work, and message bodies are loaded only for inspection/delivery.
+
+## Observed local qualification
+
+The authenticated no-model MCP fixture reproduced the old missing-destination failure,
+then retained unresolved and actual selected originals through full Eve/PostgreSQL
+restart. Actual setup proof matched current built enrollment before isolated import.
+An unestablished reference remained blocked; revoked enrollment listed no binding and
+rejected selection. No provider or phone send occurred.
+
+A copied stopped pre-change database preserved every prior original field and native
+created-job metadata through migration. Actual Claude SDK receiver/reconnect/confirmation
+processed only its scoped queue while legacy and background jobs remained created.
+A native background claim selected only its intended original. Native completed-job
+recovery replaced its job without changing content/ref; native cancellation remained
+cancelled across recovery/restart. Existing Events publication/replay checks cover its
+separate path. These local protocol clients are not actual Claude/phone receipt.
+
+Empty accepted Linq lookup is observed; a real local MCP client confirmation also qualified
+positive lookup, cutoff ordering and revoked-host rejection. The background worker retained
+a definitely-unsent authorization failure with null global destination and revoked Linq
+enrollment, leaving unresolved originals untouched. Positive Linq acceptance/follow-up
+requires a real send. These checks do not cover same-turn model retry, live inbound
+admission, delivery or phone receipt. These checks used a development SDK.
+The [published SDK installation](../docs/find-jobs.md#published-sdk-installation)
+covers the later clean build.

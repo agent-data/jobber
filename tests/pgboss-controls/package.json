@@ -1,0 +1,17 @@
+{
+  "name": "jobber-pgboss-delivery-qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.117",
+    "eve": "1.11.0",
+    "pg-boss": "12.41.0",
+    "zod": "4.6.7",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

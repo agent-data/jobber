@@ -1,206 +1,96 @@
-<div align="center">
+# Jobber
 
-# Job Search
+Jobber is a personal job-search assistant that runs on your computer. It finds roles across related titles, compares postings with your experience and preferences, and brings recommendations to your conversation.
 
-### Save hours of scrolling through job postings.
+[Get started](#get-started) · [Conversation channels](#conversation-channels) · [Background updates](#background-updates) · [Help](#documentation-and-help)
 
-*Hyper-personalized job search that filters postings based on what matters to you: role scope, autonomy, management experience, fit with your background, and more.*
-</div>
+## Why Jobber exists
 
-<img width="3182" height="2160" alt="Job Search digest showing reviewed matches in an agent conversation" src="https://github.com/user-attachments/assets/a3c45a7e-6a93-4afa-86f0-f522c8f8d53c" />
+Job boards can filter by title and keywords. You still have to read the postings to learn how much time you’d spend designing software, managing people, or talking to customers. You may also be deciding which responsibilities you want.
 
-## Challenges with traditional job search
+Explore that decision with real postings. Try this in your first conversation.
 
-- Important details are often missing from filter fields or buried in job descriptions.
-- Reposts and duplicates flood search results with irrelevant and repetitive postings.
-- Traditional search requires you to compress a nuanced decision into a few keywords. Results often miss what matters: the work itself, decision-making authority, management experience, and fit with your background.
-- After applying filters and getting search results, the real work begins: reading posting after posting to find the few roles you would seriously consider.
+> I want to keep designing software, but I am unsure whether I want direct reports.
+> Compare technical leadership roles with and without formal people management.
 
-## Why the Job Search plugin?
+Ask Jobber which job sites are available through [agent-data](https://agent-data.dev/). Narrow your search by location, pay, or working conditions. Ask for a quick review or a closer look at the responsibilities, conflicts with your requirements, and details the posting leaves unclear.
 
-- **Search by fit, not just keywords:** describe your preferences in plain English, including concrete constraints and less searchable qualities such as autonomy, role scope, and access to company leadership.
-- **Let your agent do the filtering:** your agent reviews every new posting against your preferences, filters out clear mismatches, and reads promising job descriptions in full. It evaluates the work behind the title, surfacing relevant roles at unfamiliar companies or under titles you might not have thought to search for.
-- **Know why each job fits:** get a concise explanation of why each role is a strong, moderate, or weak match, so you can quickly focus on the opportunities that best fit your preferences, background, and interests.
-- **Catch new matches early:** schedule your search to run daily, hourly, or on your preferred cadence, so new postings are automatically evaluated as they appear.
+Tell Jobber what changed your mind. It can use saved postings and [Hindsight](https://hindsight.ai/) memory to reconsider earlier recommendations and refine future searches.
 
-## Quickstart
+## Get started
 
-1. [Install Job Search](#installation) for your coding agent.
-2. Start a conversation with:
+This branch contains a preview of Jobber 0.1.0 for Apple silicon Macs. The standard installation uses packages that require macOS 14 or later. Local startup and restart were checked on macOS 15.5. Other platforms remain unverified.
 
-   > **Set up my job search. I'm looking for** a senior product design role, remote in the US, with end-to-end ownership. I don’t want brand-heavy or solo-designer roles. My background is primarily B2B SaaS...
+The default branch still contains the [job-search plugin](https://github.com/agent-data/jobber/tree/dba0c0992e9d7fc6533dd1be3003df7a311168f0). Start with a fresh checkout. Setup does not migrate plugin workspaces.
 
-The agent then:
-- Checks its prerequisites
-- Documents your preferences, and 
-- Searches live postings. 
+- Install [Git](https://git-scm.com/downloads), [Node.js 24 or 26 with npm](https://nodejs.org/en/download), and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow space for local PostgreSQL and memory model downloads.
+- Get an API key for OpenAI, Anthropic, or Vercel AI Gateway. Managed memory needs an OpenAI or Anthropic key and uses a separate model. You can also connect an existing Hindsight service.
+- Get a job search API key from your [agent-data dashboard](https://agent-data.motie.dev/). For iMessage, [prepare your Linq line](docs/linq.md#prepare-the-line) first.
 
-If useful roles are available, it shows only the ones matching your preferences.
+Jobber’s tools run with your operating system permissions. Jobber stores credentials in plaintext under `~/.jobber` by default. Protect that directory and the checkout, including local logs and traces.
 
-A sentence or two is enough to begin. You can also share relevant material, such as a resume, cover letter, or notes from previous applications to use as it evaluates job opportunities.
+Model and memory providers can process conversation details. Job searches send criteria to agent-data. Linq handles phone numbers and messages for iMessage. These services can charge for use, even on [quiet background checks](docs/heartbeat-costs.md).
 
-## What a run looks like
+### Install the preview
+
+To install with a coding agent, give it this instruction.
 
 ```text
-You: Run a search now.
-
-Job Search: Searching for new roles matching your preferences...
-Found 42 postings. 9 are new. Reading the promising ones in full...
-
-Here are the first strong matches while I keep reviewing the rest:
-
-• Senior Product Designer — Tidewater Health — Remote (US)
-  Owns a care-navigation area end to end; the healthcare mission you're after.
-
-...still reviewing the remaining postings...
-
-Job search digest — 2026-06-05
-9 new postings · 2 strong · 2 moderate · 2 weak · 3 filtered out
+Install Jobber from https://github.com/agent-data/jobber.git on branch codex/apt584-preview.
+Read AGENTS.md and follow skills/jobber-setup/SKILL.md in that checkout.
+I’ll enter credentials and verification details privately.
 ```
 
-See the [complete sample digest](examples/sample-digest.md).
+To install it yourself, run these commands in a new location. Keep the checkout for future conversations. The install replaces `node_modules` and applies Jobber’s patches.
 
-## What you can ask
-
-| Goal | Example |
-|---|---|
-| Start | "Set up my job search. I want a senior product design role, remote in the US, with end-to-end ownership. I don’t want brand-heavy or solo-designer roles. My background is primarily B2B SaaS...” |
-| Refine preferences | “Make working closely with product and engineering a strong preference” |
-| Search now | “Run a search now,” or “check for new jobs.” |
-| Schedule searches | “Run my search every morning.” |
-| Review a match | “Why is this a strong match?” or “Does this posting fit what I want?” |
-| Pause or stop | “Pause my schedule,” or “stop scheduling.” |
-
-## Sources and data dependencies
-
-Job Search gets live postings through the [agent-data](https://agent-data.dev) command-line tool. Onboarding handles the setup:
-
-1. If the CLI is missing, the agent offers to install it with `npm install -g agent-data`.
-2. If authentication is missing, the agent helps you create an API key and verify authentication.
-
-Agent-data offers a 100-call monthly free tier (no credit card required). Typical runs consume ~10-30 calls. See [what a run spends](skills/agent-data-reference/SKILL.md) or your [billing page](https://agent-data.motie.dev/settings/billing) for additional details.
-
-**Currently supported sources:** LinkedIn Jobs, Ashby, Greenhouse, and Lever. 
-
-## Installation
-
-Choose your coding agent below. After installation, use the [Quickstart](#quickstart) sentence. Installation succeeded when Job Search opens onboarding and begins the agent-data check.
-
-### Claude Code
-
-Run these commands inside Claude Code:
-
-```text
-/plugin marketplace add agent-data/job-search
-/plugin install job-search@agent-data
+```sh
+git clone --branch codex/apt584-preview https://github.com/agent-data/jobber.git
+cd jobber
+npm ci --include=dev
 ```
 
-Use `/job-search` if you need the command shortcut.
+### Choose a setup method
 
-### Codex
+**Wizard.** Run this command in your own interactive terminal.
 
-Run in your shell, then launch or restart Codex:
-
-```bash
-codex plugin marketplace add agent-data/job-search
-codex plugin add job-search@agent-data
-codex
+```sh
+npm run setup
 ```
 
-Use `$job-search` if you need the skill shortcut.
+**Coding agent.** If you already cloned the preview, open that checkout in your agent and ask it to follow [the setup skill](skills/jobber-setup/SKILL.md).
 
-### Cursor
+Both methods use the same setup process. Enter keys, phone numbers, and verification details only in your own private terminal or Messages. Keep them out of chat and terminals controlled by the agent.
 
-Clone the repository, then symlink it into Cursor's local plugins directory:
+1. Choose a provider and model. Search, refresh the list, or enter an exact model ID. The main model handles conversation, scheduled work, and both review modes by default.
+2. Choose a conversation channel. Check the time zone, memory service, and downloads before you approve preparation. For iMessage, follow the [enrollment steps](docs/linq.md#enroll-the-intended-phone) before starting Jobber.
+3. Check the separate memory model. Approve the build and startup when ready. Run `npm run status` and look for `state` set to `ready`.
 
-```bash
-git clone https://github.com/agent-data/job-search
-ln -s "$(pwd)/job-search" ~/.cursor/plugins/local/job-search
-```
+If setup stops early, follow the reported next action. Repeat setup in the same checkout to keep completed steps. Setup sends no test prompt, job search, or message.
 
-### opencode
+## Conversation channels
 
-Add Job Search to the `plugin` array in your global OpenCode config at
-`~/.config/opencode/opencode.json`, or to an `opencode.json` in a project where you want to use it:
+| Channel | How to start |
+| --- | --- |
+| [Terminal](docs/terminal.md) | Run `npm run connect`. Save the session ID. Use `npm run connect -- --session ID` to return to that conversation. |
+| [iMessage](docs/linq.md) | Use an existing Linq account, API key, and iMessage line. After verification, check `listener.ready` is `true` and send a new direct message from your enrolled phone. |
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["job-search@git+https://github.com/agent-data/job-search.git"]
-}
-```
+Jobber registers each interactive terminal session for updates. It also runs the listener for your enrolled iMessage chat. A reply alone cannot prove a background update arrived. See [other integrations](skills/jobber-setup/references/notifications.md) for host-specific requirements. End-to-end delivery on those hosts remains unverified.
 
-Restart OpenCode, then start with: **“Set up my job search.”** OpenCode installs the git package with
-Bun and the plugin registers all seven bundled skills. If your config already has plugins, add this entry
-to the existing array rather than replacing it.
+## Background updates
 
-See [`.opencode/INSTALL.md`](.opencode/INSTALL.md) for verification, revision pinning, local development,
-and troubleshooting.
+Jobber schedules a check every four hours at midnight, 4 a.m., 8 a.m., noon, 4 p.m., and 8 p.m. The first check is due at the next of those local times.
 
-### Gemini CLI
+Keep the computer awake and Jobber running. A check can finish quietly.
 
-```bash
-gemini extensions install https://github.com/agent-data/job-search
-```
+Tell Jobber which roles to watch and what deserves a message. Specify a destination for a task or let Jobber choose using conversation context and [notification preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance).
 
-### GitHub Copilot CLI
+Ask Jobber to pause the heartbeat to prevent future checks. Approve the change and check the schedule with `npm run status`.
 
-```bash
-copilot plugin marketplace add agent-data/job-search
-copilot plugin install job-search@agent-data
-```
+Closing a conversation leaves background work running. Use `npm run stop` to stop Jobber and its managed services. Run `npm run start` to restart the same build.
 
-### Factory Droid
+## Documentation and help
 
-```bash
-droid plugin marketplace add https://github.com/agent-data/job-search
-droid plugin install job-search@agent-data
-```
+- [Model settings](docs/model-controls.md) · [Memory](docs/managed-memory.md) · [Local storage](docs/storage.md) · [Heartbeat costs](docs/heartbeat-costs.md)
+- [Troubleshooting](skills/jobber-setup/references/troubleshooting.md) · [Support and GitHub Issues](.github/SUPPORT.md) · [Security policy](.github/SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-### Pi
-
-```bash
-pi install git:github.com/agent-data/job-search
-```
-
-For an editable local install, run `pi -e /path/to/job-search`.
-
-### Hermes Agent
-
-Copy and paste the following into a new Hermes Agent session:
-
-```text
-Retrieve and follow the installation instructions at:
-https://raw.githubusercontent.com/agent-data/job-search/main/INSTALL_FOR_HERMES.md
-```
-
-After installation, start a new Hermes Agent session and use the Quickstart sentence above.
-
-## Support matrix
-
-<details>
-<summary>Compatibility details</summary>
-
-These expectations apply to every listed agent:
-
-| Field | Expected support |
-|---|---|
-| OS / architecture | macOS and Linux; arm64 and x86_64 |
-| Recurring scheduler | `cron` or `launchd`, with a session loop fallback |
-| Modes | interactive and background (headless) |
-
-Job Search is compatible with Claude Code, Codex, Cursor, opencode, Gemini CLI, GitHub Copilot CLI, Factory Droid, Pi, and Hermes Agent.
-
-Every run — the one you ask for and the one a schedule starts — reads and judges postings on the model of the session it runs in. Nothing pins a separate model for the search. A recurring schedule is recorded only after the agent runs the real scheduled command once and confirms that it reached agent-data and wrote the workspace.
-
-</details>
-
-If something fails, ask **“why did my last run fail?”** or **“how does my job search agent work?”** The agent reads the run's record and the digest it wrote, both already on your machine, and tells you what stopped the run and what fixes it. To report a bug, copy what it tells you into a [GitHub issue](https://github.com/agent-data/job-search/issues).
-
-## For contributors
-
-Start with [AGENTS.md](AGENTS.md). It points to the [architecture](ARCHITECTURE.md), [contributor workflow](CONTRIBUTING.md), [test guide](TESTING.md), and the canonical runtime contracts in [job-search-runbook](skills/job-search-runbook/SKILL.md) and [agent-data-reference](skills/agent-data-reference/SKILL.md).
-
-## License
-
-[MIT](LICENSE)
+Jobber builds on [eve](https://eve.dev/) from Vercel. See the [MIT license](LICENSE) and [third-party notices](NOTICE).

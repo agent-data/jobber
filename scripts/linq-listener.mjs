@@ -1,0 +1,155 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { verifyLinqPatch } from './check-linq-patch.mjs';
+import { processIdentity, ownedProcess } from './process-identity.mjs';
+import { platformEnvironment } from './service-environment.mjs';
+import { subscriptionClient } from './linq-setup.mjs';
+import { home } from './settings.mjs';
+
+const history = join(home, 'logs', 'linq.log');
+
+// The CLI writes its own transitions after the launcher exits. Keep only the
+// receipt name and lifecycle fields here, never the receipt or raw error.
+function recordEvent(log, pid, state, status) {
+  const event = { at: new Date().toISOString(), listener: basename(log), pid, state,
+    ...(Number.isInteger(status) && { httpStatus: status }) };
+  try {
+    mkdirSync(dirname(history), { recursive: true, mode: 0o700 });
+    appendFileSync(history, JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
+  } catch { console.error('Cannot update the private Linq log. Check free space and permissions in JOBBER_HOME/logs.'); }
+}
+
+function lifecycle(listener) {
+  if (!existsSync(listener.log)) return null;
+  const record = JSON.parse(readFileSync(listener.log, 'utf8'));
+  if (record.pid !== listener.process.pid) throw new Error('Linq listener ownership changed. Check the private listener receipt.');
+  return record;
+}
+
+export function listenerStatus(listener) {
+  const record = lifecycle(listener);
+  const running = Boolean(ownedProcess(listener.process, listener.log));
+  return { ...listener, running, ready: running && record?.state === 'connected',
+    state: running ? record?.state ?? 'starting' : 'stopped',
+    historyIncomplete: record?.historyIncomplete, lastEvent: record?.state, at: record?.at, httpStatus: record?.httpStatus };
+}
+
+// Do not use CLI output, a profile, or inherited SDK settings. Keep registration
+// behind a process-ownership checkpoint. See docs/linq.md for the IPC contract.
+export async function startLinqListener(appRoot, url, line, record) {
+  verifyLinqPatch(appRoot);
+  const directory = join(home, 'linq-listener');
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(history), { recursive: true, mode: 0o700 });
+  const log = join(directory, randomUUID() + '.json');
+  const target = url + '/eve/v1/linq';
+  const env = { ...platformEnvironment(), HOME: directory, XDG_CONFIG_HOME: directory, XDG_CACHE_HOME: directory,
+    XDG_DATA_HOME: directory, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1',
+    JOBBER_LINQ_STATUS: log, JOBBER_LINQ_HISTORY: history, LINQ_TOKEN: process.env.LINQ_API_KEY };
+  const child = spawn(process.execPath, [join(appRoot, 'node_modules/@linqapp/cli/bin/run.js'),
+    'webhooks', 'listen', '--events', 'message.received', '--forward-to', target],
+    { cwd: directory, env, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  let timer;
+  try {
+    return await new Promise((resolve, reject) => {
+      let listener;
+      const failure = () => reject(new Error('Linq listener startup failed. Check npm run status and your API key. Run npm run stop before restarting.'));
+      child.once('error', failure);
+      child.once('exit', failure);
+      // Native relay handshake allows 10 s, then one 60 s creation request.
+      timer = setTimeout(failure, 90_000);
+      child.on('message', data => {
+        try {
+          if (!listener && data === 'waiting') {
+            const identity = processIdentity(child.pid);
+            if (!identity || identity.group !== child.pid) return failure();
+            listener = { process: identity, log, target };
+            record(listener);
+            child.send(line);
+            return;
+          }
+          const current = listener && lifecycle(listener);
+          if (current?.state !== 'connected' || !current.subscription?.id || current.subscription.id !== data?.id ||
+              !Number.isFinite(Date.parse(current.subscription.createdAt)) ||
+              typeof data.secret !== 'string' || !data.secret.trim()) return failure();
+          resolve(data.secret);
+        } catch (error) { reject(error); }
+      });
+    });
+  } catch (error) {
+    recordEvent(log, child.pid, 'startup_failed');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (child.connected) child.disconnect();
+    child.unref();
+  }
+}
+
+// Keep failures before verification visible even on a later successful stop.
+export function listenerStopFailed(listener) {
+  recordEvent(listener.log, listener.process.pid, 'stop_failed');
+}
+
+// The native SIGTERM handler attempts deletion and swallows errors. A matching
+// creation receipt followed by same-key 404 is the removal check. See docs/linq.md.
+export async function verifyListenerRemoval(listener, line) {
+  try {
+    const outcome = await checkRemoval(listener, line);
+    recordEvent(listener.log, listener.process.pid, outcome);
+    return outcome;
+  } catch (error) {
+    recordEvent(listener.log, listener.process.pid, 'removal_unverified');
+    throw error;
+  }
+}
+
+async function checkRemoval(listener, line) {
+  if (ownedProcess(listener.process, listener.log)) throw new Error('Stop the owned Linq listener before checking its subscription.');
+  const record = lifecycle(listener);
+  if (['waiting', 'connecting', 'rejected'].includes(record?.state)) return 'not_registered';
+  const saved = record?.subscription;
+  if (!saved?.target?.startsWith('https://webhook.linqapp.com/relay/') ||
+      (record.state !== 'creating' && (!saved.id || !Number.isFinite(Date.parse(saved.createdAt)))))
+    throw new Error('Linq ownership is uncertain. Check the private listener receipt and Linq registration before restarting.');
+  const subscriptions = subscriptionClient();
+  const options = { maxRetries: 0, timeout: 15_000 };
+  // Before the provider returns an ID, the private relay target is the only
+  // correlation. Linq exposes one account list, no by-target GET. Never delete by URL.
+  if (record.state === 'creating') {
+    let result;
+    try { result = await subscriptions.list(options); }
+    catch (error) {
+      recordEvent(listener.log, listener.process.pid, 'list_failed', error.status);
+      throw new Error('Cannot verify the interrupted registration. Check the connection and run npm run stop again.');
+    }
+    if (result.subscriptions.some(entry => entry.target_url === saved.target))
+      throw new Error('Linq still lists the interrupted registration. Check the exact relay target with Linq before repeating npm run stop.');
+    return 'target_absent';
+  }
+  async function retrieve() {
+    try { return await subscriptions.retrieve(saved.id, options); }
+    catch (error) {
+      if (error.status === 404) return null;
+      recordEvent(listener.log, listener.process.pid, 'retrieve_failed', error.status);
+      throw new Error('Cannot verify Linq removal' + (error.status ? ' (HTTP ' + error.status + ')' : '') +
+        '. Check the connection and run npm run stop again.');
+    }
+  }
+  const current = await retrieve();
+  if (!current) return 'removed';
+  if (current.id !== saved.id || current.created_at !== saved.createdAt || current.target_url !== saved.target ||
+      current.subscribed_events?.join() !== 'message.received' || current.phone_numbers?.length !== 1 || current.phone_numbers[0] !== line)
+    throw new Error('The Linq subscription changed. Check its owner and target. Jobber did not request further removal.');
+  let failure;
+  try { await subscriptions.delete(saved.id, options); }
+  catch (error) {
+    recordEvent(listener.log, listener.process.pid, 'fallback_delete_failed', error.status);
+    failure = error.status ? 'HTTP ' + error.status : 'request failed';
+  }
+  if (await retrieve()) throw new Error('The owned Linq subscription remains' + (failure ? ' (' + failure + ')' : '') +
+    '. Verify the registration and run npm run stop again.');
+  return 'removed';
+}

@@ -1,0 +1,706 @@
+diff --git a/packages/eve/scripts/vendor-compiled/@linqapp/chat-sdk-adapter.mjs b/packages/eve/scripts/vendor-compiled/@linqapp/chat-sdk-adapter.mjs
+index c7640c4..1d581ed 100644
+--- a/packages/eve/scripts/vendor-compiled/@linqapp/chat-sdk-adapter.mjs
++++ b/packages/eve/scripts/vendor-compiled/@linqapp/chat-sdk-adapter.mjs
+@@ -3,6 +3,7 @@ [Modified by Jobber] import { createDeclarationCopier } from "../_shared.mjs";
+ export default {
+   packageName: "@linqapp/chat-sdk-adapter",
+   compiledPath: "@linqapp/chat-sdk-adapter",
++  fingerprintFiles: ["dist/text-decorations.js"],
+   copyDeclarations: createDeclarationCopier({
+     rewrites: {
+       chat: { kind: "vendored", compiledPath: "chat" },
+diff --git a/packages/eve/src/channel/route-args.ts b/packages/eve/src/channel/route-args.ts
+index 447e4cf..ac0d914 100644
+--- a/packages/eve/src/channel/route-args.ts
++++ b/packages/eve/src/channel/route-args.ts
+@@ -35,6 +35,7 @@ [Modified by Jobber] export interface ChannelRoutePorts {
+     "describe" | "invokeTool" | "listSkillFiles" | "readSkill"
+   >;
+   readonly agentInfo: () => Promise<Response>;
++  readonly schedules: RouteHandlerArgs["experimental"]["schedules"];
+   readonly to: CrossChannelToFn;
+   readonly waitUntil: (task: Promise<unknown>) => void;
+   readonly skillFiles?: SkillFileSource;
+@@ -62,6 +63,7 @@ export function createChannelRouteArgs(ports: ChannelRoutePorts): RouteHandlerAr
+             ...ports.agent,
+             params: ports.params,
+             experimental: {
++              schedules: ports.schedules,
+               subscriptions: {
+                 emit: createEmitChannelEventFn(
+                   channelName,
+diff --git a/packages/eve/src/channel/routes.ts b/packages/eve/src/channel/routes.ts
+index a96142d..d144bc1 100644
+--- a/packages/eve/src/channel/routes.ts
++++ b/packages/eve/src/channel/routes.ts
+@@ -11,6 +11,52 @@ [Modified by Jobber] import type { ChannelMethod } from "#shared/channel-route-method.js";
+ import type { EmitChannelEventFn } from "#shared/channel-subscriptions.js";
+ import type { AgentDescription, AgentSkillFileDescription } from "#channel/agent-description.js";
+ 
++import type { ScheduleOccurrence } from "#schedules/subscription.js";
++
++/** Stored provider delivery; the payload is the opaque value supplied by eve at creation. */
++export interface ScheduleOccurrenceDelivery {
++  readonly application: string;
++  readonly collection: string;
++  readonly namespace: string;
++  readonly payload: unknown;
++  readonly occurrence: ScheduleOccurrence;
++}
++
++/** Callback dispatch completion is distinct from completion of any sessions it starts. */
++export type ScheduleDeliveryResult =
++  | { readonly status: "dispatched" }
++  | { readonly status: "rejected"; readonly reason: string };
++
++/** Downstream experimental host-bound ingress for a custom schedule provider. */
++export interface ScheduleDeliveryOperations {
++  /**
++   * Load the current collection/runtime and await native callback dispatch, its waitUntil
++   * work and dispatched event. Authenticate the transport before calling this operation.
++   * providerKind must come from trusted route configuration. verifyDelivery must compare
++   * the complete identity with authoritative stored state: true accepts, false permanently
++   * rejects, and lookup failures must throw. eve separately revalidates the saved creator.
++   * Invalid application, collection/kind, payload or identity returns rejected; transient
++   * lookup/runtime failures reject the Promise. A rejected result awaits the failed event
++   * when a collection is available. Event-handler failures propagate.
++   */
++  deliver(
++    delivery: ScheduleOccurrenceDelivery,
++    options: {
++      readonly providerKind: string;
++      /**
++       * Trusted provider metadata: this ordinary attempt has no automatic retry left.
++       * When true, await occurrence.failed on error before rethrowing for provider
++       * settlement. Omission preserves ordinary retry propagation without notification.
++       * Like eve's native consumer, this is an in-attempt event, not committed failure
++       * or guaranteed delivery after process/transport loss. Event-handler errors propagate.
++       * @see https://github.com/vercel/eve/blob/9a8da11a5af975bc8fa35e19e59aa130c838a12c/packages/eve/src/internal/nitro/routes/schedule-collection-consumer.ts#L118-L140
++       */
++      readonly finalAttempt?: boolean;
++      readonly verifyDelivery: () => Promise<boolean>;
++    },
++  ): Promise<ScheduleDeliveryResult>;
++}
++
+ type WebSocketHeaders = Headers | readonly (readonly [string, string])[] | Record<string, string>;
+ 
+ /**
+@@ -38,6 +84,7 @@ export interface RouteHandlerArgs<TState = undefined> {
+   params: Readonly<Record<string, string>>;
+   /** Experimental. These fields can change in a minor release. */
+   readonly experimental: {
++    readonly schedules: ScheduleDeliveryOperations;
+     readonly subscriptions: {
+       /**
+        * Hands one occurrence of `event` to every session subscribed to it with an equal `input`.
+diff --git a/packages/eve/src/channels/mcp/index.ts b/packages/eve/src/channels/mcp/index.ts
+index 2177f87..7795b71 100644
+--- a/packages/eve/src/channels/mcp/index.ts
++++ b/packages/eve/src/channels/mcp/index.ts
+@@ -314,6 +314,7 @@ [Modified by Jobber] async function handleMcpRequest(
+   const execution = new WorkflowAgentInvocationExecution({
+     createSession,
+     from: args.from,
++    attachSession: args.attachSession,
+   });
+   const agentTools = publish.agent
+     ? createInvocationTools(
+@@ -357,14 +358,17 @@ async function handleMcpRequest(
+ }
+ 
+ const MCP_SERVER_INSTRUCTIONS = [
+-  "Each invocation is one durable agent task.",
+-  "Call agent_start once per task and keep the returned invocationId.",
+-  "Poll agent_get, waiting at least pollAfterMs between calls, until status is completed, failed, or cancelled.",
+-  "If status is input_required, answer all non-sign-in interactions in one agent_update by interactionId; repeating accepted answers is safe.",
+-  "For sign-in interactions, follow signIn instructions outside agent_update and keep polling.",
+-  "isError on a tool result means your call was rejected; a failed status means the task failed.",
+-  "agent_start is not idempotent and a lost response leaves no invocationId, so ask the user before starting again.",
+-  "Work continues after your connection drops; agent_cancel stops it, then poll until any terminal status.",
++  "Call agent_start for a new conversation. Keep its invocationId and deliveryId.",
++  "Use agent_send for another message in that conversation. Each accepted message returns its deliveryId.",
++  "Read agent_get with both IDs to follow that message's turn. Messages can share one turn and answer.",
++  "Wait at least pollAfterMs between reads until completed, failed, or cancelled.",
++  "For input_required, relay the questions and submit the user's complete answer batch with agent_update.",
++  "Follow signIn instructions outside agent_update. Then continue reading the original delivery.",
++  "An unobserved delivery can be pending or unknown. That observation alone does not prove acceptance.",
++  "Work continues after disconnection. agent_cancel stops the active turn, while queued messages remain available.",
++  "agent_start and agent_send are not idempotent. If a response is lost, explain uncertain acceptance before the user chooses another send.",
++  "isError reports a tool-operation error. Use its details to establish rejection. Otherwise acceptance may be uncertain.",
++  "A failed status reports the selected work's failure.",
+ ].join(" ");
+ 
+ function createInvocationTools(
+@@ -376,9 +380,10 @@ function createInvocationTools(
+     ? " On this public channel, the invocation ID is a bearer capability until workflow retention expires."
+     : "";
+   const startDescription =
+-    "Starts durable work and returns an invocation handle immediately. " +
+-    "Call once per task; keep invocationId and poll agent_get. Not idempotent: if the response is lost, " +
+-    `ask the user before starting again rather than retrying.${publicHandleDescription}`;
++    "Starts a new conversation and returns invocationId and the accepted native deliveryId. " +
++    "Keep both IDs. Read agent_get with both IDs for this message's turn. " +
++    "This call is not idempotent. A lost response leaves acceptance uncertain." +
++    publicHandleDescription;
+   const tools: McpServerTool[] = [
+     defineMcpTool({
+       definition: {
+@@ -393,7 +398,9 @@ function createInvocationTools(
+             ? startDescription
+             : `${agentDescription} ${startDescription}`,
+         inputSchema: z.strictObject({
+-          message: utf8Bounded(MAX_MESSAGE_BYTES).min(1),
++          message: utf8Bounded(MAX_MESSAGE_BYTES)
++            .min(1)
++            .describe("Text with at most 64 KiB when UTF-8 encoded."),
+         }),
+         name: "agent_start",
+         outputSchema: AGENT_INVOCATION_OUTPUT_SCHEMA,
+@@ -406,6 +413,38 @@ function createInvocationTools(
+         return invocationResult(invocation);
+       },
+     }),
++    defineMcpTool({
++      definition: {
++        annotations: {
++          destructiveHint: true,
++          idempotentHint: false,
++          openWorldHint: true,
++          readOnlyHint: false,
++        },
++        description:
++          "Sends text to an owned conversation. Returns the accepted native deliveryId. " +
++          "The default steer policy can join active work. Use queue to wait for the active turn. " +
++          "Messages can share one turn and answer. This call does not undo running tools. " +
++          "Use agent_update for pending answers. This call is not idempotent.",
++        inputSchema: z.strictObject({
++          invocationId: z.string().min(1).max(MAX_ID_CHARS),
++          message: utf8Bounded(MAX_MESSAGE_BYTES)
++            .min(1)
++            .describe("Text with at most 64 KiB when UTF-8 encoded."),
++          turnPolicy: z
++            .enum(["steer", "queue"])
++            .optional()
++            .describe("Default: steer. Queue waits for the active turn to finish."),
++        }),
++        name: "agent_send",
++        outputSchema: AGENT_INVOCATION_OUTPUT_SCHEMA,
++      },
++      async call(body, context) {
++        const result = await execution.send({ auth: context.auth, ...body });
++        if (result.type === "conflict") throw new McpToolOperationError("conflict", result.message);
++        return invocationResult(requiredMutation(result));
++      },
++    }),
+     defineMcpTool({
+       definition: {
+         annotations: {
+@@ -415,11 +454,17 @@ function createInvocationTools(
+           readOnlyHint: true,
+         },
+         description:
+-          "Reads complete durable invocation state. Wait at least pollAfterMs between calls. " +
+-          "While working, statusMessage, when present, describes the current activity. " +
++          "Reads the selected delivery and its current associated turn when deliveryId is supplied. " +
++          "Without deliveryId, reads the latest conversation state. Wait at least pollAfterMs between calls. " +
++          "deliveryStatus describes observation, while status follows the turn after pending input is answered. " +
++          "Unobserved means pending or unknown, with no previous answer substituted. " +
++          "While working, follow any required read in statusMessage. It can direct you to current conversation input before selected work resumes. " +
+           "Terminal statuses are completed, failed, and cancelled. input_required includes questions, approvals, and sign-ins. " +
+           `Answer questions and approvals with agent_update; follow sign-in instructions and poll for sign-ins.${publicHandleDescription}`,
+-        inputSchema: z.strictObject({ invocationId: z.string().min(1).max(MAX_ID_CHARS) }),
++        inputSchema: z.strictObject({
++          invocationId: z.string().min(1).max(MAX_ID_CHARS),
++          deliveryId: z.string().min(1).max(MAX_ID_CHARS).optional(),
++        }),
+         name: "agent_get",
+         outputSchema: AGENT_INVOCATION_OUTPUT_SCHEMA,
+       },
+@@ -429,6 +474,7 @@ function createInvocationTools(
+             await execution.read({
+               auth: context.auth,
+               invocationId: body.invocationId,
++              deliveryId: body.deliveryId,
+             }),
+           ),
+         );
+@@ -475,9 +521,9 @@ function createInvocationTools(
+           readOnlyHint: false,
+         },
+         description:
+-          "Requests cooperative cancellation of a non-terminal invocation. Cancellation is asynchronous and " +
+-          "can race with completion: poll agent_get until status is terminal (cancelled, completed, or failed). " +
+-          "Safe to call repeatedly.",
++          "Requests cooperative cancellation of the active turn. The conversation remains available. " +
++          "Queued messages remain available and can run afterward. A terminal latest state can return without a cancellation request. " +
++          "Cancellation can race with completion. Read the affected delivery until its status is completed, failed, or cancelled.",
+         inputSchema: z.strictObject({ invocationId: z.string().min(1).max(MAX_ID_CHARS) }),
+         name: "agent_cancel",
+         outputSchema: AGENT_INVOCATION_OUTPUT_SCHEMA,
+@@ -555,6 +601,18 @@ const AGENT_INVOCATION_BASE_SCHEMA = z.strictObject({
+   createdAt: z.iso.datetime(),
+   expiresAt: z.iso.datetime().optional(),
+   invocationId: z.string(),
++  deliveryId: z.string().optional(),
++  turnId: z.string().optional(),
++  deliveryStatus: z
++    .enum(["unobserved", "admitted", "consumed", "settled"])
++    .optional()
++    .describe(
++      "Native delivery observation. Unobserved can mean pending admission or an unknown ID. It does not prove acceptance.",
++    ),
++  deliveryOutcome: z
++    .enum(["handled", "awaiting-input", "applied", "ignored", "refused", "failed"])
++    .optional(),
++  deliveryReason: z.string().optional(),
+ });
+ 
+ const AGENT_INVOCATION_OUTPUT_SCHEMA = z.discriminatedUnion("status", [
+diff --git a/packages/eve/src/definitions/authoring/channel.ts b/packages/eve/src/definitions/authoring/channel.ts
+index e6a9191..5032a5b 100644
+--- a/packages/eve/src/definitions/authoring/channel.ts
++++ b/packages/eve/src/definitions/authoring/channel.ts
+@@ -104,6 +104,9 @@ [Modified by Jobber] export type {
+   HttpRouteDefinition,
+   RouteDefinition,
+   RouteHandlerArgs,
++  ScheduleOccurrenceDelivery,
++  ScheduleDeliveryOperations,
++  ScheduleDeliveryResult,
+   WebSocketMessage,
+   WebSocketPeer,
+   WebSocketRouteDefinition,
+diff --git a/packages/eve/src/execution/invocation/agent-invocation.ts b/packages/eve/src/execution/invocation/agent-invocation.ts
+index 2b88fca..8fe3f03 100644
+--- a/packages/eve/src/execution/invocation/agent-invocation.ts
++++ b/packages/eve/src/execution/invocation/agent-invocation.ts
+@@ -1,3 +1,4 @@ [Modified by Jobber]
++import type { DeliveryOutcome } from "#protocol/session-events/families/delivery.js";
+ import type { Interaction } from "#protocol/session-projection/ui-selectors.js";
+ import type { JsonValue } from "#shared/json.js";
+ import type { RequestStatus } from "#protocol/session-projection/request-status.js";
+@@ -13,6 +14,11 @@ export type AgentInvocationInteractions = Readonly<Record<string, AgentInvocatio
+ interface AgentInvocationBase {
+   readonly sessionEnded: boolean;
+   readonly invocationId: string;
++  readonly deliveryId?: string;
++  readonly turnId?: string;
++  readonly deliveryStatus?: "unobserved" | "admitted" | "consumed" | "settled";
++  readonly deliveryOutcome?: DeliveryOutcome;
++  readonly deliveryReason?: string;
+   readonly createdAt: string;
+   readonly expiresAt?: string;
+ }
+diff --git a/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts b/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts
+index 030e501..698fb95 100644
+--- a/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts
++++ b/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts
+@@ -1,8 +1,14 @@ [Modified by Jobber]
++import { openInteractions, answeredInteractionIds } from "#protocol/session-projection/selectors.js";
+ import { interactionJson } from "#protocol/interaction-json.js";
+ import type { ErrorInfo } from "#protocol/session-events/envelope.js";
+ import type { MessageContent } from "#shared/message-content.js";
+ import { RunExpiredError, WorkflowRunNotFoundError } from "#compiled/@workflow/errors/index.js";
+ 
++import type { AttachSessionFn } from "#channel/routes.js";
++import { SessionNotActiveError } from "#shared/session-not-active-error.js";
++import { SessionStrandedError } from "#shared/session-stranded-error.js";
++import type { TurnPolicy } from "#channel/types.js";
++import { deliveryStatus } from "#protocol/session-projection/request-status.js";
+ import type { SessionAuthContext } from "#channel/types.js";
+ import type { ChannelFrom } from "#channel/channel-operations.js";
+ import { streamSessionLines } from "#execution/session-event-stream.js";
+@@ -30,6 +36,7 @@ import { openRequests, openSignIns } from "#protocol/session-projection/reader.j
+ import { interaction } from "#protocol/session-projection/ui-selectors.js";
+ import {
+   activity,
++  waiting,
+   failure,
+   interactionBatches,
+   reply,
+@@ -49,10 +56,16 @@ import type { JsonValue } from "#shared/json.js";
+ export class WorkflowAgentInvocationExecution {
+   readonly #createSession: RouteSessionCreator;
+   readonly #from: ChannelFrom;
++  readonly #attachSession: AttachSessionFn;
+ 
+-  constructor(input: { readonly createSession: RouteSessionCreator; readonly from: ChannelFrom }) {
++  constructor(input: {
++    readonly createSession: RouteSessionCreator;
++    readonly from: ChannelFrom;
++    readonly attachSession: AttachSessionFn;
++  }) {
+     this.#createSession = input.createSession;
+     this.#from = input.from;
++    this.#attachSession = input.attachSession;
+   }
+ 
+   async create(input: {
+@@ -75,16 +88,64 @@ export class WorkflowAgentInvocationExecution {
+     if (run === undefined) {
+       throw new Error("Invocation run was unavailable after durable creation.");
+     }
+-    return workingInvocation(
+-      handle.sessionId,
+-      run.createdAt.toISOString(),
+-      run.expiredAt?.toISOString(),
+-    );
++    if (handle.deliveryId === undefined)
++      throw new Error("Invocation creation did not return its native delivery receipt.");
++    return {
++      ...workingInvocation(
++        handle.sessionId,
++        run.createdAt.toISOString(),
++        run.expiredAt?.toISOString(),
++      ),
++      deliveryId: handle.deliveryId,
++    };
++  }
++
++  async send(input: {
++    readonly auth: SessionAuthContext | null;
++    readonly invocationId: string;
++    readonly message: MessageContent;
++    readonly turnPolicy?: TurnPolicy;
++  }): Promise<AgentInvocationMutationResult> {
++    const run = await readOwnedInvocationRun(input.invocationId, input.auth);
++    if (run === undefined) return { type: "not_found" };
++    if (run.status === "completed" || run.status === "failed" || run.status === "cancelled") {
++      return conflict("This conversation ended. Start a new conversation explicitly.");
++    }
++    try {
++      const receipt = await this.#attachSession(input.invocationId).send(input.message, {
++        auth: input.auth,
++        turnPolicy: input.turnPolicy,
++      });
++      return {
++        type: "success",
++        invocation: {
++          ...workingInvocation(
++            input.invocationId,
++            run.createdAt.toISOString(),
++            run.expiredAt?.toISOString(),
++          ),
++          deliveryId: receipt.deliveryId,
++        },
++      };
++    } catch (error) {
++      if (WorkflowRunNotFoundError.is(error) || RunExpiredError.is(error))
++        return { type: "not_found" };
++      if (SessionStrandedError.is(error))
++        return conflict(
++          "This conversation belongs to an unavailable eve release. Start a new conversation explicitly.",
++        );
++      if (SessionNotActiveError.is(error))
++        return conflict(
++          "This conversation is no longer active. Start a new conversation explicitly.",
++        );
++      throw error;
++    }
+   }
+ 
+   async read(input: {
+     readonly auth: SessionAuthContext | null;
+     readonly invocationId: string;
++    readonly deliveryId?: string;
+   }): Promise<AgentInvocation | undefined> {
+     return (await this.#readCurrent(input))?.invocation;
+   }
+@@ -153,6 +214,7 @@ export class WorkflowAgentInvocationExecution {
+   async #readCurrent(input: {
+     readonly auth: SessionAuthContext | null;
+     readonly invocationId: string;
++    readonly deliveryId?: string;
+   }): Promise<
+     | {
+         readonly invocation: AgentInvocation;
+@@ -168,11 +230,14 @@ export class WorkflowAgentInvocationExecution {
+       expiresAt: run.expiredAt?.toISOString(),
+       invocationId: run.runId,
+     };
+-    if (run.status === "cancelled")
++    if (run.status === "cancelled" && input.deliveryId === undefined)
+       return { invocation: { ...base, sessionEnded: true, status: "cancelled" } };
+     const stream = await readInvocationStream(input.invocationId);
+     return {
+-      invocation: projectInvocation(base, run.status, stream),
++      invocation:
++        input.deliveryId === undefined
++          ? projectInvocation(base, run.status, stream)
++          : projectSelectedDelivery(base, run.status, stream, input.deliveryId),
+       stream,
+       token: invocationContinuationToken(run),
+     };
+@@ -275,6 +340,136 @@ function latestResult(view: SessionView): JsonValue | undefined {
+   return structured !== undefined ? structured.value : replyText(view, turnId);
+ }
+ 
++function projectSelectedDelivery(
++  base: { readonly createdAt: string; readonly expiresAt?: string; readonly invocationId: string },
++  runStatus: string,
++  stream: InvocationStream,
++  deliveryId: string,
++): AgentInvocation {
++  const { view, previews } = stream;
++  const selected = view.deliveries[deliveryId];
++  const turnId = selected?.turnId;
++  const turn = turnId === undefined ? undefined : view.turns[turnId];
++  const info = {
++    ...base,
++    deliveryId,
++    turnId,
++    deliveryStatus: selected?.status ?? ("unobserved" as const),
++    deliveryOutcome: selected?.outcome,
++    deliveryReason: selected?.reason,
++    sessionEnded:
++      view.session.status === "ended" || ["completed", "failed", "cancelled"].includes(runStatus),
++  };
++  const failed = (error: ErrorInfo): AgentInvocation => ({
++    ...info,
++    status: "failed",
++    error: publicInvocationFailure(base.invocationId, error),
++  });
++  if (
++    typeof stream.settled === "object" &&
++    stream.settled.error.code === "session_version_unsupported"
++  ) {
++    return failed(stream.settled.error);
++  }
++  if (turn === undefined || turnId === undefined) {
++    if (selected?.status === "settled") {
++      const status = deliveryStatus(selected.outcome, undefined);
++      if (status === "failed")
++        return failed({
++          code: "DELIVERY_FAILED",
++          message: selected.reason ?? "The delivery failed.",
++        });
++      if (status === "completed" || status === "cancelled") return { ...info, status };
++    }
++    if (info.sessionEnded)
++      return failed({
++        code: "DELIVERY_UNAVAILABLE",
++        message:
++          selected === undefined
++            ? "This conversation ended before this delivery was observed. Its acceptance cannot be established from this read."
++            : "This conversation ended before the selected delivery produced a result.",
++      });
++    return {
++      ...info,
++      status: "working",
++      pollAfterMs: 1_000,
++      statusMessage:
++        selected === undefined
++          ? "Delivery not observed. It may be pending admission or unknown. Use the deliveryId returned by agent_start or agent_send."
++          : "The selected delivery has not joined a turn.",
++    };
++  }
++  if (turn.status === "settled") {
++    if (turn.outcome === "failed")
++      return failed(turn.error ?? { code: "TURN_FAILED", message: "The selected turn failed." });
++    if (turn.outcome === "cancelled") {
++      // A failed session cascades cancellation onto its open turn in the same event line.
++      // The cause may name an already settled turn, so cause alone cannot replace its result.
++      if (
++        view.session.outcome === "failed" &&
++        turn.endedBy === undefined &&
++        turn.closedAt !== undefined &&
++        turn.closedAt === view.session.closedAt
++      )
++        return failed(failure(view)!);
++      return { ...info, status: "cancelled" };
++    }
++    const structured = reply(view, turnId).find((part) => part.kind === "result");
++    return {
++      ...info,
++      status: "completed",
++      result: structured === undefined ? replyText(view, turnId) : structured.value,
++    };
++  }
++  if (info.sessionEnded)
++    return failed(
++      failure(view) ?? {
++        code: "TURN_UNFINISHED",
++        message: "This conversation ended before the selected turn finished.",
++      },
++    );
++  const waits = waiting(view, turnId);
++  const related =
++    waits?.on === "interaction"
++      ? waits.interactions
++      : waits?.on === "work"
++        ? waits.tasks.flatMap((task) => openInteractions(view, { about: { taskId: task.taskId } }))
++        : [];
++  const answered = answeredInteractionIds(view);
++  const rows = [...openInteractions(view, { about: { turnId } }), ...related].filter(
++    (row) => !answered.has(row.interactionId),
++  );
++  const relevant = new Set(rows.map((row) => row.interactionId));
++  // Update accepts exactly the session's current batch. Preserve that batch intact when
++  // it contains selected input; older relevant questions must wait for that batch to clear.
++  const pending =
++    stream.pending !== undefined && [...stream.pending.keys()].some((id) => relevant.has(id))
++      ? stream.pending
++      : undefined;
++  const signIns = stream.signIns.filter((row) => relevant.has(row.interactionId));
++  if (pending !== undefined || signIns.length > 0) {
++    const interactions = invocationInteractions([
++      ...(pending ?? []),
++      ...signIns.map((row) => [row.interactionId, interaction(view, row.interactionId)] as const),
++    ]);
++    return { ...info, status: "awaiting-input", pollAfterMs: 1_000, interactions };
++  }
++  if (rows.length > 0 && stream.pending !== undefined)
++    return {
++      ...info,
++      status: "working",
++      pollAfterMs: 1_000,
++      statusMessage:
++        "Another input batch needs answers first. Read agent_get without deliveryId for the current conversation input. Resolve that input. Then follow this delivery again.",
++    };
++  return {
++    ...info,
++    status: "working",
++    pollAfterMs: 1_000,
++    statusMessage: statusMessage(view, previews, turnId),
++  };
++}
++
+ function invocationInteractions(
+   entries: Iterable<readonly [string, Interaction | undefined]>,
+ ): AgentInvocationInteractions {
+@@ -346,12 +541,16 @@ function projectInvocation(
+ const WRITING_REPLY_MIN_CHARS = 280;
+ const STATUS_MESSAGE_MAX_LENGTH = 200;
+ 
+-function statusMessage(view: SessionView, previews: SessionPreviews): string | undefined {
+-  const current = activity(view);
++function statusMessage(
++  view: SessionView,
++  previews: SessionPreviews,
++  selectedTurnId?: string,
++): string | undefined {
++  const current = activity(view, selectedTurnId === undefined ? {} : { turnId: selectedTurnId });
+   if (current.kind === "calling") return latestOf(current.names);
+   if (current.kind === "waiting-on-tasks") return latestOf(current.tasks.map((task) => task.name));
+   if (current.kind !== "thinking") return undefined;
+-  const turnId = view.session.latestTurnId;
++  const turnId = selectedTurnId ?? view.session.latestTurnId;
+   const streaming = Object.values(previews.parts).filter((part) => partTurn(view, part) === turnId);
+   const replyChars = streaming
+     .filter((part) => part.kind === "text")
+diff --git a/packages/eve/src/internal/nitro/routes/channel-dispatch.ts b/packages/eve/src/internal/nitro/routes/channel-dispatch.ts
+index b48edcb..1c751f4 100644
+--- a/packages/eve/src/internal/nitro/routes/channel-dispatch.ts
++++ b/packages/eve/src/internal/nitro/routes/channel-dispatch.ts
+@@ -25,6 +25,7 @@ [Modified by Jobber] import {
+ } from "#internal/nitro/routes/runtime-artifacts.js";
+ import { traceChannelRequest } from "#internal/nitro/routes/channel-request-instrumentation.js";
+ import { resolveNitroChannelRuntimeBundle } from "#internal/nitro/routes/runtime-stack.js";
++import { createRouteScheduleDelivery } from "#internal/nitro/routes/route-deliver-schedule.js";
+ import { createRouteInvokeTool } from "#internal/nitro/routes/route-invoke-tool.js";
+ import { readVercelProjectLink } from "#internal/vercel/project-link.js";
+ import { withVercelOidcProjectResolver } from "#channel/auth/vercel-oidc-project.js";
+@@ -259,6 +260,7 @@ async function buildRouteArgs(input: {
+     : createAgentDescriptionRouteArgs(() => resolveNitroCompiledArtifactsSource(config));
+   return createChannelRouteArgs({
+     adapter,
++    schedules: { deliver: createRouteScheduleDelivery({ config }) },
+     compiledArtifactsSource: () => resolveNitroCompiledArtifactsSource(config),
+     agent: {
+       ...agent.args,
+diff --git a/packages/eve/src/internal/nitro/routes/route-deliver-schedule.ts b/packages/eve/src/internal/nitro/routes/route-deliver-schedule.ts
+new file mode 100644
+index 0000000..fda0301
+--- /dev/null
++++ b/packages/eve/src/internal/nitro/routes/route-deliver-schedule.ts
+@@ -0,0 +1,88 @@ [Modified by Jobber]
++import type { ScheduleDeliveryOperations } from "#channel/routes.js";
++import type { NitroArtifactsConfig } from "#internal/nitro/routes/runtime-artifacts.js";
++import { resolveNitroCompiledArtifactsSource } from "#internal/nitro/routes/runtime-artifacts.js";
++import { PermanentScheduleMessageError } from "#schedules/internal/verify-delivery.js";
++import type { DynamicSchedulesDefinition } from "#schedules/subscription.js";
++import { createWorkflowRuntime } from "#hosts/workflow/runtime.js";
++import { dispatchScheduledOccurrence } from "#schedules/runtime/dispatch-occurrence.js";
++import {
++  loadScheduleCollectionDefinition,
++  ScheduleCollectionNotDeployedError,
++} from "#schedules/runtime/load-collection.js";
++import { parseSchedulePayload } from "#schedules/runtime/payload.js";
++import { getCompiledRuntimeAgentBundle } from "#runtime/sessions/compiled-agent-cache.js";
++
++/**
++ * Adapt the native schedule-consumer loading boundary to an authenticated authored route.
++ * The provider verifies stored delivery identity; the unchanged dispatcher owns creator
++ * revalidation, callback execution and session admission. No request-local closure is retained.
++ */
++export function createRouteScheduleDelivery(input: {
++  readonly config: NitroArtifactsConfig;
++}): ScheduleDeliveryOperations["deliver"] {
++  return async (delivery, options) => {
++    const { config } = input;
++    const { application, collection, namespace } = delivery;
++    const occurrence = { ...delivery.occurrence, collection };
++    let definition: DynamicSchedulesDefinition<unknown> | undefined;
++    try {
++      const inProcess = config.kind === "development" ? config.inProcess : undefined;
++      const overrideBundle = inProcess?.getAgent().compiled;
++      const source =
++        overrideBundle?.compiledArtifactsSource ?? resolveNitroCompiledArtifactsSource(config);
++      const bundle = overrideBundle !== undefined
++        ? overrideBundle
++        : await getCompiledRuntimeAgentBundle({ compiledArtifactsSource: source });
++      if (bundle.resolvedAgent.config?.name !== application)
++        throw new PermanentScheduleMessageError("Schedule application does not match this agent.");
++      try {
++        definition = await loadScheduleCollectionDefinition(bundle, collection, {
++          providerKind: options.providerKind,
++        });
++      } catch (error) {
++        if (error instanceof ScheduleCollectionNotDeployedError)
++          throw new PermanentScheduleMessageError(error.message);
++        throw error;
++      }
++      let payload;
++      try {
++        payload = parseSchedulePayload(delivery.payload, { application, collection });
++      } catch {
++        // Match the native consumer: malformed stored framework payload is permanent.
++        throw new PermanentScheduleMessageError("Scheduled collection request is invalid.");
++      }
++      await dispatchScheduledOccurrence({
++        bundle,
++        runtime:
++          inProcess?.runtime ??
++          createWorkflowRuntime({ compiledArtifactsSource: bundle.compiledArtifactsSource ?? source }),
++        collection,
++        definition,
++        occurrence,
++        payload,
++        namespace,
++        verifyDelivery: async () => {
++          if (!(await options.verifyDelivery()))
++            throw new PermanentScheduleMessageError("Schedule delivery does not match this agent.");
++        },
++      });
++      return { status: "dispatched" };
++    } catch (error) {
++      const permanent = error instanceof PermanentScheduleMessageError;
++      if (permanent || options.finalAttempt) {
++        await definition?.events?.["occurrence.failed"]?.({
++          collection,
++          executionId: occurrence.executionId,
++          name: occurrence.name,
++          occurrence,
++          reason: error instanceof Error ? error.message : "Scheduled occurrence failed.",
++          scheduledAt: occurrence.scheduledAt,
++          scheduleId: occurrence.scheduleId,
++          type: "occurrence.failed",
++        });
++      }
++      if (permanent) return { status: "rejected", reason: error.message };
++      throw error;
++    }
++  };
++}

@@ -1,0 +1,46 @@
+# Use Jobber in a terminal
+
+Run these commands in your Jobber checkout after setup. If Jobber is stopped, run `npm run start`. Use `npm run status` to check readiness.
+
+## Start or resume a conversation
+
+Run `npm run connect` for a fresh conversation. Copy the session ID Jobber prints before opening the terminal. Opening the conversation requires no model call. Sending a prompt can incur charges.
+
+Replace `ID` with the exact ID from the same Jobber home.
+
+| Task | Command |
+| --- | --- |
+| Reopen a retained conversation | `npm run connect -- --session ID` |
+| Show its model usage from another terminal | `npm run usage -- --session ID` |
+| Inspect the model selected for future turns | `npm run models -- show` |
+| Change the shared selection | `npm run models -- pick` |
+| Close the terminal and leave Jobber running | `/exit` |
+| Stop Jobber and its background work | `npm run stop` from the shell |
+
+The [shared model](model-controls.md) can change between turns. A running turn keeps its selection. Use `/new` only to end the current session and begin another. The new conversation becomes a destination after your first message. Use `/clear` to remove the current model history in place.
+
+An unavailable, ended or incompatible session cannot be resumed. Check the ID and `JOBBER_HOME`. If Eve reports a connection or session error after the terminal opens, exit and reconnect with the ID before typing. Eve can reset its prompt after an error. Run `npm run connect` without an ID when you want a fresh conversation.
+
+For a single prompt, `npm run connect -- --print "prompt"` sends it in a separate conversation and exits. It does not enroll a terminal for updates. Shell history and process listings can contain the prompt.
+
+## Read the usage report
+
+**Last input** shows the token count for the last recorded main model input, with the configured context window when available. It does not measure remaining space. **Session usage** adds retained charges across turns and model changes, including recorded review usage once. The report excludes other sessions, scheduled work in separate sessions, Hindsight and agent-data.
+
+The model ID comes from Eve when available. Jobber also records the selected connection and quick review model for new terminal turns. A deep review uses the linked specialist's observed model when available. Older records can lack route information. Eve can report zero for omitted token details, including quick review cache usage.
+
+**Recorded USD** comes from Eve. **Estimated USD** uses current public text rates for eligible direct OpenAI or Anthropic main calls without a recorded price. When needed, the usage command requests the [models.dev catalog](https://github.com/anomalyco/models.dev#api) once without sending session details, prompts or credentials. Estimates separate ordinary input, cache reads, cache writes and output. Missing rates, custom endpoints, subscriptions and review costs without sufficient evidence stay unpriced. A partial amount covers only the identified records. Use provider statements for actual charges.
+
+## Receive a background update
+
+An interactive connection automatically registers that exact session. Use your [notification preferences](../scheduling/NOTIFICATION-POLICY.md) to explain when you want terminal updates. Disconnecting leaves the session eligible. A recent connection cannot establish that anyone is watching. To check for an update after disconnecting, resume the same ID while its history remains available.
+
+Jobber saves the original before delivery. [Eve's literal reply](https://eve.dev/docs/channels/custom#channel-operations-and-session-handles) queues behind busy work without starting a model call. A confirmed result means the selected session recorded the exact text. Human visibility remains unknown. Unconfirmed attempts stay saved while Jobber checks the receipt. An ended session cannot receive a new update. Starting another conversation does not redirect saved messages.
+
+## Implementation references
+
+The [Eve 1.11.0 launcher](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/bin/eve.js) receives the local Basic header in memory. Jobber [creates an idle session](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/client/sessions.ts#L25-L49), verifies [HTTP membership and stream status](https://eve.dev/docs/channels/eve) and passes the ID to the [native client](https://eve.dev/docs/reference/cli#eve-remote-connect). Resume checks the saved owner and live stream because archived reads alone can still succeed for [stranded sessions](https://eve.dev/docs/concepts/execution-model-and-durability#stranded-sessions). The terminal follows retained history independently of that preflight.
+
+[Session events](https://eve.dev/docs/guides/client/streaming) supply the total and stable fact positions. Each [bounded read](../models/context.mjs) asks for the current history once without reconnection. It advances the session cursor for the live admission check. Admission and usage start at zero. Recovery starts at the saved delivery boundary and respects cancellation. [Custom data](https://eve.dev/docs/guides/hooks#emit-custom-data-events) preserves turn selections. The [usage projection](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/public-view.ts#L335-L432) already includes delegated charges. One bounded read of the selected parent plus linked review reads for attribution avoids scanning other conversations. The calculation follows the [AI SDK input categories](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text) and [OpenCode's per-request pricing pattern](https://github.com/anomalyco/opencode/blob/cf1bd3bb3cdbd9107223c1d5ae93ed45d013fa4c/packages/ai/src/cost.ts#L12-L76).
+
+The [existing outbox](../notifications/README.md) owns retry and recovery. PostgreSQL [upserts](https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT) preserve the first observation and [row locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) guard the active attempt. An [ambiguous submission](https://eve.dev/docs/patterns/durable-cross-channel-notifications#handle-ambiguous-delivery) can outlive Eve's deduplication window. A saved delivery ID and a matching completed turn allow reconciliation. An absent receipt leaves the attempt uncertain.

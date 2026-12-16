@@ -1,12 +1,12 @@
 ---
 name: Feature request
-about: Suggest an improvement
-labels: enhancement
+about: Suggest a change to Jobber
 ---
 
-**The problem you're trying to solve**
+Keep personal information and real job records out of this public issue.
 
-**Proposed behavior**
+## What are you trying to do?
 
-**Have you checked the non-goals?** See `docs/PRODUCT_SENSE.md` — some things (numeric scores,
-budget knobs, cloud sync) are deliberately not built.
+## Where does Jobber fall short?
+
+## What result would help?
