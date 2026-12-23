@@ -9,11 +9,11 @@ const eveRoot = process.env.JOBBER_EVE_RENDERER_ROOT ?? fileURLToPath(new URL('.
 const { createLinqAdapter } = await import(pathToFileURL(resolve(eveRoot, 'dist/src/compiled/@linqapp/chat-sdk-adapter/index.js')));
 const adapter = createLinqAdapter({ apiKey: 'unused-local-rendering', signingSecret: 'unused-local-rendering' });
 
-test('native Linq rendering separates paragraphs and list items without moving emphasis', () => {
-  const markdown = '**Search status**\n\nI am checking the roles.\n\n- Browser automation\n- **Login reliability**\n\nI will summarize the relevant evidence.';
+test('native Linq rendering preserves paragraphs, list items, emphasis and visible URLs', () => {
+  const markdown = '**Search status**\n\nI am checking the roles.\n\n- Browser automation\n- **Login reliability**\n\nI will summarize the relevant evidence.\n\nRead https://eve.dev/docs/channels/custom#run-platform-calls-in-the-background';
   const rendered = adapter.converter.renderDecoratedPostable({ markdown });
   assert.deepEqual(rendered, {
-    value: 'Search status\n\nI am checking the roles.\n\nBrowser automation\nLogin reliability\n\nI will summarize the relevant evidence.',
+    value: 'Search status\n\nI am checking the roles.\n\nBrowser automation\nLogin reliability\n\nI will summarize the relevant evidence.\n\nRead https://eve.dev/docs/channels/custom#run-platform-calls-in-the-background',
     decorations: [
       { style: 'bold', range: [0, 13] },
       { style: 'bold', range: [60, 77] },

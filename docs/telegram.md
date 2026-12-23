@@ -2,6 +2,8 @@
 
 Use a dedicated [BotFather bot](https://core.telegram.org/bots/features#botfather) to talk to Jobber and receive updates. Keep its token and the pairing link in your own private terminal. Anyone Jobber answers can ask it to use files and run commands under your account. **Only add this bot to groups you trust.** Pairing protects private chats. Groups keep [Eve's native triggers](https://eve.dev/docs/channels/telegram/reference#dispatch), including commands, mentions and replies. [Telegram privacy mode](https://core.telegram.org/bots/features#privacy-mode) affects which messages arrive.
 
+[Phone replies](phone-presentation.md) can include a brief plan and progress during a longer search. Progress is sent in the background and can arrive after the answer.
+
 ## Set up a local bot
 
 1. In `npm run setup`, select **Telegram**, then **Poll locally with a dedicated bot**. Check that no other service uses the bot. [Webhook inspection](https://core.telegram.org/bots/api#getwebhookinfo) cannot detect another poller and starting a second can interrupt the first.

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { telegramChannel, type TelegramChannel, type TelegramChannelState } from 'eve/channels/telegram';
+import { telegramChannel, type TelegramChannel, type TelegramChannelEvents, type TelegramChannelState } from 'eve/channels/telegram';
 import type { HttpRouteDefinition, RouteHandlerArgs } from 'eve/channels';
 import { z } from 'zod';
 import { channelRegistration } from '../../scripts/channel-registrations.mjs';
@@ -94,6 +94,30 @@ async function dispatch(bot: Bot, update: Update, request: Request, args: Args, 
   return { reason: nativeSkip(update, bot.telegram.username) };
 }
 
+// Eve replaces a handler for the whole event. Keep its nonempty text reply
+// path, including rejection, separate from optional progress. See ../../docs/phone-presentation.md.
+export const telegramText: NonNullable<TelegramChannelEvents['content.completed']> = async ({ data }, ctx) => {
+  const { kind, phase, value } = data;
+  if (kind !== 'text' || typeof value !== 'string' || !value) return;
+  if (phase === 'reply') {
+    await ctx.channel.telegram.post(value);
+    return;
+  }
+  if (phase !== 'narration' || data.interrupted || !data.runId || !value.trim() ||
+      ctx.session.schedule || ctx.session.parent) return;
+
+  // Start on the active chat/topic now. Completion can follow a later reply.
+  // Eve's errors may contain the response body, so keep just scalar diagnostics.
+  const identity = { sessionId: ctx.session.id, partId: data.partId };
+  const startedAt = Date.now();
+  ctx.waitUntil(ctx.channel.telegram.post(value).then(
+    sent => console.info(JSON.stringify({ event: 'telegram.progress.posted', timestamp: new Date().toISOString(),
+      ...identity, messageId: sent.id || undefined, durationMs: Date.now() - startedAt })),
+    error => console.warn(JSON.stringify({ event: 'telegram.progress.failed', timestamp: new Date().toISOString(),
+      ...identity, durationMs: Date.now() - startedAt, errorName: error instanceof Error ? error.name : typeof error })),
+  ));
+};
+
 export function jobberTelegram(registration: string): TelegramChannel {
   const { route } = channelRegistration({ channel: 'telegram', registration });
   const entries = config.connections as unknown as Bot[] | undefined;
@@ -106,6 +130,7 @@ export function jobberTelegram(registration: string): TelegramChannel {
       webhookSecretToken: () => requiredEnvironment(prefix + 'SECRET'),
     },
     api: { fetch: telegramFetch },
+    events: { 'content.completed': telegramText },
   });
   // One in-flight dispatch per registration, in local arrival order. Telegram
   // retains custody until the reply. No new store of inbound messages.
