@@ -60,14 +60,19 @@ function message(text, contextId) {
   return { message: { messageId: crypto.randomUUID(), role: 'ROLE_USER', parts: [{ text }], contextId } };
 }
 
-async function send({ client }, params) {
+async function rpc({ client }, method, params, version = true) {
+  const headers = { 'content-type': 'application/json' };
+  if (version) headers['a2a-version'] = '1.0';
   const response = await client.fetch('/eve/v1/a2a', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'a2a-version': '1.0' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params }),
+    method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(30000),
   });
   assert.equal(response.status, 200);
-  const { result, error } = await response.json();
+  return response.json();
+}
+
+async function send(server, params) {
+  const { result, error } = await rpc(server, 'SendMessage', params);
   assert.equal(error?.code, undefined);
   assert.equal(result.task.status.state, 'TASK_STATE_CANCELED');
   return result.task;
@@ -102,6 +107,9 @@ test('trusted callers continue separate MCP and A2A conversations on a new port'
     assert.notEqual(followUp.turnId, prior.turnId);
     assert.equal((await call('agent_get', { invocationId, deliveryId })).turnId, prior.turnId);
   });
+  const query = { id: task.id, historyLength: 0 };
+  assert.equal((await rpc(next, 'GetTask', query, false)).error?.code, -32009);
+  assert.equal((await rpc(next, 'GetTask', query)).result?.id, task.id);
   assert.equal((await send(next, initial)).id, task.id);
   const later = await send(next, message('Consider remote roles.', task.contextId));
   assert.equal(later.contextId, task.contextId);

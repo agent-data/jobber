@@ -50,6 +50,8 @@ Distinguish credential presence, service readiness, visible replies, and proacti
 
 ## Additional hosts
 
-Only configure a host the user selected. Follow [notification setup](references/notifications.md) for destination selection, receiver availability, and recovery. Check ordinary MCP access, the [caller skill](../jobber/SKILL.md), and proactive delivery independently.
+For MCP or A2A access, repair, port changes or removal, follow [private registration](../../docs/mcp.md#connect-a-trusted-assistant). Check the current URL for each selected ID. A shared owner can act on known conversations, including approvals. Never give the installer ongoing access without the owner’s choice.
+
+Only configure a host the user selected. Follow [notification setup](references/notifications.md) for destination selection, receiver availability, and recovery. Check MCP or A2A access, the [caller skill](../jobber/SKILL.md), and proactive delivery independently.
 
 Use the selected host’s instructions for [Claude Code](references/claude-mcp.md), [Codex](references/codex-mcp.md), [Hermes](references/hermes-notifications.md), [OpenClaw](references/openclaw.md), [OpenCode](references/opencode-notifications.md), or [MCP Events](references/mcp-events.md). Private registration must keep credentials outside the agent session. Leave registration pending if the host lacks a private mechanism.
