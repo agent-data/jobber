@@ -86,6 +86,27 @@ export async function wizard({ inputs, review, prepare, start }) {
     edits.remove = savedIds.filter(id => !selected.includes(id));
     edits.repair = edits.repair?.filter(id => selected.includes(id));
   }
+  async function telegramChoices() {
+    const selected = [...edits.channel, ...edits.repair ?? []];
+    for (const mode of ['poll', 'webhook']) {
+      const flag = 'telegram-' + mode;
+      edits[flag] = (edits[flag] ?? []).filter(id => selected.includes(id));
+    }
+    for (const id of selected.filter(id => id.split(':')[0] === 'telegram')) {
+      if (edits['telegram-poll'].includes(id) || edits['telegram-webhook'].includes(id)) continue;
+      say('Use a dedicated BotFather bot for local polling. It can interrupt another poller. Jobber never removes a webhook.');
+      const mode = await choose('Receive messages on ' + id, [
+        ['poll', 'Poll locally with a dedicated bot'], ['webhook', 'Keep my own HTTPS webhook'], ['later', 'Set up later'],
+      ], connectionsMode(id) ?? 'later');
+      if (mode === 'later') continue;
+      edits['telegram-' + mode].push(id);
+      const item = review(edits).connections.find(entry => entry.id === id);
+      for (const credential of item.credentials) await key(credential);
+    }
+  }
+  function connectionsMode(id) {
+    return saved.connections?.find(item => item.id === id)?.telegram?.mode;
+  }
   async function timeZone() {
     edits.timezone = await ask(text({ output, message: 'IANA time zone', initialValue: edits.timezone ?? saved.scheduling?.timezone ?? defaults().scheduling.timezone,
       validate(value) {
@@ -111,6 +132,7 @@ export async function wizard({ inputs, review, prepare, start }) {
     if (!main) await pickModel();
     await key('AGENT_DATA_API_KEY');
     await pickChannel();
+    await telegramChoices();
     if (!process.env.JOBBER_TIMEZONE && !saved.scheduling?.timezone && !defaults().scheduling.timezone) await timeZone();
     for (;;) {
       let view = await review(edits);
@@ -144,6 +166,13 @@ export async function wizard({ inputs, review, prepare, start }) {
         const retained = view.connections.filter(item => !edits.channel.includes(item.id));
         edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
           options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
+      }
+      if (action === 'repair' || action === 'channel') {
+        if (action === 'repair') {
+          for (const flag of ['telegram-poll', 'telegram-webhook'])
+            edits[flag] = edits[flag].filter(id => !edits.repair.includes(id));
+        }
+        await telegramChoices();
       }
       if (action === 'withdraw') {
         const { destinations } = await review({ ...edits, 'remove-destination': [] });

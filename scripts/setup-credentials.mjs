@@ -74,7 +74,7 @@ export function privateInputs() {
     async collect(name, { stdin = false, replace = false } = {}) {
       // Only named inputs from a selected receiver may extend the private prompt.
       // https://nodejs.org/api/environment_variables.html#variable-names
-      if (!fields.has(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
+      if (!fields.has(name) && !/^JOBBER_TELEGRAM_(?:[A-Z0-9_]+_)?(?:BOT_TOKEN|WEBHOOK_SECRET|WEBHOOK_URL)$/.test(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
           !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
         throw new Error('Choose a credential name reported by setup.');
       if (fromShell(name)) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
