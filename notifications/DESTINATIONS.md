@@ -31,7 +31,7 @@ worker gets the union of sender inputs, then limits each subprocess to its adapt
 [environment](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options).
 An unavailable optional receiver can leave the scheduler running. See
 [graceful degradation](https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_mitigate_interaction_failure_graceful_degradation.html).
-Inspect each connection in status. A successful build or healthy scheduler does
+Compare [the active connections](../docs/channels.md#check-each-connection) with the choices in setup. A successful build or healthy scheduler does
 not verify host delivery.
 
 One background worker handles all ordinary destinations. Claude keeps a queue

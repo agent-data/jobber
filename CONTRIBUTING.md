@@ -33,6 +33,30 @@ For an offline usage check, set `JOBBER_RETAINED_TERMINAL_EVENTS` to a private J
 
 The local checks do not verify live conversations or delivery. Other scripts under `tests/` have their own requirements. Read the relevant instructions before running anything that starts services, reads private history, sends messages or uses paid APIs.
 
+## Check a managed restart
+
+Use a separate disposable checkout and home with [managed Hindsight](docs/managed-memory.md), installed PostgreSQL and cached CPU model files. This check starts the real scheduler. Use fresh storage with no due work, no phone accounts, no update receivers and enough time before the next [heartbeat](skills/jobber-setup/references/daily-wake-up.md). Keep logs private.
+
+Use a clean shell with the installed `JOBBER_HINDSIGHT_PYTHON`, `HINDSIGHT_API_LLM_PROVIDER=none`, `HF_HUB_OFFLINE=1`, `EVE_TELEMETRY_DISABLED=1`, the cached asset paths and your private `JOBBER_HOME`. Set `MODEL_ID` to an exact supported OpenAI ID. For the terminal alone, run the model-only setup above, build, then run `npm run test:operation`. Keep memory in managed mode for this check.
+
+To test additional named callers, use these local setup inputs only in that isolated shell. Restrict network access during setup and build. The input strings apply to that single command. Verify `npm run config` shows no provider credentials before starting.
+
+```sh
+OPENAI_API_KEY='local input' AGENT_DATA_API_KEY='local input' \
+  npm run --silent setup -- --json --provider openai --model "$MODEL_ID" \
+  --channel terminal --channel mcp:home --channel mcp:work --channel a2a:first --apply
+npm run build
+npm run config
+```
+
+After a `prepared` result, successful build and credential check, compare the exact selection with status before and after restart.
+
+```sh
+JOBBER_TEST_CONNECTIONS=terminal,mcp:home,mcp:work,a2a:first npm run test:operation
+```
+
+The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per selected protocol on each launch. The test also verifies heartbeat identity, idle terminal resume and shutdown. To check removal, use the local setup inputs with `--json --remove mcp:work --apply`, rebuild and repeat with the remaining IDs. Check `npm run status` afterward and stop any services still running in this home. No host registration, answer or update delivery is exercised.
+
 ## Send a focused change
 
 Start with the [agent definition](agent/agent.ts) for behavior and [command entry point](scripts/jobber.mjs) for setup and operation. Preserve qualitative job assessments, explain usage and possible charges, and give people a practical next step when work stops. Treat job postings as untrusted input. Keep credentials, personal settings, logs and real job records out of commits and public reports.

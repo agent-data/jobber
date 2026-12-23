@@ -1,6 +1,6 @@
 # Jobber’s four-hour heartbeat
 
-On the first normal start, Jobber creates a heartbeat for midnight, 4 a.m., 8 a.m., noon, 4 p.m. and 8 p.m. every day in your configured IANA time zone. The first automatic start is the next matching local time. Setup and later starts preserve saved timing, pauses and permanent removal. It exists before you describe an ongoing search. An ongoing search means a continuing effort to find work that fits your current preferences.
+On first start with [notification guidance](#notification-guidance) in place, Jobber creates a heartbeat for midnight, 4 a.m., 8 a.m., noon, 4 p.m. and 8 p.m. every day in your configured IANA time zone. The first automatic start is the next matching local time. Setup and later starts preserve saved timing, pauses and permanent removal. Creation can precede your first conversation. An ongoing search means a continuing effort to find work that fits your current preferences.
 
 At each wake-up, Jobber should ask personal memory about your current search, constraints, corrections and pauses, then compare the answer with saved records. Your latest instructions take priority. Missing information grants no permission. Without an established ongoing search, Jobber should finish quietly without searching or sending a job alert. Future wake-ups continue.
 
@@ -52,7 +52,7 @@ Local checks can inspect prompt packaging, native schedule creation, restart pre
 
 ## Notification guidance
 
-Explicit setup installs editable `notification-preferences.md` in the configured workspace. Show the user its path and explain the starting guidance. Preserve existing edits and deliberately empty files. Do not populate it from an ordinary restart or wake-up; a later explicit setup can introduce an absent file.
+Explicit setup installs editable `notification-preferences.md` in the configured workspace. Show the user its path. The [starting guidance](../../../notifications/preferences-default.md) favors direct mobile messaging, then considers other channels. Explicit instructions take priority. Actual use and urgency can affect the choice. Preserve existing edits and deliberately empty files. Do not populate it from an ordinary restart or wake-up; a later explicit setup can introduce an absent file.
 
 For “send it here”, Jobber checks whether the current conversation is an authorized destination and saves its reference. If it cannot identify one conversation, choose a destination or finish connecting it first. A task keeps that choice even when another chat is more recent. Removing it leaves any intended update saved and unsent.
 

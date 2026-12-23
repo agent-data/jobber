@@ -56,7 +56,7 @@ The [notification setup procedure](../skills/jobber-setup/references/notificatio
 
 Runtime guidance retains Jobber's qualitative judgment. Continuing hiring intent supports an adaptive next check. Independent Eve sessions own scheduled work. Evidence saves and next-check decisions precede the terminal notification or quiet action. Ordinary foreground replies remain in their conversation.
 
-Verify client registration, scheduled delivery, visible display, recovery, and follow-up separately. Ordinary MCP access cannot prove proactive delivery.
+A caller’s “send it here” needs an identified, authorized receiver. An MCP invocation or A2A context alone cannot supply it. Match the intended chat to a specific receiver or ask the owner to finish setup. With [Events](../notifications/EVENTS.md), use a dedicated command per chat. Anyone subscribing with the same command shares its updates. Check [direct display and assistant actions](../skills/jobber-setup/references/notifications.md#local-assistant-actions) separately. An action can run a model and may have no output chat.
 
 ## Private Claude registration
 
@@ -77,6 +77,8 @@ Contracts: [Claude stdin registration](https://code.claude.com/docs/en/mcp#add-m
 In the [isolated contributor checkout](../CONTRIBUTING.md#run-the-local-checks) after building, set `PROBE_DIRECTORY` to a private temporary directory and run `node --test tests/trusted-callers.mjs`. This check starts Eve twice on loopback with schedules and memory off. It uses [two MCP clients](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect) and A2A requests. An [Eve hook](https://eve.dev/docs/guides/hooks#cancel-the-running-turn-from-a-hook) cancels each turn before inference.
 
 The check recovered an earlier selected MCP turn after a follow-up on a new port. Repeating an A2A message with its original ID recovered the same task. A new message continued that context as a second task. These observations cover settled turns. Test live answers, approvals, sign-in and actual host removal separately with permission.
+
+For the built service, [the managed restart check](../CONTRIBUTING.md#check-a-managed-restart) uses the [MCP client](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect) to [list tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools) and reads the [Eve 1.11 Agent Card](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/a2a/agent-card.ts#L65-L90). It checks every selected name against live status and queries each shared interface once per launch. A local restart recovered both interfaces at the new address while caller delivery stayed `not established`. This checks discovery without registering a host or requesting inference.
 
 ## Caller skill and limits
 

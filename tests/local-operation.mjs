@@ -5,6 +5,7 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Client } from 'eve/client';
+import { Client as McpClient, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { checkHindsightLog } from './hindsight-startup-log.mjs';
 
 // A disposable managed installation only. Startup runs the real scheduler.
@@ -21,17 +22,52 @@ function run(operation) {
 const status = () => JSON.parse(run('status'));
 const pids = state => [state.eve, state.hindsight, state.postgres, state.scheduler].map(service => service.process.pid);
 
-async function start(t, timezone) {
+// Compare with the setup selection, even if status drops every named caller.
+// A shared endpoint needs just one live discovery per launch. See docs/mcp.md.
+async function checkCallers(current, expected) {
+  assert.deepEqual(current.connections.map(item => item.id).sort(), expected);
+  for (const item of current.connections) {
+    if (item.channel === 'terminal') continue;
+    assert.equal(item.conversation, 'Jobber ready, host unverified');
+    assert.equal(item.delivery, 'not established');
+    const path = item.channel === 'mcp' ? '/eve/v1/mcp' : '/.well-known/agent-card.json';
+    assert.equal(item.url, current.eve.url + path);
+  }
+  const card = current.connections.find(item => item.channel === 'a2a');
+  if (card) {
+    const response = await fetch(card.url, { redirect: 'error' });
+    assert.equal(response.status, 200);
+    const info = await response.json();
+    assert.deepEqual(info.supportedInterfaces, [
+      { protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: current.eve.url + '/eve/v1/a2a' },
+    ]);
+    assert.equal(info.securitySchemes.basic.httpAuthSecurityScheme.scheme, 'Basic');
+    assert.equal(info.capabilities.pushNotifications, false);
+  }
+  const mcp = current.connections.find(item => item.channel === 'mcp');
+  if (mcp) {
+    const client = new McpClient({ name: 'managed-discovery', version: '1.0.0' });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url), {
+        requestInit: { headers: { authorization: localAuthorization() }, redirect: 'error' },
+      }));
+      const { tools } = await client.listTools();
+      assert.deepEqual(tools.map(tool => tool.name).sort(),
+        ['agent_cancel', 'agent_get', 'agent_send', 'agent_start', 'agent_update']);
+    } finally {
+      await client.close();
+    }
+  }
+}
+
+async function start(t, timezone, expected) {
   const logPath = join(home, 'logs', 'hindsight.log');
   const offset = existsSync(logPath) ? statSync(logPath).size : 0;
   run('start');
   const current = status();
   assert.equal(current.state, 'ready');
   assert.equal(current.eve.healthy, true);
-  for (const item of current.connections) {
-    if (item.channel === 'mcp') assert.equal(item.url, current.eve.url + '/eve/v1/mcp');
-    if (item.channel === 'a2a') assert.equal(item.url, current.eve.url + '/.well-known/agent-card.json');
-  }
+  await checkCallers(current, expected);
   assert.equal(current.hindsight.healthy, true);
   assert.equal(current.postgres.running, true);
   assert.equal(current.scheduler.lifecycle.state, 'ready');
@@ -47,9 +83,10 @@ async function start(t, timezone) {
   return current;
 }
 
-async function checkStopped(current) {
+async function checkStopped(current, expected) {
   const stopped = status();
   assert.equal(stopped.state, 'stopped');
+  assert.deepEqual(stopped.connections.map(item => item.id).sort(), expected);
   assert.ok(!stopped.connections.some(item => ['mcp', 'a2a'].includes(item.channel) && item.url));
   // No host executable is needed to refuse a stale port.
   const registration = spawnSync(process.execPath, ['scripts/setup-claude.mjs'], {
@@ -73,11 +110,15 @@ async function checkStopped(current) {
   }
 }
 
+function localAuthorization() {
+  const { password } = JSON.parse(readFileSync(join(home, 'connection.json'), 'utf8'));
+  return 'Basic ' + Buffer.from('jobber-local:' + password).toString('base64');
+}
+
 // The terminal route verifies the saved binding and live admission on resume.
 // A snapshot alone can still succeed for a stranded session.
 async function terminalSession(baseUrl, sessionId) {
-  const { password } = JSON.parse(readFileSync(join(home, 'connection.json'), 'utf8'));
-  const authorization = 'Basic ' + Buffer.from('jobber-local:' + password).toString('base64');
+  const authorization = localAuthorization();
   const response = await fetch(baseUrl + '/eve/v1/terminal/session', {
     method: 'POST', headers: { authorization, 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId }), redirect: 'error',
@@ -91,16 +132,20 @@ async function terminalSession(baseUrl, sessionId) {
 
 test('repeated start reuses managed services and a restart preserves the heartbeat and terminal session', async t => {
   assert.equal(status().state, 'stopped', 'Use a separate, stopped installation.');
-  const { built, pendingBuild, credentials } = JSON.parse(run('config'));
+  const { requested, built, pendingBuild, credentials } = JSON.parse(run('config'));
+  const expected = (process.env.JOBBER_TEST_CONNECTIONS?.split(',') ?? requested.connections.map(item => item.id)).sort();
+  assert.deepEqual(requested.connections.map(item => item.id).sort(), expected);
   assert.equal(pendingBuild, false, 'Build the isolated checkout before starting this check.');
   assert.equal(built.hindsight.mode, 'managed');
   assert.ok(built.runtime.workflowData.startsWith(home + '/') && built.hindsight.pg0Home.startsWith(home + '/'));
-  assert.ok(!built.linq && !built.notifications.destination && !Object.values(credentials).some(Boolean),
+  assert.deepEqual(built.connections.map(item => item.id).sort(), expected);
+  assert.ok(!built.linq && !built.notifications.destination && !built.notifications.destinations.length &&
+    built.connections.every(item => ['terminal', 'mcp', 'a2a'].includes(item.channel)) && !Object.values(credentials).some(Boolean),
     'Use a disposable home and shell without provider keys or notification channels.');
   const config = readFileSync(join(home, 'config.json'), 'utf8');
   let restarted;
   try {
-    const first = await start(t, built.scheduling.timezone);
+    const first = await start(t, built.scheduling.timezone, expected);
     const denied = await fetch(`${first.eve.url}/eve/v1/info`);
     assert.equal(denied.status, 401, 'Native built routes must not admit anonymous callers.');
     const info = JSON.parse(run('remote-info'));
@@ -121,10 +166,10 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.ok(existsSync(join(first.workflowData, 'world.db')), 'The native session must be stored outside source.');
     const readyReceipt = readFileSync(first.scheduler.receipt);
     run('stop');
-    await checkStopped(first);
+    await checkStopped(first, expected);
     assert.ok(existsSync(first.workflowData), 'Stop must preserve native state.');
 
-    restarted = await start(t, built.scheduling.timezone);
+    restarted = await start(t, built.scheduling.timezone, expected);
     assert.notEqual(restarted.eve.process.pid, first.eve.process.pid);
     assert.equal(restarted.workflowData, first.workflowData);
     assert.equal(restarted.postgres.dataDirectory, first.postgres.dataDirectory);
@@ -152,6 +197,6 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   } finally {
     run('stop');
   }
-  await checkStopped(restarted);
+  await checkStopped(restarted, expected);
   assert.ok(readFileSync(join(home, 'config.json'), 'utf8') === config, 'Settings must survive both stops.');
 });

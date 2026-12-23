@@ -113,7 +113,17 @@ export async function checkRouting({ preferences, initialGuidance, init, control
   assert.equal(result.destination, null);
   assert.equal(result.queue_job_id, null);
   assert.deepEqual(result.attempts, []);
+
+  // A usable alternative and restored guidance must not release a blocked
+  // original. Read by its saved ID after restarting both Eve and PostgreSQL.
   writeFileSync(preferences, updated);
+  await stop();
+  await start();
+  const restored = await call('list_notification_destinations');
+  assert.ok(restored.guidance.includes(updated));
+  assert.deepEqual(restored.destinations.map(row => row.destination_ref), [proposedRef]);
+  assert.deepEqual(await call('get_notification', { notification_id: result.id }), result);
+
   await control({ action: 'update', name, payload: { ...adaptive.task, origin } });
   assert.equal((await daily(name)).origin, undefined);
 }

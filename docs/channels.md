@@ -8,6 +8,15 @@ Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Any
 
 On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `npm run status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
 
+## Check each connection
+
+1. After starting, find every selected name under `connections` in `npm run status`. Compare `conversation`, `delivery` and `next` with the [connection guide](../README.md#conversation-channels). Stopped status shows your saved choices. Running status describes the active setup. A missing listener can leave other connections and the scheduler working.
+2. For an approved conversation check, ask a short question in the intended chat and continue it there. A [phone conversation](phone-presentation.md) can show progress during longer work. Background posts can arrive after the answer.
+3. Ask Jobber which [update destinations](../notifications/DESTINATIONS.md) it can use. The separate `destinations` list in setup describes configured host receivers. It can be empty even when an interactive terminal, selected Linq chat or paired Telegram chat is available. A group conversation does not become a private destination.
+4. When you want to check delivery, choose one established destination. Look for the actual update there and check the other chats for duplicates. Ask a follow-up about the finding. If it fails, [trace the saved update](../skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before requesting another send.
+
+These checks can use models and incur charges. To change one connection, stop Jobber, reopen setup and choose **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
+
 ## Native extensions
 
 The following reference covers optional extensions for developers. Use the installed [patched eve 1.11.0](../patches/README.md) from the checkout root. An extra adapter can change source, dependencies, account settings, and operating costs. Installing an adapter does not make it a proactive destination.

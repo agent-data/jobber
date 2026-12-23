@@ -16,6 +16,9 @@ Read this reference when setup or operation fails. For Claude registration, conn
 | A database is running outside the runtime record | Inspect its instance path and process identity. Resolve ownership instead of adopting or killing an unrelated database. |
 | The recorded runtime is incomplete | Check `npm run status` privately. Use the normal stop command for recorded Jobber services before restarting. |
 | Credentials appear present but a request fails | Check the provider error category and credential source privately. Presence is not authentication. |
+| Linq replies work but updates are missing | Check the selected line and direct chat separately from the listener. Follow [first contact or repair](../../../docs/linq.md#choose-your-direct-chat). |
+| Telegram is unavailable or unpaired | Check the mode, competing receivers and private pairing for that bot. Follow [Telegram recovery](../../../docs/telegram.md#check-interrupted-work). |
+| An assistant lost access after restart | Check the running address, refresh only its [private registration](../../../docs/mcp.md#repair-or-remove-one-connection) and rediscover tools or the Agent Card. |
 | Remote connection fails but health succeeds | Check authenticated `remote-info`, selected home, and connection configuration. Do not disable authentication to make the check pass. |
 
 Jobber writes service logs under the selected home's `logs/` directory. Native eve logs and traces remain under the project's `.eve/` directory. Keep credentials, authorization headers, and database connection secrets out of reports.
@@ -27,3 +30,20 @@ For a different eve port, edit `runtime.port`. Port `0` lets eve select an avail
 When a new download or installation becomes necessary, state its scope and resource cost before obtaining any missing approval. Keep completed setup intact while resolving the remaining requirement.
 
 Report separately whether configuration is ready, the build succeeded, services are healthy, the terminal connected, and a real conversation succeeded. Name unchecked stages explicitly.
+
+## Investigate a missing update
+
+1. Check the intended time window, time zone and [saved task](daily-wake-up.md#check-the-saved-schedule). For the heartbeat, check `dailyWakeUp` in `npm run status`. If it says `missing_preferences`, follow [guidance recovery](daily-wake-up.md#notification-guidance). A running worker or next-run time cannot establish a completed check.
+2. With authorized evidence, distinguish admission, a completed agent turn and its decision. Only report a quiet decision when you can verify it. A cancelled or failed turn and an unavailable transcript leave different gaps. Silence alone explains none of them.
+3. If the notification ID is available, ask Jobber to read the retained original with [`get_notification`](../../../agent/tools/get_notification.ts) when a conversation is authorized. Omitting the ID checks only the current turn. If the original cannot be identified, report what remains unknown. Keep private records out of setup chat.
+4. Use [the saved result](../../../notifications/README.md#capture-and-identity) to choose the next action.
+
+| Delivery | What to check |
+| --- | --- |
+| `blocked` | The original is saved and unsent. Check the requested destination and reason. Repair future routing with the owner. Changing preferences does not release this original. |
+| `pending` | Check the selected receiver, worker and recorded attempts. A queued job can still have zero attempts. |
+| `uncertain` | The host may have acted. Compare its history with the retained attempt and use only supported reconciliation. Another send could duplicate the update. |
+| `published` | Check the [Events subscription, cursor and replay](mcp-events.md). Publication alone gives no evidence of client processing. |
+| `accepted` | Check [what the host confirmed](../../jobber/references/received-updates.md#delivery-evidence-and-recovery). An action can still be running. Ask the owner to verify the intended chat and follow-up. |
+
+Keep the original recipient and identity. Avoid sending a replacement to another chat as a troubleshooting step.

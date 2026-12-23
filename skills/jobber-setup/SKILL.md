@@ -11,7 +11,7 @@ Guide the user from their checkout to a working conversation. Use Jobber’s [sh
 
 ## Inspect the installation
 
-1. Locate the checkout with `package.json`, `scripts/jobber.mjs`, and `agent/agent.ts`. Read its README and local instructions.
+1. Use the source folder or exact README revision the user supplied. Follow [Get started](../../README.md#get-started) if they need the source. Verify `scripts/jobber.mjs`, `agent/agent.ts` and `docs/telegram.md`. Read that copy’s README and local instructions.
 2. Check the release, operating system, architecture, Node.js, npm, uv, and installed dependencies. Follow [installation](references/local-setup.md#install-dependencies) if needed.
 3. Check the intended `JOBBER_HOME`. Preserve existing files, settings, databases, caches, and unrelated services.
 4. Use the [JSON review](references/local-setup.md#create-personal-configuration) to identify missing inputs. Compare the recorded runtime with live status. Keep sensitive diagnostics private.
@@ -23,11 +23,11 @@ Ask only about unresolved choices. Preserve authorizations the user already gave
 - For a new installation, ask which API provider to use. Offer search, refresh, or exact model entry. Require the user’s explicit selection. Never recommend a particular model or accept the first result automatically.
 - On rerun, offer to keep the saved choices. Preserve intentional review overrides. For later changes, see [model controls](../../docs/model-controls.md).
 - Explain [local CPU or external memory](references/local-setup.md#choose-memory). Describe the separate memory model once available. Both options require local scheduling storage.
-- Offer all `choices` in one step. Read the [connection commands](references/local-setup.md#create-personal-configuration) for adding, repairing or removing a connection. Confirm which assistants, including the installer, should retain access. Keep a separate [delivery choice](references/notifications.md) for each intended receiver. Review the local time zone.
+- Offer all `choices` in one step. Read the [connection commands](references/local-setup.md#create-personal-configuration) for adding, repairing or removing a connection. Confirm which assistants, including the installer, should retain access. Use [destination setup](references/notifications.md) for assistant receivers. Reuse the interactive terminal session, chosen Linq chat or paired Telegram chat for direct updates. Review the local time zone.
 - Explain that any sender who can use Jobber can ask it to run commands and access files outside its workspace. Only connect trusted senders. For iMessage or SMS, read [Linq setup](references/linq.md) before preparation. Explain listener registration and provider charges.
 - For Telegram, follow [receiving mode and pairing](../../docs/telegram.md#assistant-assisted-setup). Confirm a dedicated bot before choosing polling. Explain group access and receiver conflicts. Leave private links and local confirmation to the user.
-- Explain that host tools run with the user’s operating system permissions. Model and memory providers can process personal details. Job searches and messaging use external services.
-- Review the [four-hour heartbeat](references/daily-wake-up.md) before startup. Scheduled work can incur charges even without an update. Restart can resume other tasks and delivery of saved messages.
+- Check who can read each chat. Separate transcripts share personal memory, saved evidence and schedule controls. Model and memory providers can process personal details. Job searches and messaging use external services.
+- Review [heartbeat settings](references/daily-wake-up.md) before startup. Four hours is the initial default. Scheduled work can incur charges even without an update. Restart can resume other tasks and delivery of saved messages.
 
 Jobber learns job preferences through conversation. Setup needs no résumé or career interview.
 
@@ -36,17 +36,22 @@ Jobber learns job preferences through conversation. Setup needs no résumé or c
 1. Follow [preparation](references/local-setup.md#prepare-the-installation) for the selected settings. Check the completed steps and next action after each command. An exit code of zero can mean setup needs input.
 2. Resolve missing credentials through the user’s private terminal. Report any pending connections and their next actions. Leave unrelated connections intact.
 3. At `prepared`, review the services, effective models, costs, and startup decision. Use the [shared start operation](references/local-setup.md#start-and-check-jobber) after approval.
-4. Check the live service, saved schedule, conversation access and delivery for each selected receiver separately. Report any incomplete stage with its [recovery action](references/troubleshooting.md).
+4. Check live service health and the saved heartbeat independently. Use [recovery](references/troubleshooting.md) for an incomplete service, connection or missed update.
 
 Do not submit prompts, perform searches, or send test messages during setup. Obtain separate authorization for live checks. Keep authentication intact. Never reset an installation to recover from an error.
 
 ## Hand over the conversation
 
-Give the user the checkout and personal state locations, selected models, and connection instructions. For terminal use, give `npm run connect`. Let the user keep the displayed session ID privately. For iMessage or SMS, ask them to send a new direct message and check for a reply.
+Give the checkout and personal state locations, effective models and actual heartbeat state, timing, time zone and next run when known. Explain [pause and notification preferences](references/daily-wake-up.md#notification-guidance). Closing a conversation leaves services running. Give `npm run status`, `npm run stop` and `npm run start` for that same checkout and home.
 
-Report the actual heartbeat timing, state, time zone, and next run. Explain how to pause it and where to edit notification preferences. Closing a conversation leaves services running. Provide `npm run status`, `npm run stop`, and `npm run start` for the same checkout and home.
+For **every selected connection**, summarize who can talk to Jobber, where updates can go, what was observed and the remaining owner action. Use nonprivate labels. Distinguish pending setup, a verified conversation and an update actually seen in the intended chat.
 
-Distinguish credential presence, service readiness, visible replies, and proactive updates. Name any untested steps. A healthy listener cannot prove that an update appeared.
+- Terminal users can run `npm run connect` and keep the session ID privately.
+- For Linq, check each listener and chosen direct chat. First contact may require an ordinary text from the selected phone.
+- For Telegram, check the receiving mode and have the owner pair privately after startup.
+- For assistants, verify the current host registration and each selected receiver separately.
+
+Finish when the user knows which connections they can use, which checks remain open and how to resolve each blocker.
 
 ## Additional hosts
 

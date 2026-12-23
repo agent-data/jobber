@@ -1,6 +1,6 @@
 # Notification custody
 
-[Linq existing-chat delivery](LINQ.md) uses the same original, attempt and recovery owner.
+[Linq](LINQ.md) and [Telegram](../docs/telegram.md#how-jobber-handles-delivery) use the same original store and worker. Each provider has its own receipt and recovery rules.
 
 [OpenClaw](OPENCLAW.md) and [Hermes](HERMES.md) have separate destinations for direct delivery and assistant actions. An admitted action can still fail or finish silently.
 
@@ -83,25 +83,16 @@ unhandled event from hiding the public tool error; it does not suppress the fail
 
 ## Configuration and recovery
 
-The owner is the existing `$JOBBER_HOME/config.json`:
+Keep host receivers in `notifications.destinations` in `$JOBBER_HOME/config.json`. Preserve the older singular `notifications.destination` and its `legacyRef` for existing tasks. [Connection and receiver identity](DESTINATIONS.md#connections-and-receivers) explains compatibility. Interactive terminal sessions, authorized Linq chats and paired Telegram chats use saved bindings and need no extra host entry. New tasks have no implicit default recipient.
 
-```json
-{
-  "notifications": {
-    "destination": null,
-    "recoveryCron": "*/5 * * * *"
-  }
-}
-```
-
-No destination is chosen by default. A selected Codex destination must supply `kind`
+A selected Codex destination must supply `kind`
 (`codex`), `executable`, `codexHome` and `threadId`; `sqliteHome` records an explicitly
 selected storage location when applicable. Setup must establish the actual owner,
 store and thread. The executable is transport configuration, not recipient identity.
 The defaults do not imply a personal Codex installation, compatible version or valid
 recipient. Existing build/config reporting records requested versus built values;
-rebuild after a settings change. The recovery expression can also be set through
-`JOBBER_NOTIFICATION_RECOVERY_CRON`. Native preview validates it before build.
+rebuild after a settings change. The `notifications.recoveryCron` expression defaults to `*/5 * * * *`.
+Override it with `JOBBER_NOTIFICATION_RECOVERY_CRON`. Native preview validates it before build.
 
 The existing scheduler process owns startup recovery, the native recurring recovery
 schedule (`missed: 'once'`), and delivery workers. Recovery and the background delivery queue are independent of a singleton default.

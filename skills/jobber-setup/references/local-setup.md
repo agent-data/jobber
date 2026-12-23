@@ -6,7 +6,7 @@ Run these commands at the checkout root. Keep the same checkout, private home, a
 
 Follow [Get started](../../../README.md#get-started). Use Node.js 24 or 26 with npm. Check `uv --version` for the Python package path. The standard installation needs an Apple silicon Mac with macOS 14 or later for the Python packages. Local startup and restart were checked on macOS 15.5.
 
-Run `npm ci --include=dev` in a fresh checkout. This replaces `node_modules`, installs the published SDK, and applies the eve and Linq patches. Preserve an existing compatible installation. Stop the selected service before replacing dependencies. Resolve a lock mismatch against the intended release. Never substitute a local archive.
+Run `npm ci --include=dev` in a fresh checkout. This replaces `node_modules`, installs the published SDK, and applies the eve and Linq patches. Preserve an existing compatible installation. Stop the selected service before replacing dependencies. Resolve a lock mismatch against the intended release. Use the lockfile and published packages for this revision.
 
 By default, `JOBBER_HOME` is `~/.jobber`. Use a private directory outside the checkout. The directory and its plaintext `.env` file require owner-only access. Preserve the selected workflow directory and database. Keep the checkout private once it contains local runtime files.
 
@@ -34,7 +34,9 @@ Set `MODEL_ID` to the user’s selection. Use one `--channel` for each requested
 npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --channel "$CHANNEL"
 ```
 
-Use `--repair ID` to revisit a saved connection or `--remove ID` to disconnect one. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Selecting a channel does not register a client or establish a recipient.
+For [Telegram](../../../docs/telegram.md#assistant-assisted-setup), include a receiving mode per bot in both review and apply, or leave it pending. For [Linq](linq.md), review each line and intended direct chat privately.
+
+Use `--repair ID` to revisit a saved connection or `--remove ID` to remove a selection. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Remove an assistant’s registration in its host separately. A copied owner password stays valid.
 
 Add `--timezone` with the selected IANA name to change the local default. An existing schedule keeps its own time zone. See [model controls](../../../docs/model-controls.md) for reasoning and context options.
 
@@ -56,6 +58,7 @@ The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For
 | Memory generation with a dedicated key | `HINDSIGHT_API_LLM_API_KEY` |
 | Hindsight service with client authentication | `HINDSIGHT_API_KEY` |
 | iMessage or SMS via [Linq](linq.md) | Account key and a private chat choice or personal phone. Use the input names shown per line. |
+| [Telegram](../../../docs/telegram.md) | Bot token and, for an existing webhook, the secret and HTTPS address. Use the names shown per bot. |
 
 Use only reported input names and presence indicators. Never read or forward the values. The shell overrides the private file. A user who wants to replace a saved value must first remove the conflicting shell override. Check custom destinations privately before approving credential use.
 
@@ -70,7 +73,7 @@ For an existing Python installation, set `JOBBER_HINDSIGHT_PYTHON` to its Python
 
 ## Prepare the installation
 
-When `status` is `review`, review the choices, downloads, and any [Linq line and chat lookup](linq.md). Repeat the review command with the same options and `--apply`. This saves settings and introduces editable `notification-preferences.md` in the workspace. Preserve edits and deliberate empty files.
+When `status` is `review`, review the choices, downloads, and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). Repeat the review command with the same options and `--apply`. This saves settings and introduces editable `notification-preferences.md` in the workspace. Preserve edits and deliberate empty files.
 
 If setup identifies custom destinations, let the user check them privately. Include `--accept-endpoints` with both preparation and startup only after explicit approval.
 
@@ -82,7 +85,7 @@ If setup identifies custom destinations, let the user check them privately. Incl
 | `needs-install` | Review the listed downloads. For approved installation, use the reported continuation command. It reuses completed edits. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |
 | `needs-preparation` | Review again and finish preparation before startup. |
-| `prepared` | Check the separate memory model, credentials, and selected conversation before starting. |
+| `prepared` | Check memory, credentials and each connection’s next action. Optional lines or bots can still be pending. |
 
 Once setup saves the choices, `npm run --silent setup -- --json --apply` reuses them. First startup can also download PostgreSQL and memory model files. Explain disk, RAM, network, and provider costs before continuing.
 
@@ -94,9 +97,9 @@ With approval, build and start from saved settings in one operation.
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. For Linq, check each listener or manual webhook and its direct chat separately. Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
 
-Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Ask the user to check [terminal](../../../docs/terminal.md) or [phone](../../../docs/linq.md) access themselves.
+Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Give the user the [next step for each connection](../../../README.md#conversation-channels). Use the current [MCP or A2A address](../../../docs/mcp.md#connect-a-trusted-assistant) after every restart.
 
 `npm run stop` preserves saved state. `npm run start` reuses the same build and enrollment. External Hindsight stays under its operator’s control. Preserve a disabled, changed, or deliberately removed heartbeat.
 

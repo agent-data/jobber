@@ -4,7 +4,9 @@ Use this reference for destination selection, delivery preferences, startup requ
 
 ## 1. Establish the intended destination
 
-A [terminal connection](../../../docs/terminal.md) establishes its session as a destination. [Linq setup](linq.md) uses the chosen direct conversation on each line. A pending choice needs a matching ordinary direct message. Neither needs a separate notification address. Ask Jobber to list the available destinations.
+Reuse an [interactive terminal session](../../../docs/terminal.md), [chosen Linq direct chat](linq.md) or [paired Telegram private chat and topic](../../../docs/telegram.md). A pending Linq choice needs a matching ordinary direct message. These conversations need no extra address or host entry. For an authorized live check, ask Jobber to list established destinations. Discovery checks local authority. Reachability and display require separate evidence.
+
+### Assistant receivers
 
 For another host, check its nonsecret connection metadata. Preserve an explicit user choice. Otherwise, recommend one appropriate existing conversation from actual available usage information. Explain when the host supplies no reliable activity information.
 
@@ -49,9 +51,9 @@ Have the user enter the value privately with `npm run setup -- --credential NAME
 
 ## 2. Explain the operating behavior
 
-The first normal start establishes the [default wake-up](daily-wake-up.md), even before the user describes an ongoing search. Each independent Eve session reviews current context. Search work depends on current intent and instructions.
+On first startup, check whether Jobber established the [default wake-up](daily-wake-up.md). Missing or blank notification preferences can block creation while other services are ready. Each independent Eve session reviews current context. Search work depends on current intent and instructions.
 
-Jobber can select an established destination using the task, conversation context, and editable notification preferences. A fixed task keeps its chosen destination. A missing choice can leave the original blocked. Quiet completion sends no routine notification and preserves future wake-ups. The user can change timing, work pauses, and notification preferences through conversation. Interpret each request at its intended scope. Delivery recovery remains separate from research timing.
+Jobber can select an established destination using the task, conversation context, and editable notification preferences. A task with a specific destination keeps it. If it disappears, the original stays saved and unsent. Use [missing-update diagnosis](troubleshooting.md#investigate-a-missing-update) before considering another send. Quiet completion sends no routine notification and preserves future wake-ups. The user can change timing, work pauses, and notification preferences through conversation. Interpret each request at its intended scope. Delivery recovery remains separate from research timing.
 
 The machine, Jobber services, and supported receiving path must be available for immediate delivery. Closing the caller can leave Jobber running. A sleeping machine or unavailable receiver can delay updates. There is no desktop-alert fallback.
 

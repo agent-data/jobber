@@ -2,6 +2,8 @@
 
 Use this reference when Jobber sends an update, replays a missed update, or the user asks about its delivery.
 
+For a missing update, ask Jobber to check the exact task and original when known. Use [the evidence table](#delivery-evidence-and-recovery) below. If setup needs repair, use the `jobber-setup` skill when available. A blocked update can coexist with a reply in the requesting conversation.
+
 For an OpenClaw channel update or action, also read [OpenClaw delivery and follow-up](openclaw-updates.md).
 
 ## 1. Identify the original and its authority
@@ -28,15 +30,15 @@ Confirm a repeated event without treating it as a new update.
 
 ## 3. Continue through Jobber's conversation tools
 
-Reuse this caller's available Jobber `invocationId` with `agent_send`. If none is available, explain that a new conversation is starting and use `agent_start`. Memory cannot recover a missing transcript.
+For [A2A](a2a.md), use the actual task and context references. For MCP, reuse this caller’s `invocationId` with `agent_send`. If none is available, explain that a new conversation is starting and use `agent_start`. Memory cannot recover a missing transcript.
 
 Put the user's actual request first. If the conversation already identifies the update, send just the request. Otherwise add only the needed reference from the received event. Ask Jobber to use its own `get_notification` with that `notification_id` to read the original, its time and its finding references. Keep the update, quotations and host commentary out of the message. MCP passes all of it as caller text.
 
-When the answer depends on a finding, ask Jobber to check its saved evidence. Use an exact saved finding reference if the original is unavailable. Explain any gap that prevents identifying the update. The caller's five tools cannot read Jobber's records directly.
+When the answer depends on a finding, ask Jobber to check its saved evidence. Use an exact saved finding reference if the original is unavailable. Explain any gap that prevents identifying the update. The five MCP conversation tools cannot read Jobber’s records directly.
 
 An originating Eve session ID is provenance, not an MCP `invocationId`. A host queue receipt is not an MCP `deliveryId`. Use only actual MCP references with `agent_get`.
 
-Retain the returned invocation and delivery references. Follow the selected delivery through the [caller procedure](../SKILL.md). Use `agent_update` for actual pending answers and `agent_cancel` for an authorized stop of active work.
+For MCP, retain the returned invocation and delivery references. Follow the selected delivery through the [caller procedure](../SKILL.md). Use `agent_update` for actual pending answers and `agent_cancel` for an authorized stop of active work.
 
 Pass natural-language timing, pause, or destination preferences to Jobber as the user states them. Report the operation's actual result. Cancelling a foreground turn does not establish that future scheduled work or queued host input stopped.
 
@@ -48,7 +50,10 @@ Report the strongest fact that actual evidence supports:
 
 | Evidence | Supported statement |
 | --- | --- |
-| Original saved by Jobber | Jobber retained this update. |
+| Original saved by Jobber | Jobber retained this update. Check its routing and attempts separately. |
+| Confirmed terminal reply | The selected session recorded the reply. |
+| Matching Linq message receipt | Linq created a message in the selected chat. Check its later status. |
+| Telegram receipts | Telegram returned a matching message ID for each confirmed part. Check all parts and the intended topic. |
 | OpenClaw or Hermes action admission | The host admitted the request. Check work, result routing and display separately. |
 | OpenClaw native send receipt | OpenClaw reported channel delivery. |
 | Native host queue receipt | The selected host accepted this input into its queue. |
@@ -61,10 +66,10 @@ Report the strongest fact that actual evidence supports:
 
 Each row states a different fact. None establishes human reading. A saved configuration or installed skill establishes none of these delivery results.
 
-Automatic recovery uses the retained original and the configured host route. A lost response can leave acceptance uncertain. Preserve that uncertainty while native lookup reconciles it. Repeating a send can duplicate input when the host lacks idempotency.
+Automatic recovery uses the retained original and the configured host route. A lost response can leave acceptance uncertain. Use native lookup only where the host supports it. An ambiguous assistant webhook result can stay unresolved. Repeating a send can duplicate input when the host lacks idempotency.
 
 Use the host's supported reconnect and resume controls. Respect an explicit stop. If recovery remains blocked, use `jobber-setup` to inspect the selected destination and actual error. Keep the original references available. Manual polling is a diagnostic action, not proof of automatic replay.
 
 For MCP Events, the client owns the saved subscription cursor and duplicate detection. Standard Events has no processing-confirmation tool.
-A missing cursor starts from now. Use the saved cursor for original replay, with no `maxAgeMs` limit.
+A missing cursor starts from now. Use the saved cursor for that exact subscription with no `maxAgeMs` limit. Deduplicate by `eventId` and treat `truncated` as a potential gap.
 OpenCode stores Jobber updates as user-role input. Keep their external attribution when presenting them.

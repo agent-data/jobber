@@ -7,7 +7,7 @@ description: "Work with Jobber on job searches and hiring-related assistance. Us
 
 Jobber helps the user get hired. It has its own instructions, tools, models, conversation, and memory. Delegate the user's task to Jobber. This skill coordinates that conversation. Jobber chooses its search, review, and memory procedures.
 
-For a received or replayed Jobber update, first read [received updates and follow-up](references/received-updates.md). Then use the conversation steps below when the user needs Jobber.
+For a received, replayed or missing Jobber update, first read [received updates and follow-up](references/received-updates.md). Then use the conversation steps below when the user needs Jobber.
 
 For a connected A2A host, follow [A2A delegation, approvals and recovery](references/a2a.md). The steps below apply to MCP.
 
@@ -22,6 +22,8 @@ Use the discovered Jobber tools for delegation. If the server or a required tool
 ## 2. Prepare the request and relevant context
 
 Put the user's request first. For an update follow-up, use the [received-update procedure](references/received-updates.md#3-continue-through-jobbers-conversation-tools) and keep earlier content in the receiving conversation. For other requests, pass context that can change Jobber's answer. Include relevant career information, preferences, corrections, and opportunity references already available in this conversation. Preserve important conditions and uncertainty.
+
+For ongoing work, distinguish the requesting conversation from the destination for updates. Keep the user’s exact scope and preferences. If they say “send it here”, ask Jobber to verify the intended receiver. If this host has no matching receiver, explain the gap and offer setup or an established destination. A host that already schedules the work can call Jobber directly. Create a Jobber schedule only when requested.
 
 For a résumé, extract the relevant text through your available file tools. Supply that text in the message. A filename or resource link alone does not transfer the file to Jobber. Its message interface accepts text. Follow the connected tool's input constraints. Explain a validation failure before choosing how to divide or revise the text.
 
