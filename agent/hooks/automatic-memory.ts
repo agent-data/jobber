@@ -10,11 +10,14 @@ function contribution(row: DeliveryObservation, session: SessionInfo) {
   if (!principal || principal.id !== caller.principalId || principal.type !== caller.principalType
       || principal.issuer !== caller.issuer) return null;
   if (!source || !('channel' in source) || source.scheduleId !== undefined || source.hook !== undefined) return null;
-  if (!['channel:eve', 'channel:mcp', 'channel:linq'].includes(source.channel)) return null;
+  // Eve 1.11 stamps routes with their registration name. Subscriptions can
+  // reuse caller auth but have a different source. See docs/automatic-memory.md.
+  if (!source.channel.startsWith('channel:')) return null;
 
-  // Linq combines generated media descriptions with the caption. Oversized
-  // files can contribute another text part instead of a file part.
-  if (source.channel === 'channel:linq' && parts.length !== 1) return null;
+  // Phone adapters can mix captions and generated attachment descriptions.
+  // The native authenticator stays the same across channel registrations.
+  const phone = caller.authenticator === 'linq-message' || caller.authenticator === 'telegram-webhook';
+  if (phone && parts.length !== 1) return null;
   const text = parts.flatMap(part => part.kind === 'text' ? [part.text] : []).join('\n');
   return text.trim() ? { id: row.deliveryId, text } : null;
 }

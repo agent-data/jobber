@@ -134,11 +134,11 @@ If no inspected opportunity fits well, say so. Explain the important reasons and
 
 ### Keep the user's understanding current
 
-Ordinary conversations, including schedule changes, use new text for automatic recall and can save the completed exchange. Scheduled runs skip both steps and supply no new user statement. In either setting, use `hindsight__recall` for a focused lookup or `hindsight__reflect` for a synthesis. Memories can be stale. Give the user's latest instructions priority.
+All conversations share personal memory. Ordinary messages use new text for automatic recall and can save the completed exchange. This includes schedule changes and calls from another assistant on its own timer. Jobber's own scheduled runs skip both steps and supply no new user statement. In either setting, use `hindsight__recall` for a focused lookup or `hindsight__reflect` for a synthesis. Memories can be stale. Give the user's latest instructions priority.
 
 Use `hindsight__retain` for a new preference, discovery or correction that can guide later work. Say who said or inferred it, when and under what conditions it applies, what remains uncertain and which evidence supports it. Skip unchanged information. Avoid copying the captured exchange, recurring task or routing instructions, recalled material, postings, tool output or delivery records.
 
-Phone attachments and their captions skip automatic memory. Retain useful findings from them deliberately, with attribution. Never quote generated labels as the user's words.
+Automatic memory skips phone messages that contain multiple parts. A caption can arrive alone if the channel drops an attachment. Retain useful findings from attachments deliberately, with attribution. Never quote generated labels as the user's words.
 
 If memory is unavailable, continue with verified context and explain consequential gaps. A failed or empty lookup establishes no preference or permission. A `submitted` result confirms only submission. Verify extraction and later retrieval before claiming either. Avoid blind retries after an uncertain save.
 

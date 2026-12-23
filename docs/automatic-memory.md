@@ -4,6 +4,20 @@ Jobber uses one [Eve 1.11.0 memory slot](../agent/memory/hindsight.ts). Keep the
 [registry's explicit turn-start mapping](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/memory/_parts/memory/providers.mdx#L133-L148)
 because Hindsight Eve 0.3.1 also exposes a recall event outside Eve's contract.
 
+## One assistant across conversations
+
+Jobber uses a [fixed scope](https://eve.dev/docs/memory#scope) for one trusted
+installation. [Hindsight](https://hindsight.ai/oss/sdks/integrations/eve#scope--bank)
+maps it to one bank for automatic memory and [deliberate tools](deliberate-memory.md).
+A preference learned in one conversation can inform another. Each conversation
+keeps its own transcript and [Eve caller and approval checks](https://eve.dev/docs/concepts/security-model#a-turn-runs-as-one-principal).
+
+Only let people and assistants you trust contact Jobber. Even in group chats,
+they can ask it to use shared search records, settings and tools.
+Jobber explicitly uses [HostSandbox](https://eve.dev/docs/sandbox/host), so those
+tools can run programs and read or change files accessible to the local account
+even outside Jobber’s workspace.
+
 ## Unavailable memory
 
 [Throwing during recall](https://eve.dev/docs/memory/custom-provider#failure-behavior)
@@ -36,21 +50,28 @@ replaces the previous keyed block with an empty one.
 
 The [hook](../agent/hooks/automatic-memory.ts) keeps an exchange in
 [Eve session state](https://eve.dev/docs/concepts/state#reset-state-between-turns).
-Each turn replaces the previous one. Exclude delegated work and
-[scheduled runs](https://eve.dev/docs/dynamic-schedules#prepare-payloads-and-destinations),
+Each turn replaces the previous one. Exclude child sessions and
+[Jobber’s scheduled runs](https://eve.dev/docs/dynamic-schedules#prepare-payloads-and-destinations),
 including fixed schedules that have no instance. Check the schedule at opening
 and at each operation because [later input can clear it](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/session/turn-step.ts#L920-L933).
-A conversation creating a schedule remains eligible. Tools retain their original
-scope in either mode.
+Creating a schedule in conversation and calling Jobber on a client’s own timer
+both count as ordinary messages. Tools retain their original scope in either mode.
 
 Use [consumed message parts](https://eve.dev/docs/concepts/sessions-runs-and-streaming#deliveries-and-responses)
 and the [admitted sender and source](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/session/delivery-facts.ts#L35-L86).
 Match the turn and [current caller](https://eve.dev/docs/guides/auth-and-route-protection#what-reaches-ctxsessionauth),
 including the [authenticator in Eve's identity](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/kernel/principal.ts#L12-L49).
-Admission exposes type, ID and issuer. Only consume authenticated conversation
-messages from the local Eve, MCP and Linq channels. Ignore literal replies, hook
-continuations and non-message events. Missing attribution skips automatic work.
-Eve still sees imported history, authorized updates, instructions and quotes.
+Admission exposes type, ID and issuer. Use authenticated conversation messages
+from any registered channel. Eve 1.11.0 [stamps routes](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/runtime/resolve/values.ts#L599-L610)
+with `channel:<name>`. [Subscription events](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/delivery-metadata.ts#L1-L4)
+use different sources even when they carry caller credentials. Recheck this
+convention on upgrades. Ignore literal replies, hook continuations, non-message
+events and missing attribution. Eve still sees imported history, authorized
+updates, instructions and quotes. [Cross-channel sends](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/cross-channel-receive.ts#L94-L114)
+also carry a channel name, so keep outgoing updates out of ordinary message input.
+
+[A2A](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/a2a/execution.ts#L521-L539)
+can deliver multiple text parts, including data converted to JSON text.
 [Upstream MCP](https://eve.dev/docs/channels/mcp) accepts one message string.
 [Jobber's Eve 1.11.0 patch](../patches/eve-1.11.0-source.patch#L153-L218) adds
 `agent_send` and selected reads. Both start and send lack a separate context
@@ -59,11 +80,16 @@ question first and points Jobber to [the saved original](../agent/tools/get_noti
 when needed. Any appended reference or host-added text still enters automatic
 memory as caller text. Jobber cannot determine authorship within the string.
 
-For Linq, accept a single text part only. The [0.5.1 parser](https://unpkg.com/@linqapp/chat-sdk-adapter@0.5.1/dist/message-parser.js)
+For phone messages, accept a single text part only. Identify
+[Linq](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L215-L225)
+and [Telegram](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/telegram/defaults.ts#L63-L91)
+by their native authenticators so the rule also applies to renamed connections.
+The [Linq 0.5.1 parser](https://unpkg.com/@linqapp/chat-sdk-adapter@0.5.1/dist/message-parser.js)
 combines [generated descriptions with captions](https://github.com/linq-team/linq-chat-sdk/blob/main/packages/adapter-linq/src/message-parser.ts#L154-L168).
 [Eve adds a part per attachment](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/chat-sdk/message-content.ts#L24-L63),
 sometimes another text note. Leave that whole delivery for deliberate memory.
-Separate text in the same turn still counts.
+Separate text in the same turn still counts. If [Telegram drops an attachment](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/telegram/attachments.ts#L25-L58)
+before delivery, its caption can arrive as a single text part and enter memory.
 
 ## Retrieval and capture
 
@@ -108,3 +134,10 @@ recall, two queued texts reached one query in order and a literal reply generate
 no capture request. Withholding the second hook left both messages in Eve and
 suppressed the partial query. This check makes no model calls and cannot
 establish successful replies, extraction or later readback.
+
+With the same `PROBE_DIRECTORY`, run `node --test tests/personal-memory/channels.mjs`.
+The [check](../tests/personal-memory/channels.mjs) registers [native A2A](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/a2a.mdx#call-the-agent)
+under another name. [Session snapshots](https://eve.dev/docs/guides/client/streaming#snapshot-a-session)
+showed separate direct and assistant inputs. Both recall requests used the same
+bank, with the assistant’s two text parts joined into one query. Each newly
+eligible turn can incur recall, model context and extraction costs.

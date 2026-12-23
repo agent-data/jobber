@@ -19,7 +19,7 @@ Use the discovered Jobber tools for delegation. If the server or a required tool
 
 ## 2. Prepare the request and relevant context
 
-Put the user's request first. For an update follow-up, use the [received-update procedure](references/received-updates.md#3-continue-through-jobbers-conversation-tools) and keep earlier content in the receiving conversation. For other requests, pass context that can change Jobber's answer. Include relevant career information, preferences, corrections, and opportunity references already available in this conversation. Distinguish the user's statements from your interpretations. Preserve important conditions and uncertainty.
+Put the user's request first. For an update follow-up, use the [received-update procedure](references/received-updates.md#3-continue-through-jobbers-conversation-tools) and keep earlier content in the receiving conversation. For other requests, pass context that can change Jobber's answer. Include relevant career information, preferences, corrections, and opportunity references already available in this conversation. Preserve important conditions and uncertainty.
 
 For a résumé, extract the relevant text through your available file tools. Supply that text in the message. A filename or resource link alone does not transfer the file to Jobber. Its message interface accepts text. Follow the connected tool's input constraints. Explain a validation failure before choosing how to divide or revise the text.
 
