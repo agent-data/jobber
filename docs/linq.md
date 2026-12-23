@@ -50,7 +50,7 @@ Private `JOBBER_HOME/linq-enrollment.json` retains the pending verification or [
 
 [Eve 1.11.0](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts) verifies incoming signatures at `/eve/v1/linq`. The [adapter](https://unpkg.com/@linqapp/chat-sdk-adapter@0.5.1/dist/message-parser.js) maps the sender handle ID to the author, with a handle-string fallback. Jobber admits only a known direct conversation from the enrolled sender on the enrolled line. It rejects self, bots, groups, missing identity and the `unknown` sentinel. Accepted messages refresh the trusted chat binding. A storage failure preserves ordinary conversation and records a diagnostic. See [phone replies](phone-presentation.md).
 
-Eve retains the native sender principal. A digest of the sender and line binds [heartbeat controls](../scheduling/DAILY-WAKE-UP.md#owner-access) to the current enrollment. [Scheduled attempts](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/schedules/subscription.ts#L404-L415) recheck the sender. A line change alone preserves the same sender's schedule authority.
+Eve keeps the sender's identity for [shared schedule controls](../scheduling/DAILY-WAKE-UP.md#owner-access) and requester approvals. Disconnecting the line leaves scheduled assignments intact. Delivering to that line still requires a usable destination.
 
 To revoke access, stop Jobber, set `linq` to `null` in the private configuration, rebuild and restart. Changing a file cannot cancel already admitted work. To replace the phone or key, stop with the original key first. Replace the private input and repeat setup.
 

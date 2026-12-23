@@ -24,11 +24,11 @@ You can ask Jobber to change timing, frequency, pauses, or delivery. For example
 - “Keep searching, but send fewer updates.”
 - “Stop the wake-up.”
 
-Ask in your local conversation or an enrolled direct iMessage conversation. You can inspect, pause, resume, retime or permanently remove the same heartbeat. Approve one change at a time. Jobber should check the saved state again after the action finishes. An unverified result means the current state could not be confirmed. Use `npm run status` while Jobber is running for a fresh local check.
+Ask from any trusted conversation connected to Jobber. You can inspect, edit, pause, resume or permanently remove the same heartbeat and other tasks. You can request one extra run while a task is paused. Approve one change at a time. Jobber should check the saved task again after the action finishes. If it cannot confirm the result, ask it to read the task again. For the heartbeat, you can also run `npm run status` while Jobber is running.
 
-Pausing search work can leave wake-ups active. Reducing notifications can leave searches active. Use the account that created a task to inspect its instructions or change delivery settings. Other scheduled tasks remain private to their original accounts.
+Pausing search work can leave wake-ups active. Reducing notifications can leave searches active. Disabling or removing a schedule stops future automatic runs. Work already underway can finish.
 
-Disabling or removing a schedule changes future work. It does not cancel work that already started. Extra context-driven checks can supplement the baseline when useful.
+Changing the instructions or delivery setting makes the editor the task's creator. Changing only the timing keeps the original creator. Disconnecting the conversation leaves the schedule intact. Work that needs a disconnected service can still fail.
 
 ## Keep local operation available
 
