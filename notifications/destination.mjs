@@ -195,8 +195,8 @@ export function destinationCredentials(target) {
   return names.filter(Boolean);
 }
 
-export function missingDestinationCredentials(target) {
-  return destinationCredentials(target).filter(name => !process.env[name]?.trim());
+export function missingDestinationCredentials(target, env = process.env, worker) {
+  return destinationCredentials(target).filter(name => !env[name]?.trim() || (worker && !worker[name]?.trim()));
 }
 
 export function runtimeNotifications() {

@@ -1,5 +1,5 @@
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
-import { configuredDestinations, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
+import { configuredDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 
@@ -110,6 +110,29 @@ export function callerUrl(channel, runtime) {
   return address.origin + (channel === 'mcp' ? '/eve/v1/mcp' : '/.well-known/agent-card.json');
 }
 
+// Status can run in a different shell long after launch. Keep only names,
+// scoped by recipient, from both actual child environments. See docs/channels.md.
+export function receiverCredentials(authority, eve, worker) {
+  const lines = linqConnections(authority);
+  const evidence = {};
+  for (const target of configuredDestinations(authority)) {
+    const credentials = destinationCredentials(target);
+    if (!credentials.length) continue;
+    const ref = destinationReference(target);
+    if (target.kind === 'linq') {
+      const line = lines.find(entry => entry.linq.line === target.line);
+      if (!line) continue;
+      const { key } = linqRuntimeKeys(line.registration);
+      const names = [linqInputs(line.id).key];
+      evidence[ref] = { credentials: names, missing: eve[key]?.trim() && worker[key]?.trim() ? [] : names };
+    } else {
+      const missing = missingDestinationCredentials(target, eve, worker);
+      evidence[ref] = { credentials, missing };
+    }
+  }
+  return evidence;
+}
+
 export function connectionReview(settings, runtime) {
   const connections = settings.connections.map(connection => {
     const { id, channel, linq } = connection;
@@ -151,15 +174,20 @@ export function connectionReview(settings, runtime) {
   });
   const notifications = notificationSettings(settings.notifications);
   const destinations = configuredDestinations(notifications).map(target => {
-    const missing = missingDestinationCredentials(target);
+    const ref = destinationReference(target);
+    const active = runtime?.receiverCredentials?.[ref];
+    const credentials = active?.credentials ?? destinationCredentials(target);
+    const missing = runtime && credentials.length ? active?.missing : missingDestinationCredentials(target);
     const purpose = receiverPurpose(target);
     const next = purpose === 'action' ? 'The assistant can run a model and tools. Check its instructions and result destination.'
       : purpose === 'direct' ? 'Check the messaging chat and topic for finished text without a model run.'
       : purpose === 'subscription' ? 'Use setup:events for this reference. Check the subscribing conversation and its model and tool use.'
       : 'Check the selected receiver and confirm arrival separately.';
-    return { kind: target.kind, purpose, connectionId: target.connectionId, destination_ref: destinationReference(target),
-      credentials: destinationCredentials(target), legacy: notifications.destination === target, delivery: missing.length ? 'missing credentials' : 'configured, unverified',
-      next: missing.length ? 'Set ' + missing.join(', ') + ' privately and restart Jobber. ' + next : next };
+    return { kind: target.kind, purpose, connectionId: target.connectionId, destination_ref: ref,
+      credentials, legacy: notifications.destination === target,
+      delivery: !missing ? 'unknown' : missing.length ? 'missing credentials' : 'configured, unverified',
+      next: !missing ? 'Credential status at launch is unavailable. Check setup and restart Jobber. ' + next
+        : missing.length ? 'Set ' + missing.join(', ') + ' privately and restart Jobber. ' + next : next };
   });
   const byConnection = Map.groupBy(destinations, item => item.connectionId);
   for (const entry of connections) {

@@ -12,7 +12,7 @@ import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSetting
 import { databaseOperation, storageSettings } from './postgres.mjs';
 import { processIdentity, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
-import { connectionReview, selectedConnections } from './connections.mjs';
+import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
 import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 
@@ -155,7 +155,7 @@ export async function status() {
   const requested = connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) });
   if (!existsSync(receiptPath)) return { state: 'stopped', home, modelSettings, ...requested };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, notifications, ...receipt } = readJson(receiptPath);
+  const { dailyWakeUp: startupWakeUp, notifications, receiverCredentials: launched, ...receipt } = readJson(receiptPath);
   publicLinqStatus(receipt);
   if (receipt.state === 'stopped') return { ...receipt, modelSettings, ...requested };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
@@ -190,7 +190,7 @@ export async function status() {
   await telegramStatus(receipt, notifications, state === 'ready');
   const active = connectionStatus({ notifications, linq: notifications?.linq,
     connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
-    { ...receipt, state });
+    { ...receipt, state, receiverCredentials: launched });
   return { ...receipt, modelSettings, state, ...active,
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
     ...(receipt.scheduler ? { scheduler: { ...receipt.scheduler, running: schedulerRunning, lifecycle: schedulerState } } : {}),
@@ -308,11 +308,12 @@ async function start(appRoot) {
   receipt.dailyWakeUp = await dailyWakeUp(receipt.eve.url, 'POST');
   saveReceipt(receipt);
   const schedulerStartedAt = new Date().toISOString();
+  const workerEnv = { ...schedulerEnvironment(receipt.notifications, eveEnv), ...telegram.senders, JOBBER_HOME: home,
+    JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
+    JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications), JOBBER_CONNECTION_PASSWORD: credentials().password };
   receipt.scheduler = { ...scheduler, startedAt: schedulerStartedAt, ...await launch(process.execPath,
-    [join(appRoot, 'scripts', 'scheduler-worker.mjs')],
-    { ...schedulerEnvironment(receipt.notifications, eveEnv), ...telegram.senders, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
-      JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
-      JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'scheduler.log')) };
+    [join(appRoot, 'scripts', 'scheduler-worker.mjs')], workerEnv, appRoot, join(logs, 'scheduler.log')) };
+  receipt.receiverCredentials = receiverCredentials(receipt.notifications, eveEnv, workerEnv);
   receipt.scheduler.receipt = join(home, `scheduler-worker.${receipt.scheduler.process.pid}.json`);
   saveReceipt(receipt);
   for (;;) {

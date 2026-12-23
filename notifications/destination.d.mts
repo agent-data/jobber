@@ -49,6 +49,6 @@ export interface NotificationAuthority {
 export function configuredDestinations(settings: NotificationAuthority): NotificationDestination[];
 export function notificationSettings(settings: unknown): Pick<NotificationAuthority, 'destination' | 'destinations' | 'legacyRef'>;
 export function destinationCredentials(target: NotificationDestination): string[];
-export function missingDestinationCredentials(target: NotificationDestination): string[];
+export function missingDestinationCredentials(target: NotificationDestination, env?: NodeJS.ProcessEnv, worker?: NodeJS.ProcessEnv): string[];
 export function runtimeNotifications(): NotificationAuthority & {recoveryCron: string};
 export function destinationReference(destination: NotificationDestination): string;
