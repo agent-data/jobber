@@ -53,7 +53,8 @@ test('a custom Agent Data connection needs explicit confirmation before using a 
 test('iMessage review requires private owner details before enrollment', () => {
   const { inspect, home } = installation();
   const result = inspect(...setupArgs.slice(1), '--channel', 'imessage');
-  assert.deepEqual(result.missing, ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY', 'LINQ_API_KEY', 'JOBBER_LINQ_OWNER_PHONE']);
+  assert.deepEqual(result.missing, ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY']);
+  assert.deepEqual(result.enrollment.missing, ['LINQ_API_KEY', 'JOBBER_LINQ_OWNER_PHONE']);
   assert.ok(result.notices.some(line => line.includes('direct message history')));
   assert.equal(existsSync(join(home, 'linq-enrollment.json')), false);
 });
@@ -202,4 +203,97 @@ test('review surfaces operation, member and memory-only SDK bases before install
   assert.deepEqual(inspect(...flags, '--memory-provider', 'anthropic').endpoints,
     ['ANTHROPIC_BASE_URL', 'HINDSIGHT_API_RETAIN_LLM_BASE_URL', 'HINDSIGHT_API_LLM_1_BASE_URL']);
   assert.deepEqual(inspect(...flags, '--memory', 'external').endpoints, []);
+});
+
+test('both new and named connections appear together before choosing a model or granting access', () => {
+  const { home, inspect } = installation();
+  const review = inspect('--channel', 'terminal', '--channel', 'imessage', '--channel', 'telegram',
+    '--channel', 'mcp:claude', '--channel', 'mcp:codex', '--channel', 'a2a');
+  assert.deepEqual(review.choices.map(item => item.channel), ['terminal', 'linq', 'telegram', 'mcp', 'a2a']);
+  assert.deepEqual(review.connections.map(item => item.id), ['terminal', 'linq', 'telegram', 'mcp:claude', 'mcp:codex', 'a2a']);
+  for (const entry of review.connections) assert.ok(entry.conversation && entry.delivery && entry.next);
+  assert.match(review.notices.join(' '), /outside.*workspace/);
+  assert.match(review.notices.join(' '), /install.*access/i);
+  assert.deepEqual(review.destinations, []);
+  assert.equal(existsSync(join(home, 'config.json')), false);
+});
+
+test('setup preserves connection IDs across add, repeat, repair and targeted removal', { skip: !hasUv }, () => {
+  const { inspect, run, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const ids = view => view.connections.map(item => item.id);
+  const flags = [...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'mcp:work'];
+  assert.equal(inspect(...flags, '--apply').status, 'needs-install');
+  assert.deepEqual(ids(inspect()), ['terminal', 'mcp:work']);
+  const more = ['--channel', 'mcp:work', '--channel', 'mcp:home', '--apply'];
+  inspect(...more);
+  inspect(...more);
+  assert.deepEqual(ids(inspect('--repair', 'mcp:home', '--apply')), ['terminal', 'mcp:work', 'mcp:home']);
+  const before = readFileSync(join(home, 'config.json'), 'utf8');
+  assert.deepEqual(ids(inspect('--remove', 'mcp:work')), ['terminal', 'mcp:home']);
+  assert.equal(readFileSync(join(home, 'config.json'), 'utf8'), before);
+  inspect('--remove', 'mcp:work', '--apply');
+  assert.deepEqual(ids(inspect()), ['terminal', 'mcp:home']);
+  assert.deepEqual(ids(JSON.parse(run(['config']).stdout).requested), ['terminal', 'mcp:home']);
+  assert.deepEqual(ids(JSON.parse(run(['status']).stdout)), ['terminal', 'mcp:home']);
+});
+
+test('removing the historical destination preserves its task reference and other private receivers', { skip: !hasUv }, () => {
+  const { inspect, run, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  assert.equal(inspect(...setupArgs.slice(1), '--channel', 'terminal', '--apply').status, 'needs-install');
+  const path = join(home, 'config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  // Owner-entered settings only. No agent account, credentials or subscription.
+  config.setupChannel = 'terminal';
+  config.notifications.destination = { kind: 'mcp-events', destinationId: 'private-events-name' };
+  config.notifications.destinations = [
+    { kind: 'mcp-events', destinationId: 'private-events-name', connectionId: 'mcp:work' },
+    { kind: 'hermes', webhookUrl: 'http://127.0.0.1:8080/webhooks/private-route',
+      platform: 'telegram', chatId: 'private-address', secretEnv: 'PRIVATE_HERMES_KEY' },
+  ];
+  writeFileSync(path, JSON.stringify(config));
+  const view = inspect('--channel', 'mcp:work');
+  assert.doesNotMatch(JSON.stringify(view), /private-(events-name|route|address)/);
+  assert.equal(new Set(view.destinations.map(item => item.destination_ref)).size, 3);
+  assert.match(view.destinations.find(item => item.kind === 'hermes').next, /PRIVATE_HERMES_KEY/);
+  const old = view.destinations.find(item => item.legacy).destination_ref;
+  const retained = view.destinations.filter(item => !item.legacy);
+  inspect('--channel', 'mcp:work', '--remove-destination', old, '--apply');
+  assert.deepEqual(inspect().destinations, retained);
+  const current = JSON.parse(run(['config']).stdout).requested.notifications;
+  assert.equal(current.destination, null);
+  assert.equal(current.legacyRef, old);
+  assert.deepEqual(current.destinations, config.notifications.destinations);
+});
+
+test('private receiver preparation selects the requested instance and leaves its sibling untouched', () => {
+  const { home, run, inspect } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  assert.equal(run(setupArgs).status, 0);
+  const file = join(home, 'config.json');
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  config.notifications.destinations = ['mcp:work', 'mcp:personal'].map(connectionId =>
+    ({ kind: 'mcp-events', destinationId: 'owner-selected', connectionId }));
+  writeFileSync(file, JSON.stringify(config));
+  const setup = (...args) => spawnSync(process.execPath, ['scripts/setup-events.mjs', ...args],
+    { env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.notEqual(setup().status, 0);
+  for (const { destination_ref, connectionId } of inspect().destinations) {
+    const result = setup('--destination', destination_ref);
+    assert.equal(result.status, 0, result.stderr);
+    const path = join(home, 'mcp-events-' + destination_ref.slice('destination:'.length) + '.json');
+    const entry = JSON.parse(readFileSync(path, 'utf8'));
+    assert.deepEqual(entry.args.slice(-2), ['--connection', connectionId]);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+  }
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
+test('a pending phone connection does not block saving or reviewing a second channel', { skip: !hasUv }, () => {
+  const { inspect, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const setup = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'linq', '--apply');
+  assert.equal(setup.status, 'needs-install');
+  const next = inspect('--channel', 'mcp:work', '--apply');
+  assert.equal(next.status, 'needs-install');
+  assert.deepEqual(inspect().connections.map(item => item.id), ['terminal', 'linq', 'mcp:work']);
+  assert.match(inspect().connections.find(item => item.id === 'linq').next, /LINQ_API_KEY/);
+  assert.equal(existsSync(join(home, 'linq-enrollment.json')), false);
 });

@@ -97,3 +97,12 @@ if (process.env.NOTIFICATION_CHECK_DISCOVERY === '1') test('established destinat
   assert.deepEqual(selected.attempts, []); assert.deepEqual(selected.host_evidence, []);
   writeFileSync(path, JSON.stringify({ listed, unknown, selected }, null, 2) + '\n');
 });
+
+if (process.env.NOTIFICATION_CHECK_REFERENCES) test('discovery matches the selected receiver references across restart', async () => {
+  const result = await request('tools/call', { name: 'list_notification_destinations', arguments: {} });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  const listed = result.structuredContent ?? JSON.parse(result.content.find(item => item.type === 'text').text);
+  assert.deepEqual(listed.destinations.map(item => item.destination_ref).sort(),
+    process.env.NOTIFICATION_CHECK_REFERENCES.split(',').sort());
+  for (const item of listed.destinations) assert.equal(item.reachability, 'unknown');
+});

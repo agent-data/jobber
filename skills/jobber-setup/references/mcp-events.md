@@ -16,10 +16,10 @@ That V2 path does not qualify Jobber's full-original replay requirement. This se
 ## 2. Prepare the selected destination
 
 Choose one local destination identity for the intended consumer conversation.
-Set `notifications.destination.kind` to `mcp-events`. Set `notifications.destination.destinationId` to that identity.
+Add a [receiver](notifications.md#1-establish-the-intended-destination) with `kind` set to `mcp-events` and `destinationId` set to that identity.
 The identity binds the publisher to Jobber's selected destination. It is not a native host session attestation.
 
-Run `npm run setup:events` from the selected Jobber application. It prepares `JOBBER_HOME/mcp-events.json` with the actual Node command and arguments.
+Set `REF` to this receiver’s `destination_ref` from setup and run `npm run setup:events -- --destination "$REF"`. Use the private file path it prints. The original `npm run setup:events` command and `mcp-events.json` still refer to the older singular setting.
 Use those fields in the host's native MCP configuration. Preserve unrelated configuration. The preparation command does not register or start the host.
 
 The publisher reads the ready runtime's existing PostgreSQL connection metadata. It does not start or migrate storage.

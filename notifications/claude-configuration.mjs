@@ -8,6 +8,7 @@ export function claudeChannelConfiguration({ appRoot, home, destination, node })
   return { mcpServers: { 'jobber-updates': {
     type: 'stdio', command: node,
     args: [join(resolve(appRoot), 'scripts', 'claude-channel.mjs'), '--home', resolve(home),
-      '--session-id', selected.sessionId, '--config-directory', selected.configDirectory],
+      '--session-id', selected.sessionId, '--config-directory', selected.configDirectory,
+      ...(selected.connectionId ? ['--connection', selected.connectionId] : [])],
   } } };
 }

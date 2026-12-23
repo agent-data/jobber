@@ -3,8 +3,40 @@
 Jobber uses Eve 1.11.0, pg-boss 12.41.0 and PostgreSQL 18. The normal public tools are
 `list_notification_destinations`, `notify_user` and `get_notification`. Discovery
 reads authorized Linq conversations, [interactive terminal sessions](../docs/terminal.md)
-and the explicitly configured host from local state. It makes no provider query.
+and every explicitly configured host from local state. It makes no provider query.
 Reachability stays unknown. No model-visible tool can enroll an address.
+
+## Connections and receivers
+
+Both setup paths use the [same connection choices](../docs/channels.md#choose-connections).
+A named account keeps its owner-selected ID across edits. This follows
+[OpenClaw's account pattern](https://docs.openclaw.ai/cli/channels#second-accounts).
+[Eve's channel files](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/index.mdx#where-channels-live)
+define routes independently of account selection. Review does not run installers.
+
+Each entry of `notifications.destinations` identifies an exact host receiver.
+An optional `connectionId` scopes its identity when different accounts share local
+identifiers. Keep this ID stable when repairing credentials. Omit it on existing
+unscoped receivers to retain their references. Old `notifications.destination` remains
+a distinct explicit choice. Setup preserves its reference in `notifications.legacyRef`
+for old task-only payloads, including after removal. With no historical selection,
+adding a receiver cannot create a default. Withdrawing an assistant's receiver is
+independent of removing a client registration.
+
+Setup merges edits under the settings lock. Start refuses an outdated connection
+snapshot. Eve and the worker receive the same list of authorized receivers. The
+worker gets the union of sender inputs, then limits each subprocess to its adapter's
+[environment](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options).
+An unavailable optional receiver can leave the scheduler running. See
+[graceful degradation](https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_mitigate_interaction_failure_graceful_degradation.html).
+Inspect each connection in status. A successful build or healthy scheduler does
+not verify host delivery.
+
+One background worker handles all ordinary destinations. Claude keeps a queue
+per exact reference. Events replay checks the cursor's connection and filters the
+existing [joined rows](https://www.postgresql.org/docs/18/queries-table-expressions.html#QUERIES-WHERE)
+by original reference as well as local destination ID. Earlier cursors with no
+connection ID remain valid only for an unscoped receiver.
 
 ## Authority and observation
 

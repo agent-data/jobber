@@ -180,7 +180,7 @@ export function notificationStore({ pool, boss }) {
       const row = rows[0];
       return view(pool, row);
     },
-    async consumerQueues(destination, event) {
+    async consumerQueues(destination, event, recipients = [destination]) {
       const queue = notificationOwnerQueue(destination);
       if (!queue) return [];
       await boss.createQueue(queue, { policy: 'exclusive' });
@@ -189,7 +189,7 @@ export function notificationStore({ pool, boss }) {
       // Mixed/unconfigured legacy identities remain untouched for explicit repair.
       const { rows } = await pool.query(`SELECT DISTINCT destination FROM jobber_notification.originals
         WHERE queue_name=$1 AND routing_state='selected' AND delivery NOT IN ('accepted','published')`, [notificationQueue]);
-      if (rows.length && rows.every(row => sameRecipient(row.destination, destination))) queues.push(notificationQueue);
+      if (rows.length && recipients.some(item => rows.every(row => sameRecipient(row.destination, item)))) queues.push(notificationQueue);
       else if (rows.length) event?.('notification.legacy_queue_unclaimed', { queue: notificationQueue,
         reason: 'Legacy originals require their prior single authorized recipient. Jobs and attempts were left unchanged.' });
       return queues;

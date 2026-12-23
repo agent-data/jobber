@@ -10,17 +10,23 @@ import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memorySetup } from './managed-memory.mjs';
 import { startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
+import { connectionReview, connectionChanges } from './connections.mjs';
 
+// https://nodejs.org/api/util.html#utilparseargsconfig
+const repeated = { type: 'string', multiple: true };
 const string = { type: 'string' };
 const flag = { type: 'boolean' };
-const setupOptions = { ...modelOptions, json: flag, channel: string, credential: string, stdin: flag, replace: flag,
+const setupOptions = { ...modelOptions, json: flag, channel: repeated, remove: repeated, repair: repeated,
+  'remove-destination': repeated, credential: string, stdin: flag, replace: flag,
   memory: string, 'memory-url': string, 'memory-provider': string, timezone: string, apply: flag, install: flag, start: flag,
   'accept-endpoints': flag };
 
 function inspect(options, privateInputs) {
   const saved = readSettingsFile();
-  const channel = options.channel ?? saved.setupChannel ?? (saved.linq ? 'imessage' : undefined);
-  if (channel && !['imessage', 'terminal'].includes(channel)) throw new Error('Choose --channel terminal or --channel imessage.');
+  const proposed = connectionChanges(saved, options);
+  const { connections } = proposed;
+  const channel = connections.length === 1 ? connections[0].channel : undefined;
+  const overview = connectionReview(proposed);
   const missing = [];
   const current = saved.models?.main;
   const main = options.provider || options.model ? options.provider && options.model && selection(options, current) : current;
@@ -28,10 +34,12 @@ function inspect(options, privateInputs) {
     if (!options.provider) missing.push('provider');
     if (!options.model) missing.push('model');
   }
-  if (!channel) missing.push('channel');
+  if (!connections.length && !saved.connections && !options.remove) missing.push('channel');
   const path = join(home, 'runtime.json');
   const runtime = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).state : 'stopped';
-  const result = { status: 'needs-input', channel, runtime, missing, next: 'Choose --provider, --model and --channel.' };
+  const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
+  const result = { ...overview, removing, repairing: options.repair ?? [], status: 'needs-input',
+    channel, runtime, missing, next: 'Choose --provider, --model and --channel.' };
   if (!main) {
     const key = providerKeys[options.provider];
     if (typeof key === 'string') {
@@ -60,25 +68,32 @@ function inspect(options, privateInputs) {
   } else if (!services.managed || services.hindsightInstalled)
     Object.assign(memory, memorySetup(values.hindsight, main));
   else memory.message = `Hindsight will select its installed default for ${provider}. Review the model before starting.`;
-  const notices = [
+  const notices = [...overview.notices,
     'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Hindsight runs locally with CPU retrieval.' : 'You run the external Hindsight API.'),
     services.managed ? 'First startup may download PostgreSQL and model weights. Local memory requires disk space and RAM.' : 'First startup may download PostgreSQL.',
     'Starting resumes background work. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ];
-  const enrollment = channel === 'imessage' ? inspectLinqSetup() : undefined;
-  if (enrollment) notices.push('Setup checks your Linq lines and direct message history. Starting registers a listener for replies and updates. Stopping removes its subscription.');
-  else if (saved.linq) notices.push('Your iMessage enrollment stays in place. Starting Jobber also resumes its configured listener.');
+  const enrollment = connections.some(item => item.id === 'linq') ? inspectLinqSetup() : undefined;
+  const preparingPhone = enrollment && [...(options.channel ?? []), ...(options.repair ?? [])]
+    .some(id => id === 'linq' || id === 'imessage');
+  if (preparingPhone) notices.push('Setup checks your Linq lines and direct message history. Starting registers a listener for replies and updates. Stopping removes its subscription.');
+  if (enrollment && !enrollment.ready && !process.env.LINQ_WEBHOOK_SECRET?.trim()) {
+    const phone = overview.connections.find(item => item.id === 'linq');
+    phone.next = enrollment.missing.length ? 'Enter ' + enrollment.missing.join(', ') + ' privately and repeat setup with --repair linq.' : enrollment.next;
+  }
+
   const keys = new Set([providerKeys[main.provider], 'AGENT_DATA_API_KEY']);
   if (process.env.HINDSIGHT_API_KEY) keys.add('HINDSIGHT_API_KEY');
   if (memory.credential) keys.add(memory.credential);
   for (const model of [models.quick, models.deep]) if (model) keys.add(providerKeys[model.provider]);
+  const required = [...keys];
   if (enrollment) {
     keys.add('LINQ_API_KEY');
     keys.add('JOBBER_LINQ_OWNER_PHONE');
     if (process.env.JOBBER_LINQ_LINE) keys.add('JOBBER_LINQ_LINE');
   }
   if (keys.has(undefined)) throw new Error('Choose OpenAI, Anthropic or Gateway. ChatGPT login only works in development.');
-  for (const key of keys) if (!process.env[key]?.trim() || enrollment?.missing.includes(key)) missing.push(key);
+  for (const key of required) if (!process.env[key]?.trim()) missing.push(key);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
   if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
@@ -94,12 +109,11 @@ function inspect(options, privateInputs) {
   if (memory.missing?.length) missing.push(...memory.missing);
   if (!missing.length) result.status = services.issue ? 'blocked' : 'review';
   const firstKey = missing.find(name => Object.hasOwn(credentials, name));
-  const next = services.issue ?? (enrollment?.missing.length ? enrollment.next
-    : missing.includes('memory-provider') ? memory.message
+  const next = services.issue ?? (missing.includes('memory-provider') ? memory.message
     : firstKey ? `In your own terminal, run npm run setup -- --credential ${firstKey}. Then review setup again.`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
-  return { ...result, models, quickIssue, credentials, enrollment, memory, services, notices, endpoints, timezone: values.scheduling.timezone,
+  return { ...result, models, quickIssue, credentials, enrollment, preparingPhone, memory, services, notices, endpoints, timezone: values.scheduling.timezone,
     next: endpoints.length && !missing.length && !services.issue ? `Check ${endpoints.join(', ')} privately. Add --accept-endpoints to --apply and --start to approve these connections.` : next };
 }
 
@@ -110,29 +124,33 @@ function confirmation(review, approved) {
 
 async function prepare(options, privateInputs, completed) {
   let review = inspect(options, privateInputs);
+  const { preparingPhone } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
     next: 'Run npm run status. Stop your instance with npm run stop before preparing a new build.' };
   requirePrivateHome();
-  completed.push(...privateInputs.save(Object.keys(review.credentials)));
-  const edits = { ...options, channel: review.channel };
-  setup(review.models.main, edits, review.memory);
+  const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
+  completed.push(...privateInputs.save([...privateNames]));
+  setup(review.models.main, options, review.memory);
   completed.push('settings');
   if (review.services.install.length) {
     if (!options.install) return { ...review, status: 'needs-install',
       next: 'Review the downloads. To approve, run npm run --silent setup -- --json --apply --install' +
-        (review.endpoints.length ? ' --accept-endpoints.' : '.') };
+        (preparingPhone ? ' --repair linq' : '') + (review.endpoints.length ? ' --accept-endpoints.' : '.') };
     prepareEnvironment(settings().values.hindsight, review.services, completed);
     review = inspect({}, privateInputs);
     if (review.services.issue || review.services.install.length || review.missing.length) return review;
     setup(undefined, {}, review.memory);
   }
-  if (review.channel === 'imessage') {
+  if (preparingPhone && !review.enrollment.missing.length && !process.env.LINQ_WEBHOOK_SECRET?.trim()) {
     const enrollment = await prepareLinqSetup();
     review.enrollment = enrollment;
-    if (!enrollment.ready) return { ...review, status: 'needs-enrollment', missing: enrollment.missing, next: enrollment.next };
-    completed.push('iMessage enrollment');
+    if (enrollment.ready) {
+      completed.push('iMessage enrollment');
+      review = inspect({}, privateInputs);
+    }
+    else review.connections.find(item => item.id === 'linq').next = enrollment.next;
   }
   const startFlags = review.endpoints.length ? '--start --accept-endpoints' : '--start';
   return { ...review, status: 'prepared', next: `Review the memory model and costs. Run npm run --silent setup -- --json ${startFlags} to build and start.` };

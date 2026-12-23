@@ -75,20 +75,21 @@ Resolve the candidate through native metadata, such as `read_thread` without tur
 
 Preserve an existing explicit destination. Otherwise, describe the proposed conversation before saving it. Use its real UUID. Do not substitute a new receiver thread, latest-thread lookup, or a title match.
 
-Save the destination through `JOBBER_HOME/config.json`, using the selected release's supported notification fields:
+In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
 | Field | Meaning |
 | --- | --- |
-| `notifications.destination.kind` | `codex` selects the Codex adapter. |
-| `notifications.destination.executable` | Resolved native executable for this destination. |
-| `notifications.destination.codexHome` | Selected existing Codex configuration and state home. |
-| `notifications.destination.sqliteHome` | Optional explicit SQLite environment location, subject to native configuration precedence. |
-| `notifications.destination.threadId` | Selected existing receiving thread UUID. |
-| `notifications.recoveryCron` | Operational recovery cadence, separate from agent research timing. |
+| `kind` | `codex` selects the Codex adapter. |
+| `executable` | Resolved native executable for this destination. |
+| `codexHome` | Selected existing Codex configuration and state home. |
+| `sqliteHome` | Optional explicit SQLite environment location, subject to native configuration precedence. |
+| `threadId` | Selected existing receiving thread UUID. |
+
+Keep `notifications.recoveryCron` separate from receiver settings.
 
 Reconcile these fields with the selected release before applying them. The application's `notifications/README.md` owns the configuration contract. Keep all destination data under the existing settings owner.
 
-The default destination is `null`. It disables Jobber notification dispatch and recovery scheduling while preserving originals. It does not remove input already accepted by Codex. The default recovery expression is `*/5 * * * *`, also configurable through `JOBBER_NOTIFICATION_RECOVERY_CRON`.
+Withdrawing the Codex receiver leaves unrelated delivery and recovery running. Input already accepted by Codex stays with Codex. The default recovery expression is `*/5 * * * *`, also configurable through `JOBBER_NOTIFICATION_RECOVERY_CRON`.
 
 Each original retains its selected recipient. Changing the destination does not transfer pending originals to another thread or store. A transport executable repair can preserve the same recipient. Explain a recipient mismatch and preserve the pending original.
 

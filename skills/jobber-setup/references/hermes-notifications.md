@@ -78,7 +78,7 @@ Use the route's configured HMAC secret, or its inherited private `WEBHOOK_SECRET
 Keep the same value in Jobber's selected private environment under a named variable.
 The signing key and the MCP Basic credential serve different connections.
 
-In `JOBBER_HOME/config.json`, set `notifications.destination` with these fields:
+In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
 | Field | Value |
 | --- | --- |

@@ -64,3 +64,21 @@ test('the local terminal creates and reopens only its own active idle Eve sessio
   assert.deepEqual((await store.notifications.destinations.list({ terminalOwner: 'jobber-local' })).map(d => d.conversation_ref), [next]);
   t.diagnostic(JSON.stringify({ id, next, eventsBeforeEnd: 0, destinations: destinations.length }));
 });
+
+test('a deselected terminal cannot establish a new update session with the local password', async t => {
+  const database = process.env.PROBE_DATABASE_URL;
+  assert.ok(database, 'Set PROBE_DATABASE_URL to an empty disposable PostgreSQL database.');
+  await prepareScheduler(database);
+  const { env, url } = await startFixture(t, ({ root, env }) => {
+    env.JOBBER_SCHEDULER_DATABASE_URL = database;
+    env.JOBBER_NOTIFICATIONS_CONFIG = JSON.stringify({ destination: null, connections: [] });
+    mkdirSync(JSON.parse(readFileSync(join(root, '.jobber-build/config.json'))).workspace, { recursive: true });
+    cpSync('agent/sandbox.ts', join(root, 'agent/sandbox.ts'));
+    cpSync('agent/channels/terminal.ts', join(root, 'agent/channels/terminal.ts'));
+  }, { memory: false, development: true });
+  const authorization = 'Basic ' + Buffer.from('jobber-local:' + env.JOBBER_CONNECTION_PASSWORD).toString('base64');
+  const response = await fetch(url + '/eve/v1/terminal/session', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: '{}',
+  });
+  assert.equal(response.status, 403);
+});

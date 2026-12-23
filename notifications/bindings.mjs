@@ -1,4 +1,4 @@
-import { destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
+import { configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
@@ -6,6 +6,7 @@ export function destinationBindings(pool) {
     && authority.linq?.ownerId === destination.ownerId && authority.linq?.line === destination.line;
   const describe = (destination, evidence) => ({
     destination_ref: destinationReference(destination), kind: destination.kind,
+    ...(destination.connectionId && { connection_id: destination.connectionId }),
     conversation_ref: destination.chatId ?? destination.sessionId ?? destination.threadId ?? destination.destinationId ?? destination.to,
     ...evidence, authorized: true, reachability: 'unknown',
     capabilities: { retained_original: true, provider_receipt: destination.kind === 'linq' ? 'not_yet_qualified' : 'adapter_specific' },
@@ -69,8 +70,10 @@ export function destinationBindings(pool) {
     },
     async list(authority) {
       const result = [];
-      const configured = authority.destination;
-      if (configured && configured.kind !== 'linq') result.push(describe(configured, { provenance: { source: 'configured_host' }, sender_configuration: 'configured', last_observed_at: null }));
+      for (const configured of configuredDestinations(authority)) {
+        if (configured.kind === 'linq' || missingDestinationCredentials(configured).length) continue;
+        result.push(describe(configured, { provenance: { source: 'configured_host' }, sender_configuration: 'configured', last_observed_at: null }));
+      }
       if (authority.terminalOwner) {
         const { rows } = await pool.query(`SELECT session_id,first_seen,last_seen,source FROM jobber_notification.terminal_sessions
           WHERE owner_id=$1 AND NOT ended ORDER BY last_seen DESC,destination_ref`, [authority.terminalOwner]);
@@ -96,8 +99,8 @@ export function destinationBindings(pool) {
         if (!authority.destination) return null;
         return this.validate(authority.destination, authority);
       }
-      if (authority.destination && destinationReference(authority.destination) === ref)
-        return this.validate(authority.destination, authority);
+      const configured = configuredDestinations(authority).find(item => destinationReference(item) === ref);
+      if (configured) return this.validate(configured, authority);
       const { rows: [row] } = await pool.query('SELECT * FROM jobber_notification.destinations WHERE destination_ref=$1', [ref]);
       if (row) return this.validate({ kind:'linq',ownerId:row.owner_id,line:row.line,chatId:row.chat_id }, authority);
       if (authority.terminalOwner) {
@@ -114,8 +117,11 @@ export function destinationBindings(pool) {
         return destination;
       }
       if (destination?.kind !== 'linq') {
-        if (!sameRecipient(destination, authority.destination)) throw new Error('The selected recipient is not currently configured. Restore its exact recipient before retrying.');
-        return authority.destination;
+        const current = configuredDestinations(authority).find(item => sameRecipient(destination, item));
+        if (!current) throw new Error('The selected recipient is not currently configured. Restore its exact recipient before retrying.');
+        if (missingDestinationCredentials(current).length)
+          throw new Error('The selected receiver needs credentials. Review setup in your private terminal before retrying.');
+        return current;
       }
       if (!authorizedLinq(destination, authority)) throw new Error('The selected Linq recipient is no longer enrolled. Its original remains retained and will not be retargeted.');
       const { rows } = await pool.query('SELECT destination_ref FROM jobber_notification.destinations WHERE destination_ref=$1', [destinationReference(destination)]);

@@ -30,7 +30,7 @@ Use Claude's native session controls or an exact session ID the user already ret
 Explain any missing reliable metadata before asking for that information.
 Do not substitute the most recent session for an explicit selection.
 
-In the selected `JOBBER_HOME/config.json`, set `notifications.destination` with these fields:
+In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
 | Field | Value |
 | --- | --- |
@@ -42,13 +42,13 @@ Preserve the other settings. Apply the selected settings through the normal Jobb
 The running receipt must select the same destination before the receiver connects.
 Existing originals retain their original recipient. Changing this setting does not redirect earlier updates.
 
-From the selected checkout root, prepare the private channel file:
+Set `REF` to this receiver’s `destination_ref` from setup. From the selected checkout root, prepare the private channel file.
 
 ```sh
-npm run setup:claude-channel
+npm run setup:claude-channel -- --destination "$REF"
 ```
 
-This command writes `JOBBER_HOME/claude-channel.json` and prints the native resume command.
+Use the printed file path and native resume command. The original no-argument command still prepares `JOBBER_HOME/claude-channel.json` for the older singular setting.
 It neither launches Claude nor registers the receiver globally. It preserves a different existing file for explicit review.
 The file contains local paths and destination identifiers. It contains no database or model credential.
 

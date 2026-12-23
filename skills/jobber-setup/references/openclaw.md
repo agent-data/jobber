@@ -72,7 +72,7 @@ Check actual use separately in the intended conversation.
 
 Use actual native channel metadata to identify the agent, account, recipient and any thread.
 Preserve the user's explicit choice. Resolve ambiguity before saving a destination.
-Set `notifications.destination` in the selected `JOBBER_HOME/config.json`:
+In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
 | Field | Meaning |
 | --- | --- |

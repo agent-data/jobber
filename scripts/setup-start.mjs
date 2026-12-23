@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fromShell, home, settings } from './settings.mjs';
-import { linqReadiness } from './linq-setup.mjs';
 
 const app = resolve(import.meta.dirname, '..');
 
@@ -31,7 +30,6 @@ function run(operation) {
 
 export async function startPrepared(review, completed) {
   if (review.missing.length || review.services.issue) return review;
-  if (review.enrollment && !review.enrollment.ready) return { ...review, status: 'needs-enrollment', next: review.enrollment.next };
   const { values } = settings();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
     return { ...review, status: 'needs-preparation', next: 'Run npm run setup to finish preparing local services first.' };
@@ -48,13 +46,11 @@ export async function startPrepared(review, completed) {
   run('start');
   completed.push('start');
   const current = JSON.parse(run('status'));
-  const checked = { ...review, runtime: current.state, heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  const checked = { ...review, connections: current.connections, destinations: current.destinations, runtime: current.state, heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
       !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
     return { ...checked, status: 'incomplete', next: 'Check npm run status for service health and schedule identity. Stop the instance before rebuilding.' };
-  if (review.channel === 'imessage') {
-    const listener = await linqReadiness();
-    return { ...checked, status: listener.ready ? 'ready' : 'incomplete', next: listener.next };
-  }
-  return { ...checked, status: 'ready', next: 'Run npm run connect to start a terminal conversation. Closing the chat leaves Jobber running. Use npm run stop to stop background work.' };
+  const terminal = current.connections.some(item => item.channel === 'terminal');
+  return { ...checked, status: 'ready', next: (terminal ? 'Run npm run connect to start a terminal conversation. ' : '') +
+    'Check each connection in npm run status. Use npm run stop to stop background work.' };
 }

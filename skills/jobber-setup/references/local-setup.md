@@ -18,7 +18,7 @@ Review without writing.
 npm run --silent setup -- --json
 ```
 
-Inspect `status`, `missing`, `completed`, and `next`. Check `services.issue` and `services.install` when present. A missing model or channel can limit the initial report. Have the user check `npm run status` privately before changing an existing instance. Compare the live state with `runtime`.
+Inspect `status`, `missing`, `completed`, and `next`. Check `services.issue` and `services.install` when present. Read `choices` and `notices` even before model selection. Explain the [trust implications](../../../docs/channels.md#choose-connections). Have the user check `npm run status` privately before changing an existing instance. Compare the live state with `runtime`.
 
 Ask for `openai`, `anthropic`, or `gateway`. For direct discovery, have the user enter the matching credential privately first. Set `PROVIDER` and `SEARCH_TEXT` to the user’s choices. Omit `--search` to list all options. Repeat to refresh.
 
@@ -28,11 +28,13 @@ npm run models -- list --provider "$PROVIDER" --search "$SEARCH_TEXT"
 
 Retain the last successful list and its time if discovery fails. Offer exact entry. A listing does not prove access. For a custom direct endpoint, use the exact ID. Use a provider/model ID for Gateway.
 
-Set `MODEL_ID` to the user’s selection and `CHANNEL` to `terminal` or `imessage`. For saved choices, omit the corresponding options. Keep both provider and model together when changing either.
+Set `MODEL_ID` to the user’s selection. Use one `--channel` for each requested connection. Set `CHANNEL` to `terminal`, `linq` (also accepts `imessage`), `telegram`, `mcp` or `a2a`. For multiple clients or accounts use distinct names, such as `--channel mcp:work --channel mcp:personal`. Keep names free of private details. Omit saved choices to preserve them. Keep both provider and model together when changing either.
 
 ```sh
 npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --channel "$CHANNEL"
 ```
+
+Use `--repair ID` to revisit a saved connection or `--remove ID` to disconnect one. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Selecting a channel does not register a client or establish a recipient.
 
 Add `--timezone` with the selected IANA name to change the local default. An existing schedule keeps its own time zone. See [model controls](../../../docs/model-controls.md) for reasoning and context options.
 
@@ -77,8 +79,7 @@ If setup identifies custom destinations, let the user check them privately. Incl
 | `needs-input` | Resolve the named inputs. Repeat the review with the intended choices. |
 | `needs-confirmation` | Check the reported destinations before allowing access. |
 | `stop-required` | Identify the running instance. Stop it with `npm run stop` after approval. |
-| `needs-install` | Review the listed downloads. For approved installation, repeat the apply command with `--install`. |
-| `needs-enrollment` | Follow [Linq enrollment](linq.md#enroll-the-intended-phone). Keep Jobber stopped. Repeat preparation after the user sends the verification text. |
+| `needs-install` | Review the listed downloads. For approved installation, use the reported continuation command. It reuses completed edits. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |
 | `needs-preparation` | Review again and finish preparation before startup. |
 | `prepared` | Check the separate memory model, credentials, and selected conversation before starting. |
@@ -93,7 +94,7 @@ With approval, build and start from saved settings in one operation.
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. For iMessage, also require `listener.ready`. Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. For iMessage, also require `listener.ready`. Keep detailed status, diagnostics, and registration records private.
 
 Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Ask the user to check [terminal](../../../docs/terminal.md) or [phone](../../../docs/linq.md) access themselves.
 

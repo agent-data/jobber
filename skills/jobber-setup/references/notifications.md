@@ -10,7 +10,9 @@ For another host, check its nonsecret connection metadata. Preserve an explicit 
 
 Describe the proposed host and conversation in ordinary language. Resolve an ambiguous selection before binding it. Several connected clients do not imply permission to broadcast.
 
-Keep Jobber settings in the selected `JOBBER_HOME/config.json`. Keep host credentials and MCP registration under the host's native configuration owner. Use the selected release's supported fields. Preserve unrelated settings and state.
+Keep Jobber settings in the selected `JOBBER_HOME/config.json`. Add one entry to `notifications.destinations` per selected receiver. For separate accounts that can share an address, include the chosen `connectionId` from setup alongside the provider’s actual recipient fields. Retain the exact ID across repairs. Preserve any older `notifications.destination` and other settings. Keep host credentials and MCP registration with the host.
+
+Review `destinations` in `npm run --silent setup -- --json`. To withdraw a host receiver, use `--remove-destination` with its exact `destination_ref`. Confirm the remaining choices before repeating with `--apply`. Rebuild and restart to activate edits. A removed receiver leaves tasks that specified it without a usable address. Reassign those tasks only at the owner's request.
 
 For Codex, follow [Codex setup](codex-mcp.md). For Claude Code, follow [Claude notifications](claude-notifications.md). For Hermes messaging conversations, follow [Hermes setup](hermes-notifications.md). For OpenClaw, follow [OpenClaw setup](openclaw.md). For OpenCode, follow [OpenCode notifications](opencode-notifications.md). For compatible Events consumers, follow [MCP Events](mcp-events.md).
 

@@ -5,6 +5,7 @@ import { openHermes } from './hermes.mjs';
 import { openTerminal } from './terminal.mjs';
 import { openLinq } from './linq.mjs';
 import { hermesSecret } from './hermes-configuration.mjs';
+import { configuredDestinations } from './destination.mjs';
 import { recoveryQueue } from './store.mjs';
 
 /** Extend the existing pg-boss owner. There is no notification daemon or model call here. */
@@ -23,8 +24,8 @@ export async function startNotifications(store, config, event) {
   await store.boss.work(recoveryQueue, recover);
   // Background delivery always has its own queue, independent of the configured host.
   // Only the still-authorized prior recipient can retain ownership of legacy jobs.
-  const configuredBackground = ['claude','mcp-events'].includes(config.destination?.kind) ? null : config.destination;
-  const queues = await store.notifications.consumerQueues(configuredBackground, event);
+  const configuredBackground = configuredDestinations(config).filter(item => !['claude', 'mcp-events'].includes(item.kind));
+  const queues = await store.notifications.consumerQueues(null, event, configuredBackground);
   for (const queue of queues) await store.boss.work(queue, { includeMetadata: true }, async ([job]) => {
     const state = await store.notifications.begin(job);
     if (!state.attempt) return { delivery: state.delivery };

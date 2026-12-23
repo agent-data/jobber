@@ -8,6 +8,10 @@ import { localAuthentication } from '../lib/local-auth';
 import { runtimeNotifications } from '../../notifications/destination.mjs';
 import { requiredRuntime, terminalBindings, claimTerminal, terminalAdmission } from '../../scheduling/runtime.mjs';
 
+// Jobber's interactive transport can be disconnected independently of the
+// shared owner password. Keep Eve's routeAuth challenge before this check.
+// https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4
+const disconnected = () => Response.json({ error: 'Select terminal in setup and rebuild Jobber.' }, { status: 403 });
 const unavailable = () => Response.json({ error: 'Session unavailable. Check the ID and use the same Jobber home.' }, { status: 404 });
 const ended = () => Response.json({ error: 'This session has ended. Run npm run connect to start a new one.' }, { status: 410 });
 
@@ -23,6 +27,7 @@ export default defineChannel({
     POST('/eve/v1/terminal/deliver', async (request, { attachSession }) => {
       const caller = await routeAuth(request, localAuthentication);
       if (caller instanceof Response) return caller;
+      if (!runtimeNotifications().terminalOwner) return disconnected();
       const input = z.strictObject({ id: z.uuid(), attemptId: z.uuid() }).safeParse(await request.json());
       if (!input.success) return Response.json({ error: 'An original and attempt ID are required.' }, { status: 400 });
       const { id, attemptId } = input.data;
@@ -55,6 +60,7 @@ export default defineChannel({
     POST('/eve/v1/terminal/session', async request => {
       const auth = await routeAuth(request, localAuthentication);
       if (auth instanceof Response) return auth;
+      if (!runtimeNotifications().terminalOwner) return disconnected();
       const { sessionId, usage } = z.strictObject({ sessionId: z.string().min(1).optional(), usage: z.boolean().optional() }).parse(await request.json());
       if (usage && !sessionId) return unavailable();
       const bindings = await terminalBindings();

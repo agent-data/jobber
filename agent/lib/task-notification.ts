@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { config } from './config';
-import { destinationReference, notificationDestination } from '../../notifications/destination.mjs';
 import { readNotificationPreferences, missingPreferences } from '../../notifications/preferences.mjs';
 import { validateNotificationDestination } from '../../scheduling/runtime.mjs';
 
@@ -28,8 +27,8 @@ export async function prepareTaskNotification(notification: NotificationSetting)
 // that recipient at execution without rewriting saved tasks. See NOTIFICATION-POLICY.
 export function readTaskPayload(payload: unknown) {
   const saved = z.object({ task: z.string(), notification: notificationSetting.optional() }).parse(payload);
-  const legacyDestination = notificationDestination(config.notifications.destination);
+  const legacyDestination = config.notifications.legacyRef;
   return { task: saved.task, notification: saved.notification ?? (legacyDestination
-    ? { mode: 'specific' as const, destination_ref: destinationReference(legacyDestination) }
+    ? { mode: 'specific' as const, destination_ref: legacyDestination }
     : { mode: 'dynamic' as const }) };
 }
