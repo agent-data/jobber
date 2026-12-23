@@ -38,7 +38,10 @@ After a root build, set `PROBE_DIRECTORY` to a private directory and run
 local Eve fixture. [Development dispatch](https://eve.dev/docs/schedules#trigger-a-schedule-while-iterating)
 and a [hook that cancels before inference](https://eve.dev/docs/guides/hooks#cancel-the-running-turn-from-a-hook)
 check which real session sources are silent. The hook also checks the tool’s
-delegation setting and completion predicate on the saved result. A live answer,
+delegation setting and completion predicate on the saved result. Native Markdown
+and reply-posting schedules must require an explicit choice in the absence of
+a policy. A saved selected result also checks that its reference passes the
+policy step. This separate fixture makes no attempt to dispatch it. A live answer,
 the tools offered to a delegated copy and scheduled model completion require real turns.
 
 Separate local checks cover transaction interruption,

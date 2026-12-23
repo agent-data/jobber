@@ -16,7 +16,7 @@ function stage({ root, env }) {
   writeFileSync(path('hooks/origin.ts'), `
     import { readFileSync } from 'node:fs';
     import { defineHook } from 'eve/hooks';
-    import { isUnattendedSchedule } from '../lib/notification-routing';
+    import { isUnattendedSchedule, prepareNotificationRouting } from '../lib/notification-routing';
     import notify from '../tools/notify_user';
 
     export default defineHook({ events: {
@@ -25,6 +25,14 @@ function stage({ root, env }) {
         if (typeof notify.endsTurn !== 'function') throw new Error('Expected conditional completion.');
         const origin = { channel: ctx.channel.kind, schedule: ctx.session.schedule };
         const saved = JSON.parse(readFileSync(process.env.SAVED_RESULT!, 'utf8'));
+        if (origin.schedule && origin.channel !== 'channel:schedules') {
+          const omitted = await prepareNotificationRouting(ctx);
+          const chosen = saved.destination_ref && await prepareNotificationRouting(ctx, saved.destination_ref);
+          ctx.emitData('native-routing', {
+            missing: omitted.blocker?.code ?? null,
+            selected: chosen ? chosen.destinationRef === saved.destination_ref : null,
+          });
+        }
         ctx.emitData('notification-source', {
           channel: origin.channel, schedule: origin.schedule?.definition ?? null,
           unattended: isUnattendedSchedule(origin),
@@ -87,6 +95,11 @@ test('live and reply-posting channels can continue after a save, silent schedule
     }
     assert.equal(events.at(-1).data.outcome, 'cancelled');
     assert.ok(!events.some(event => event.type.startsWith('model.')));
+    if (schedule === 'posted' || schedule === 'content') {
+      const policy = events.find(e => e.type === 'data.emitted' && e.data.kind === 'native-routing')?.data.value;
+      assert.equal(policy?.missing, 'destination_selection_required');
+      if (policy.selected !== null) assert.equal(policy.selected, true);
+    }
     const observed = events.find(e => e.type === 'data.emitted' && e.data.kind === 'notification-source');
     assert.deepEqual(observed?.data.value, { channel, schedule, unattended, directEnds: false, delegated: false });
   }

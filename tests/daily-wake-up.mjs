@@ -231,14 +231,15 @@ try{
    events.push({stage:'native-context',admission,context:captured,settled,modelCalls:0});
    writeFileSync(join(evidence,'native-stream-'+job.id+'.json'),JSON.stringify(stream,null,2)+'\n');
    await store.boss.complete('eve.occurrence',job.id);
-   return stream.find(event=>event.type==='data.emitted'&&event.data.kind==='choices')?.data.value;
+   const choices=stream.find(event=>event.type==='data.emitted'&&event.data.kind==='choices')?.data.value;
+   return {context:captured,choices};
   }finally{await store.close();}
  }
  const phoneControl=input=>call('default_probe_controls',input,'linq');
  if(process.env.TASK_CHECK_SLICE==='routing'){
   const {checkRouting}=await import(join(source,'tests/notification-routing.mjs'));
   await checkRouting({preferences,initialGuidance,init,control,daily,call,probeOccurrence,
-   context:()=>captured,events,url,auth,start,stop});
+   events,url,auth,start,stop});
  }else if(automatic){
   const {automaticWakeUp}=await import('./automatic-wake-up.mjs');
   await automaticWakeUp({
