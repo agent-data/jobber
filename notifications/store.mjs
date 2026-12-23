@@ -259,6 +259,19 @@ export function notificationStore({ pool, boss }) {
         await record(client, attemptId, 'terminal_admitted', receipt);
       });
     },
+    async telegramPart(id, attemptId, receipt) {
+      await transaction(pool, async client => {
+        const row = await locked(client, id);
+        if (row.delivery !== 'uncertain' || row.current_attempt !== attemptId || row.destination?.kind !== 'telegram')
+          throw new Error('Telegram receipt belongs to a different submission.');
+        await record(client, attemptId, 'telegram_part', receipt);
+      });
+    },
+    async telegramParts(attemptId) {
+      const { rows } = await pool.query(`SELECT count(*)::integer AS total FROM jobber_notification.events
+        WHERE attempt_id=$1 AND kind='telegram_part'`, [attemptId]);
+      return rows[0].total;
+    },
     async accepted(id, attemptId, evidence) {
       return transaction(pool, async client => {
         const row = await locked(client, id);

@@ -2,7 +2,7 @@
 
 ## Choose connections
 
-Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Choose all the connections you want. Use the [terminal](terminal.md) alone, add [a Linq line](linq.md), select Telegram or connect trusted assistants through [MCP](mcp.md) or A2A. Setup shows prerequisites before you apply. Check each pending connection before relying on it. Keep keys, phone details and addresses in your private terminal.
+Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Choose all the connections you want. Use the [terminal](terminal.md) alone, add [a Linq line](linq.md), select [Telegram](telegram.md) or connect trusted assistants through [MCP](mcp.md) or A2A. Setup shows prerequisites before you apply. Check each pending connection before relying on it. Keep keys, phone details and addresses in your private terminal.
 
 Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Anyone who can ask Jobber to work can ask it to use files and run commands beyond its workspace under your account. Installation alone gives an assistant no ongoing access. A client with the shared owner password can inspect Jobber and use owner controls. Removing a registration leaves any copied password valid.
 
@@ -14,7 +14,7 @@ The following reference covers optional extensions for developers. Use the insta
 
 ## Discover and configure a channel
 
-Use the installed CLI to inspect the complete catalog and the chosen item. Telegram is only an example for these read-only commands:
+Use the installed CLI to inspect the complete catalog and the chosen item. To connect a personal Telegram bot use [Jobber setup](telegram.md). The following registry commands are read-only.
 
 ```sh
 npx --no-install eve registry list --json
@@ -25,7 +25,7 @@ npx --no-install eve add --help
 
 `registry search` defaults to ten results; use `registry list` for the full visible inventory. Inspect the item's dependencies, generated files, environment variables, setup command and linked provider instructions. The [native integration guide](https://eve.dev/docs/install-integrations) covers registry and setup behavior. The inventory below links each provider's configuration instructions.
 
-When ready to configure the selected account, run `npx --no-install eve add` with that exact item name, for example `npx --no-install eve add channel/telegram`. Native add writes project files, can install dependencies, and can run account/resource setup. Use its normal interactive flow to choose the supported managed or portable path. For Web Chat, run `npx --no-install eve add channel/web` and choose Next.js or TanStack Start in the native framework prompt.
+When ready to configure the selected account, run `npx --no-install eve add` with that exact item name. Avoid adding a second receiver for a bot already connected through Jobber. Native add writes project files, can install dependencies, and can run account/resource setup. Use its normal interactive flow to choose the supported managed or portable path. For Web Chat, run `npx --no-install eve add channel/web` and choose Next.js or TanStack Start in the native framework prompt.
 
 Installed Eve has **no add dry run**. `--skip-install` runs the item's setup flow; it is not a preview. `--skip-setup` skips setup but can still install dependencies. `--overwrite` replaces existing generated files. `--yes` accepts recommended setup choices, including choices in flows that provision resources. Noninteractive setup can exit 2 with a structured question or missing prerequisite and a continuation command; that is unfinished setup. Keep secrets in the documented environment/secret store, not command-line `--answer` values.
 

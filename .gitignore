@@ -7,3 +7,5 @@ node_modules
 !.env.example
 !hindsight.env.example
 .jobber-build/
+/agent/channels/linq-jobber-*.ts
+/agent/channels/telegram-jobber-*.ts

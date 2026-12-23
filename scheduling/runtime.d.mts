@@ -33,3 +33,8 @@ export function terminalBindings(): Promise<{
 }>;
 export function claimTerminal(id: string, attemptId: string, ownerId: string): Promise<{sessionId: string; message: string} | null>;
 export function terminalAdmission(id: string, attemptId: string, receipt: {sessionId: string; deliveryId: string}): Promise<void>;
+
+export function telegramAccess(): Promise<{
+  claim(account: object, code: string, sender: string, chat: string, topic?: string, username?: string): Promise<boolean>;
+  access(account: object, sender: string, chat: string, topic?: string): Promise<{allowed: boolean; ref?: string}>;
+}>;

@@ -25,6 +25,7 @@ Ask only about unresolved choices. Preserve authorizations the user already gave
 - Explain [local CPU or external memory](references/local-setup.md#choose-memory). Describe the separate memory model once available. Both options require local scheduling storage.
 - Offer all `choices` in one step. Read the [connection commands](references/local-setup.md#create-personal-configuration) for adding, repairing or removing a connection. Confirm which assistants, including the installer, should retain access. Keep a separate [delivery choice](references/notifications.md) for each intended receiver. Review the local time zone.
 - Explain that any sender who can use Jobber can ask it to run commands and access files outside its workspace. Only connect trusted senders. For iMessage, read [Linq setup](references/linq.md) before preparation. Explain listener registration and provider charges.
+- For Telegram, follow [receiving mode and pairing](../../docs/telegram.md#assistant-assisted-setup). Confirm a dedicated bot before choosing polling. Explain group access and receiver conflicts. Leave private links and local confirmation to the user.
 - Explain that host tools run with the user’s operating system permissions. Model and memory providers can process personal details. Job searches and messaging use external services.
 - Review the [four-hour heartbeat](references/daily-wake-up.md) before startup. Scheduled work can incur charges even without an update. Restart can resume other tasks and delivery of saved messages.
 

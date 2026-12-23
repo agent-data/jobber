@@ -19,7 +19,10 @@ export interface EventsDestination { kind: 'mcp-events'; destinationId: string; 
 export interface LinqDestination { kind: 'linq'; ownerId: string; line: string; chatId: string; }
 export const terminalOwner: 'jobber-local';
 export interface TerminalDestination { kind: 'terminal'; ownerId: string; sessionId: string }
-export type NotificationDestination = TerminalDestination | ({ connectionId?: string } &
+export interface TelegramDestination {
+  kind: 'telegram'; connectionId: string; registration: string; botId: string; ownerId: string; chatId: string; threadId?: string;
+}
+export type NotificationDestination = TerminalDestination | TelegramDestination | ({ connectionId?: string } &
   (LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination));
 export function notificationDestination(value: unknown): NotificationDestination | null;
 export function sameRecipient(saved: NotificationDestination | null | undefined, selected: NotificationDestination | null): boolean;

@@ -1,3 +1,4 @@
+import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -179,6 +180,7 @@ export async function status() {
   }
   const state = receipt.state === 'ready' && eve.healthy && hindsight.healthy && postgresRunning && schedulerRunning &&
     schedulerState?.state === 'ready' ? 'ready' : 'incomplete';
+  await telegramStatus(receipt, notifications, state === 'ready');
   const active = connectionStatus({ notifications, linq: notifications?.linq,
     connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
     { ...receipt, state });
@@ -231,6 +233,8 @@ Diagnostics:    npm run status`);
   if (current.listenerIssue || current.listener && !current.listener.ready)
     console.warn(current.listenerIssue ?? 'The iMessage listener is unavailable. Check npm run status before stopping and restarting Jobber.');
   if (current.listener?.ready) console.log('The iMessage listener is connected. Send a direct message to check for a reply.');
+  for (const item of current.connections.filter(entry => entry.channel === 'telegram'))
+    console.log(item.id + '  ' + item.conversation + '. ' + item.next);
   if (current.dailyWakeUp) {
     const wakeUp = current.dailyWakeUp;
     const timing = wakeUp.schedule?.expression;
@@ -316,6 +320,7 @@ async function start(appRoot) {
       saveReceipt(receipt);
     }
   }
+  const telegram = await telegramRuntime(receipt, eveEnv);
   receipt.eve = { url, ...await launch(process.execPath,
     [join(appRoot, 'node_modules/eve/bin/eve.js'), 'start', '--host', '127.0.0.1', '--port', String(port)],
     { ...eveEnv, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri,
@@ -332,7 +337,7 @@ async function start(appRoot) {
   const schedulerStartedAt = new Date().toISOString();
   receipt.scheduler = { ...scheduler, startedAt: schedulerStartedAt, ...await launch(process.execPath,
     [join(appRoot, 'scripts', 'scheduler-worker.mjs')],
-    { ...schedulerEnvironment(config), JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
+    { ...schedulerEnvironment(config), ...telegram.senders, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
       JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
       JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'scheduler.log')) };
   receipt.scheduler.receipt = join(home, `scheduler-worker.${receipt.scheduler.process.pid}.json`);
@@ -346,15 +351,20 @@ async function start(appRoot) {
     }
     await delay(250);
   }
+  await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
   reportStart(await status(), false);
 }
-async function stopGroup(service) {
+async function stopGroup(service, timeout) {
   if (!service?.process || !ownedProcess(service.process)) return;
   if (service.process.group !== service.process.pid) throw new Error(`Recorded service ${service.process.pid} does not own its process group; no signal sent.`);
   process.kill(-service.process.group, 'SIGTERM');
   console.error(`Waiting for owned process group ${service.process.group} to stop; diagnostics: ${service.log}`);
-  while (ownedProcess(service.process)) await delay(250);
+  const started = Date.now();
+  while (ownedProcess(service.process)) {
+    if (timeout && Date.now() - started >= timeout) throw new Error('Receiver did not stop. Inspect its log and repeat npm run stop.');
+    await delay(250);
+  }
 }
 async function stop() {
   if (!existsSync(receiptPath)) { console.log('Jobber is stopped.'); return; }
@@ -366,6 +376,8 @@ async function stop() {
     shutdownErrors.push(error);
     receipt.shutdownErrors.push({ stage, name: error.name, message: error.message, code: error.code, stack: error.stack });
   }
+  // Stop long polling before Eve or PostgreSQL. Preserve ownership on timeout.
+  for (const receiver of receipt.telegram ?? []) await stopGroup(receiver, 10000);
   if (receipt.scheduler) {
     await stopGroup(receipt.scheduler);
     const closed = existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;

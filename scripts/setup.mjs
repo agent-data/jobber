@@ -1,3 +1,4 @@
+import { prepareTelegram } from './telegram-setup.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -17,7 +18,7 @@ const repeated = { type: 'string', multiple: true };
 const string = { type: 'string' };
 const flag = { type: 'boolean' };
 const setupOptions = { ...modelOptions, json: flag, channel: repeated, remove: repeated, repair: repeated,
-  'remove-destination': repeated, credential: string, stdin: flag, replace: flag,
+  pair: string, 'telegram-poll': repeated, 'telegram-webhook': repeated, 'remove-destination': repeated, credential: string, stdin: flag, replace: flag,
   memory: string, 'memory-url': string, 'memory-provider': string, timezone: string, apply: flag, install: flag, start: flag,
   'accept-endpoints': flag };
 
@@ -73,6 +74,8 @@ function inspect(options, privateInputs) {
     services.managed ? 'First startup may download PostgreSQL and model weights. Local memory requires disk space and RAM.' : 'First startup may download PostgreSQL.',
     'Starting resumes background work. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ];
+  if (connections.some(item => item.channel === 'telegram'))
+    notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const enrollment = connections.some(item => item.id === 'linq') ? inspectLinqSetup() : undefined;
   const preparingPhone = enrollment && [...(options.channel ?? []), ...(options.repair ?? [])]
     .some(id => id === 'linq' || id === 'imessage');
@@ -87,6 +90,8 @@ function inspect(options, privateInputs) {
   if (memory.credential) keys.add(memory.credential);
   for (const model of [models.quick, models.deep]) if (model) keys.add(providerKeys[model.provider]);
   const required = [...keys];
+  for (const item of overview.connections) if (item.channel === 'telegram')
+    for (const key of item.credentials) keys.add(key);
   if (enrollment) {
     keys.add('LINQ_API_KEY');
     keys.add('JOBBER_LINQ_OWNER_PHONE');
@@ -134,6 +139,15 @@ async function prepare(options, privateInputs, completed) {
   completed.push(...privateInputs.save([...privateNames]));
   setup(review.models.main, options, review.memory);
   completed.push('settings');
+  const issues = await prepareTelegram(options, completed);
+  function telegramStatus(value) {
+    for (const item of value.connections) if (issues.has(item.id)) {
+      item.conversation = 'unavailable';
+      item.next = issues.get(item.id);
+    }
+    return value;
+  }
+  if (review.connections.some(item => item.channel === 'telegram')) review = telegramStatus(inspect({}, privateInputs));
   if (review.services.install.length) {
     if (!options.install) return { ...review, status: 'needs-install',
       next: 'Review the downloads. To approve, run npm run --silent setup -- --json --apply --install' +
@@ -152,6 +166,7 @@ async function prepare(options, privateInputs, completed) {
     }
     else review.connections.find(item => item.id === 'linq').next = enrollment.next;
   }
+  telegramStatus(review);
   const startFlags = review.endpoints.length ? '--start --accept-endpoints' : '--start';
   return { ...review, status: 'prepared', next: `Review the memory model and costs. Run npm run --silent setup -- --json ${startFlags} to build and start.` };
 }
@@ -168,6 +183,13 @@ export async function setupCommand(args) {
       const review = inspect({}, privateInputs);
       return confirmation(review, !args.length || values['accept-endpoints']) ?? startPrepared(review, completed);
     };
+    if (values.pair) {
+      if (values.json || !process.stdin.isTTY || !process.stderr.isTTY || Object.keys(values).length !== 1)
+        throw new Error('Use --pair with the connection ID alone in your private terminal after starting Jobber.');
+      const { pairTelegram } = await import('./telegram-pair.mjs');
+      await pairTelegram(values.pair);
+      return;
+    }
     if (values.credential) {
       if (!values.stdin) console.error('Use your own private terminal. Jobber stores these values as plaintext in your private .env file.');
       if (!await privateInputs.collect(values.credential, values)) throw new Error('Cancelled. No credentials changed.');

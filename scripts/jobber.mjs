@@ -1,3 +1,5 @@
+import { buildChannels, verifyChannels } from './channel-build.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { verifyEvePatch } from './check-eve-patch.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 import { createHash } from 'node:crypto';
@@ -19,7 +21,7 @@ if (['build', 'start', 'info', 'dev'].includes(operation)) verifyEvePatch(appRoo
 function nativeSource() {
   return { path: mainSource, sha256: createHash('sha256').update(readFileSync(mainSource)).digest('hex') };
 }
-function inspectBuiltModels() {
+function inspectBuiltModels(connections) {
   // Eve 1.11 removed the private compiled manifest. Public CLI inspection reports
   // the root model and subagent inventory, not the deep model or per-turn memo.
   // Contract, retained policy, and evidence limits: ../docs/model-controls.md.
@@ -31,6 +33,7 @@ function inspectBuiltModels() {
   const catalog = JSON.parse(result.stdout);
   if (catalog.status !== 'ready' || !catalog.subagents.includes('posting_reviewer'))
     throw new Error('Native build inspection is not ready or lacks posting_reviewer. Inspect npm run info.');
+  verifyChannels(catalog, connections);
   return {
     models: { main: { model: catalog.model }, deep: { mode: 'not-inspected' } },
     declaredPolicy: 'Main and deep resolve shared saved settings per turn. This is authored policy, not an observed model call.',
@@ -48,7 +51,7 @@ function execute(script, args) {
 if (operation === 'models') {
   const { modelCommand } = await import('./models.mjs');
   console.log(JSON.stringify(await modelCommand(process.argv.slice(3)), null, 2));
-} else if (operation === 'setup' && (process.argv.includes('--json') || process.argv.includes('--credential') ||
+} else if (operation === 'setup' && (process.argv.includes('--json') || process.argv.includes('--pair') || process.argv.includes('--credential') ||
     process.argv.length === 3 && process.stdin.isTTY)) {
   const { setupCommand } = await import('./setup.mjs');
   await setupCommand(process.argv.slice(3));
@@ -89,20 +92,24 @@ if (operation === 'models') {
   new PgBoss({}).previewSchedule(values.notifications.recoveryCron, { count: 1 });
   mkdirSync(values.workspace, { recursive: true });
   mkdirSync(join(appRoot, '.jobber-build'), { recursive: true });
-  const previous = existsSync(snapshotPath) ? readFileSync(snapshotPath, 'utf8') : null;
-  const buildValues = buildSettings(values);
-  writeFileSync(snapshotPath, `${JSON.stringify(buildValues, null, 2)}\n`);
-  try {
-    execute('node_modules/typescript/bin/tsc', []);
-    execute('node_modules/eve/bin/eve.js', ['build', ...process.argv.slice(3)]);
-    const nativeBuilt = { source: nativeSource(), ...inspectBuiltModels() };
-    writeFileSync(builtPath, `${JSON.stringify(buildValues, null, 2)}\n`);
-    writeFileSync(nativeBuiltPath, `${JSON.stringify(nativeBuilt, null, 2)}\n`);
-  } catch (error) {
-    if (previous === null) unlinkSync(snapshotPath);
-    else writeFileSync(snapshotPath, previous);
-    throw error;
-  }
+  buildChannels(appRoot, values.connections, () => {
+    const previous = existsSync(snapshotPath) ? readFileSync(snapshotPath, 'utf8') : null;
+    const buildValues = buildSettings(values);
+    writeFileSync(snapshotPath, `${JSON.stringify(buildValues, null, 2)}\n`);
+    try {
+      execute('node_modules/typescript/bin/tsc', []);
+      execute('node_modules/eve/bin/eve.js', ['build', ...process.argv.slice(3)]);
+      const nativeBuilt = { source: nativeSource(), ...inspectBuiltModels(buildValues.connections) };
+      if (!isDeepStrictEqual(settings().values.connections, buildValues.connections))
+        throw new Error('Connections changed while building. Check settings and build again.');
+      writeFileSync(builtPath, `${JSON.stringify(buildValues, null, 2)}\n`);
+      writeFileSync(nativeBuiltPath, `${JSON.stringify(nativeBuilt, null, 2)}\n`);
+    } catch (error) {
+      if (previous === null) unlinkSync(snapshotPath);
+      else writeFileSync(snapshotPath, previous);
+      throw error;
+    }
+  });
 } else if (operation === 'info' || operation === 'dev') {
   if (!existsSync(snapshotPath)) throw new Error('Run npm run build to resolve your settings before native inspection or development.');
   execute('node_modules/eve/bin/eve.js', operation === 'info' ? ['info', '--json'] : ['dev', '--no-default-extensions', ...process.argv.slice(3)]);

@@ -79,3 +79,4 @@ export async function getNotification(input) { return (await storage()).notifica
 export async function terminalBindings() { return (await storage()).notifications.destinations; }
 export async function claimTerminal(id, attemptId, ownerId) { return (await storage()).notifications.claimTerminal(id, attemptId, ownerId); }
 export async function terminalAdmission(id, attemptId, receipt) { return (await storage()).notifications.terminalAdmission(id, attemptId, receipt); }
+export async function telegramAccess() { return (await storage()).notifications.destinations.telegram; }
