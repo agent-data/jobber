@@ -12,15 +12,12 @@ export default defineDynamicSchedules({
   description: 'Manage shared tasks, including the heartbeat. Use the full returned name. For timing alone omit payload. Before replacing instructions or delivery, read both with daily_wake_up get and preserve the unchanged field. Verify changes after approval and completion.',
   inputSchema: taskInput,
   scope: taskScope,
-  async preparePayload(payload) {
-    await prepareTaskNotification(payload.notification);
-    return payload;
-  },
+  preparePayload: prepareTaskNotification,
   provider,
   auth: ({ principal }) => currentScheduleCreator(principal),
   async run({ payload, occurrence, to }) {
     const task = readTaskPayload(payload);
-    const delivery = await to(channel, { inbox: occurrence.scheduleId, notification: task.notification,
+    const delivery = await to(channel, { inbox: occurrence.scheduleId, notification: task.notification, origin: task.origin,
       provenance: { source: 'dynamic', definition: 'tasks', instance: occurrence.name, occurrenceId: occurrence.executionId },
     }).send(task.task, {
       idempotencyKey: `${occurrence.executionId}:run`, title: occurrence.displayName ?? occurrence.name,

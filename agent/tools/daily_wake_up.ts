@@ -11,7 +11,7 @@ import prompt from '../prompts/daily-wake-up.md?raw';
 import { initializeDailyWakeUp, readDailyWakeUpOwnership } from '../../scheduling/daily-wake-up.mjs';
 
 import { taskPayload } from '../../scheduling/runtime.mjs';
-import { readTaskPayload } from '../lib/task-notification';
+import { MissingNotificationPreferences, readTaskPayload } from '../lib/task-notification';
 
 // Native inspection owns fixed identity/source paths; never parse or execute an
 // authored file to infer a compiled handler's policy. See NOTIFICATION-POLICY.md.
@@ -41,14 +41,25 @@ export default defineTool({
       return await authoredSchedule(input.name, ctx.abortSignal) ?? { kind: 'authored', status: 'not_registered', name: input.name };
     }
     const client = await schedules(tasks);
-    const original = input.operation === 'get' ? { name: input.name }
+    let original = input.operation === 'get' ? { name: input.name }
       : await readDailyWakeUpOwnership(() => client.list({ limit: 1 }),
           input.operation === 'initialize' ? legacyTask : undefined)
-        ?? (input.operation === 'initialize' ? await initializeDailyWakeUp(() => client.create({
+        ?? null;
+    // Preserve existing and removed schedules. Only a first creation can
+    // require guidance. Return the repair before Eve redacts tool errors.
+    if (!original && input.operation === 'initialize') {
+      try {
+        original = await initializeDailyWakeUp(() => client.create({
           name: 'daily-wake-up',
           expression: { type: 'cron', cron: '0 */4 * * *', timezone: config.scheduling.timezone },
           payload: { task: prompt, notification: { mode: 'dynamic' } },
-        })) : null);
+        }));
+      } catch (error) {
+        if (!(error instanceof MissingNotificationPreferences)) throw error;
+        return { ...unknown, code: error.code, reason:
+          `Heartbeat was not created. Restore the owner’s notification guidance in ${error.path}, then run npm run stop and npm run start.` };
+      }
+    }
     if (!original) return unknown;
     const schedule = await client.get(original.name);
     if ('scheduleId' in original && schedule && (schedule.name !== original.name || schedule.scheduleId !== original.scheduleId))
@@ -60,7 +71,8 @@ export default defineTool({
     const payload = schedule && input.operation !== 'heartbeat' ? await taskPayload(schedule.scheduleId) : null;
     // A concurrent removal can race the second, ID-bound content lookup.
     if (schedule && input.operation !== 'heartbeat' && payload === null) return unknown;
-    const task = payload === null ? null : readTaskPayload(payload);
+    const prepared = payload === null ? null : readTaskPayload(payload);
+    const task = prepared && { task: prepared.task, notification: prepared.notification };
     const observedAt = new Date();
     const nextRun = schedule?.state === 'active' && schedule.expression.type === 'cron'
       ? new PgBoss({}).previewSchedule(schedule.expression.cron, {
@@ -69,7 +81,7 @@ export default defineTool({
     const removed = 'removedAt' in original && original.removedAt;
     return { kind: 'task', status: schedule?.state ?? (removed ? 'removed' : 'unverified'), name: original.name,
       removedScheduleId: removed && 'scheduleId' in original ? original.scheduleId : undefined,
-      schedule, task, observedAt: observedAt.toISOString(), nextRun,
+      schedule, task, origin: prepared?.origin, observedAt: observedAt.toISOString(), nextRun,
       nextRunLocal: schedule?.state === 'active' && schedule.expression.type === 'single'
         ? { at: schedule.expression.at, timezone: schedule.expression.timezone ?? 'UTC' } : null };
   },

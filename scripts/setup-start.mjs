@@ -47,6 +47,8 @@ export async function startPrepared(review, completed) {
   completed.push('start');
   const current = JSON.parse(run('status'));
   const checked = { ...review, connections: current.connections, destinations: current.destinations, runtime: current.state, heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  if (current.dailyWakeUp?.code === 'missing_preferences')
+    return { ...checked, status: 'incomplete', next: current.dailyWakeUp.reason };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
       !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
     return { ...checked, status: 'incomplete', next: 'Check npm run status for service health and schedule identity. Stop the instance before rebuilding.' };

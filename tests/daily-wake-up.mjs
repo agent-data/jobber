@@ -63,6 +63,11 @@ writeFileSync(join(project,'agent/tools/default_probe_controls.ts'),`import {def
 import {schedules} from 'eve/schedules';import {z} from 'zod';import tasks from '../schedules/tasks';
 export default defineTool({description:'Code-only public control qualification.',inputSchema:z.object({action:z.string(),name:z.string().optional(),expression:z.any().optional(),payload:z.any().optional()}),
  async execute(input){const c=await schedules(tasks);try{switch(input.action){case 'invoke':await c.invoke(input.name!);return {accepted:true};case 'list':return await c.list({limit:100});case 'get':return await c.get(input.name!);case 'disable':return await c.disable(input.name!);case 'enable':return await c.enable(input.name!);case 'delete':return await c.delete(input.name!);case 'update':return await c.update(input.name!,input.payload===undefined?{expression:input.expression}:{payload:input.payload,...(input.expression===undefined?{}:{expression:input.expression})});case 'create':return await c.create({name:input.name!,expression:input.expression,payload:input.payload});default:throw new Error('Unknown action');}}catch(error){return {rejected:error instanceof Error?error.message:String(error)};}}});`);
+if(process.env.TASK_CHECK_SLICE==='routing'){
+ assert.equal(process.env.TASK_CHECK_SESSION,'1','Routing requires the no-model hook.');
+ assert.ok(!phone&&!config.notifications.destination,'Use isolated terminal sessions only.');
+ cpSync(join(source,'tests/notifications/selection.ts'),join(project,'agent/hooks/selection.ts'));
+}
 if(process.env.TASK_CHECK_SESSION==='1'){
  // Sharing a schedule never grants access to the creator's transcript. Only
  // this private fixture accepts a second authenticated client as that actor.
@@ -84,8 +89,8 @@ if(process.env.TASK_CHECK_SESSION==='1'){
   ctx.cancel('No-model native task context qualification');
  }}});`);
  writeFileSync(join(project,'agent/tools/routing_policy_probe.ts'),`import {defineTool} from 'eve/tools';import {z} from 'zod';
- import {prepareNotificationRouting} from '../lib/notification-routing';
- export default defineTool({description:'Evaluate policy against the captured native context; never persist a notification.',inputSchema:z.object({context:z.any(),proposedRef:z.string().optional()}),async execute(input){return prepareNotificationRouting(input.context,input.proposedRef);}});`);
+ import {prepareNotificationRouting,requestedNotificationRef} from '../lib/notification-routing';
+ export default defineTool({description:'Evaluate policy against the captured native context; never persist a notification.',inputSchema:z.object({context:z.any(),proposedRef:z.string().optional()}),async execute({context,proposedRef}){return {requested:requestedNotificationRef(context,proposedRef),...await prepareNotificationRouting(context,proposedRef)};}});`);
 }
 const authoredSlice=process.env.TASK_CHECK_SLICE==='authored';
 const authoredPath=join(project,'agent/schedules/fixed-search.ts');
@@ -188,10 +193,15 @@ try{
    events.push({stage:'native-context',admission,context:captured,settled,modelCalls:0});
    writeFileSync(join(evidence,'native-stream-'+job.id+'.json'),JSON.stringify(stream,null,2)+'\n');
    await store.boss.complete('eve.occurrence',job.id);
+   return stream.find(event=>event.type==='data.emitted'&&event.data.kind==='choices')?.data.value;
   }finally{await store.close();}
  }
  const phoneControl=input=>call('default_probe_controls',input,'linq');
- if(upgradeFrom){
+ if(process.env.TASK_CHECK_SLICE==='routing'){
+  const {checkRouting}=await import(join(source,'tests/notification-routing.mjs'));
+  await checkRouting({preferences,initialGuidance,init,control,daily,call,probeOccurrence,
+   context:()=>captured,events,url,auth,start,stop});
+ }else if(upgradeFrom){
   const first=await init();
   const name=first.schedule.name;
   const expression={type:'cron',cron:'0 * * * *',timezone:'America/Chicago'};

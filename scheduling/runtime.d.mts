@@ -17,7 +17,7 @@ export function persistNotification(input: {
 export function getNotification(input: { id?: string; sessionId: string; turnId: string }): Promise<unknown>;
 export function requiredRuntime(name: string): string;
 
-export function listNotificationDestinations(): Promise<unknown[]>;
+export function listNotificationDestinations(): Promise<Array<{ destination_ref: string; kind: string }>>;
 export function selectedLinqChat(selectionId: string): Promise<{ ownerId: string; chatId: string } | null>;
 export function observeLinqDestination(input: {
   destination: import('../notifications/destination.mjs').LinqDestination;

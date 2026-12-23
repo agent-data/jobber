@@ -4,14 +4,15 @@ import { z } from 'zod';
 import { localAuthentication } from '../lib/local-auth';
 import { persistedDelivery, schedulerReady, verifyDelivery } from '../../scheduling/runtime.mjs';
 
-import type { NotificationSetting } from '../lib/task-notification';
+import type { NotificationSetting, TaskOrigin } from '../lib/task-notification';
 export interface TaskNotificationContext {
   notification: NotificationSetting;
+  origin?: TaskOrigin;
   provenance: { source: 'dynamic'; definition: string; instance: string; occurrenceId: string } | { source: 'fixed' };
 }
 export default defineChannel<TaskNotificationContext | undefined, void, TaskNotificationContext & { inbox: string },
-  { notification: NotificationSetting | undefined; provenance: TaskNotificationContext['provenance'] | undefined }>({
-  metadata(state) { return { notification: state?.notification, provenance: state?.provenance }; },
+  Partial<TaskNotificationContext>>({
+  metadata(state) { return { ...state }; },
   routes: [
     POST('/eve/v1/schedules/daily-wake-up', async (request, { invokeTool }) => {
       const auth = await routeAuth(request, localAuthentication);
@@ -47,6 +48,6 @@ export default defineChannel<TaskNotificationContext | undefined, void, TaskNoti
     }),
   ],
   async receive({ message, target, ...send }, { from }) {
-    return await from(target.inbox).send(message, { ...send, state: { notification: target.notification, provenance: target.provenance } });
+    return await from(target.inbox).send(message, { ...send, state: { notification: target.notification, provenance: target.provenance, origin: target.origin } });
   },
 });

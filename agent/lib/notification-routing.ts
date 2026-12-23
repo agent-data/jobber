@@ -1,7 +1,8 @@
 import { isChannel } from 'eve/channels';
 import type { HookContext } from 'eve/hooks';
 import schedulesChannel from '../channels/schedules';
-import { notificationSetting } from './task-notification';
+import { conversationOrigin, type ConversationContext, notificationSetting, taskOrigin } from './task-notification';
+import { listNotificationDestinations } from '../../scheduling/runtime.mjs';
 import { config } from './config';
 import { readNotificationPreferences, missingPreferences } from '../../notifications/preferences.mjs';
 
@@ -10,20 +11,60 @@ interface RoutingContext {
   session: { schedule?: HookContext['session']['schedule'] };
 }
 export function scheduledNotificationSetting(context: RoutingContext) {
-  const schedule = context.session.schedule;
+  const schedule = context?.session?.schedule;
   if (!schedule) return { kind: 'unscheduled' as const };
-  if (isChannel(context.channel, schedulesChannel)) {
+  if (context.channel && isChannel(context.channel, schedulesChannel)) {
     const metadata = context.channel.metadata;
-    const setting = notificationSetting.safeParse(metadata.notification);
-    const provenance = metadata.provenance;
+    const setting = notificationSetting.safeParse(metadata?.notification);
+    const provenance = metadata?.provenance;
+    const origin = taskOrigin.optional().safeParse(metadata?.origin);
     const matches = provenance?.source === 'dynamic'
-      ? provenance.definition === schedule.definition && provenance.instance === schedule.instance && provenance.occurrenceId === schedule.occurrenceId
-      : provenance?.source === 'fixed' && schedule.instance === undefined && schedule.occurrenceId === undefined;
-    if (setting.success && matches)
-      return { kind: 'scheduled' as const, notification: setting.data };
+      ? schedule.definition === 'tasks' && !!schedule.instance && !!schedule.occurrenceId &&
+        provenance.definition === schedule.definition && provenance.instance === schedule.instance && provenance.occurrenceId === schedule.occurrenceId
+      : provenance?.source === 'fixed' && !!schedule.definition && schedule.definition !== 'tasks' && schedule.instance === undefined && schedule.occurrenceId === undefined;
+    if (setting.success && matches && origin.success)
+      return { kind: 'scheduled' as const, notification: setting.data, origin: origin.data };
+  } else if (context.channel && schedule.definition && schedule.definition !== 'tasks') {
+    // Native Eve schedules can carry their own setting or no Jobber policy.
+    const policy = context.channel.metadata?.notification;
+    if (policy === undefined) return { kind: 'native' as const };
+    const setting = notificationSetting.safeParse(policy);
+    if (setting.success) return { kind: 'scheduled' as const, notification: setting.data };
   }
   return { kind: 'blocked' as const, blocker: { code: 'missing_task_notification',
     message: 'This scheduled session has no matching task notification setting. Inspect the task and its scheduled channel context before creating a new update.' } };
+}
+
+export async function currentGuidance() {
+  try {
+    const snapshot = await readNotificationPreferences(config.workspace);
+    return snapshot.available ? `Current editable notification guidance from ${snapshot.path}:\n\n${snapshot.content}`
+      : `${missingPreferences(snapshot.path).message} Earlier preference text in conversation history is not current guidance.`;
+  } catch (error) {
+    return 'Current notification preferences could not be read: ' + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+export async function notificationChoices(context: ConversationContext) {
+  const task = scheduledNotificationSetting(context);
+  const current = conversationOrigin(context);
+  const origin = task.kind === 'scheduled' ? task.origin : undefined;
+  const destinations = (await listNotificationDestinations()).map(row => ({
+    ...row,
+    ...(row.destination_ref === current?.destination_ref && { current_conversation: true }),
+    ...(row.destination_ref === origin?.destination_ref && { task_origin: true }),
+  }));
+  if (task.kind === 'scheduled' && task.notification.mode === 'specific')
+    return { destinations, notification: task.notification };
+  return { destinations, guidance: await currentGuidance() };
+}
+
+// Preserve a known request even if resolution later fails. Do no I/O and
+// reject nothing before the original is committed. See NOTIFICATION-POLICY.md.
+export function requestedNotificationRef(context: RoutingContext, proposedRef?: string) {
+  const task = scheduledNotificationSetting(context);
+  return task.kind === 'scheduled' && task.notification.mode === 'specific'
+    ? task.notification.destination_ref : proposedRef;
 }
 
 // Called inside persistNotification.prepareRouting, after custody commits. Same-turn
@@ -32,6 +73,9 @@ export async function prepareNotificationRouting(context: RoutingContext, propos
   const task = scheduledNotificationSetting(context);
   if (task.kind === 'blocked') return { blocker: task.blocker };
   if (task.kind === 'unscheduled') return { destinationRef: proposedRef };
+  if (task.kind === 'native') return proposedRef ? { destinationRef: proposedRef } : {
+    blocker: { code: 'destination_selection_required', message: 'Original retained but unsent. Choose an established destination for a new scheduled update.' },
+  };
   if (task.notification.mode === 'specific') return { destinationRef: task.notification.destination_ref };
   const preferences = await readNotificationPreferences(config.workspace);
   if (!preferences.available) return { blocker: missingPreferences(preferences.path) };

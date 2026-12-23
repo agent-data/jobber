@@ -157,8 +157,9 @@ export async function status() {
   const postgresRunning = receipt.postgres?.process ? Boolean(ownedProcess(receipt.postgres.process)) : null;
   const schedulerRunning = receipt.scheduler ? Boolean(ownedProcess(receipt.scheduler.process)) : null;
   const schedulerState = receipt.scheduler && existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;
-  let wakeUp = null;
-  if (eve.healthy && startupWakeUp) {
+  // A first creation blocked on guidance has no identity for GET to match.
+  let wakeUp = startupWakeUp?.code === 'missing_preferences' ? startupWakeUp : null;
+  if (eve.healthy && startupWakeUp && !wakeUp) {
     try {
       wakeUp = await dailyWakeUp(receipt.eve.url, 'GET');
       const expectedId = startupWakeUp.schedule?.scheduleId ?? startupWakeUp.removedScheduleId;
@@ -233,6 +234,7 @@ Diagnostics:    npm run status`);
   for (const issue of current.linqCleanup ?? []) console.warn(issue.id + '  ' + issue.next);
   if (current.dailyWakeUp) {
     const wakeUp = current.dailyWakeUp;
+    if (wakeUp.reason) console.warn(wakeUp.reason);
     const timing = wakeUp.schedule?.expression;
     console.log(`Wake-up: ${wakeUp.status}${timing ? `; ${timing.type === 'cron' ? timing.cron : timing.at} (${timing.timezone ?? 'UTC'})` : ''}${wakeUp.nextRun ? `; next ${wakeUp.nextRun}` : ''}`);
   }

@@ -1,9 +1,9 @@
 import { defineTool } from 'eve/tools';
 import { z } from 'zod';
-import { listNotificationDestinations } from '../../scheduling/runtime.mjs';
+import { notificationChoices } from '../lib/notification-routing';
 
 export default defineTool({
-  description: 'Inspect established authorized notification destinations, conversation references and observed provenance. Routes alone are not recipients. Reachability and delivery are unknown until observed. Select one destination_ref when notifying; this tool does not send.',
+  description: 'Inspect authorized destinations and current guidance. For “here” require current_conversation. For adaptive selection consider all choices, including task_origin when present. Clarify ambiguity. Reachability and delivery remain unknown. This tool does not send.',
   inputSchema: z.object({}),
-  async execute() { return { destinations: await listNotificationDestinations() }; },
+  async execute(_input, context) { return notificationChoices(context); },
 });

@@ -2,7 +2,7 @@ import { buildChannels } from '../scripts/channel-build.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startFixture } from './personal-memory/fixture.mjs';
 
@@ -12,8 +12,6 @@ test('two unconfigured Telegram routes stay closed, even with Eve global fallbac
   const registrations = [randomBytes(16).toString('hex'), randomBytes(16).toString('hex')];
   const { client, requests, env } = await startFixture(t, ({root, env}) => {
     env.TELEGRAM_WEBHOOK_SECRET_TOKEN = randomBytes(16).toString('hex');
-    mkdirSync(join(root, 'scripts'));
-    cpSync('scripts/channel-registrations.mjs', join(root, 'scripts/channel-registrations.mjs'));
     buildChannels(root, registrations.map(registration => ({ channel: 'telegram', registration })), () => {});
   }, { memory: false });
   for (const registration of registrations) {

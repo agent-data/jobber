@@ -47,6 +47,7 @@ export async function startFixture(t, stage, { development = false, memory = tru
   cpSync(join(import.meta.dirname, 'agent'), path('agent'), { recursive: true });
   cpSync(join(app, 'agent/agent.ts'), path('agent/agent.ts'));
   cpSync(join(app, 'models'), path('models'), { recursive: true });
+  cpSync(join(app, 'scripts/channel-registrations.mjs'), path('scripts/channel-registrations.mjs'));
   if (existsSync(join(app, '.eve/cache/model-catalog.json'))) {
     mkdirSync(path('.eve/cache'), { recursive: true });
     cpSync(join(app, '.eve/cache/model-catalog.json'), path('.eve/cache/model-catalog.json'));
