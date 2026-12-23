@@ -62,8 +62,8 @@ npm run setup
 Both methods use the same setup process. Enter keys, phone numbers, and verification details only in your own private terminal or Messages. Keep them out of chat and terminals controlled by the agent.
 
 1. Choose a provider and model. Search, refresh the list, or enter an exact model ID. The main model handles conversation, scheduled work, and both review modes by default.
-2. Choose a conversation channel. Check the time zone, memory service, and downloads before you approve preparation. For iMessage, follow the [enrollment steps](docs/linq.md#enroll-the-intended-phone) before starting Jobber.
-3. Check the separate memory model. Approve the build and startup when ready. Run `npm run status` and look for `state` set to `ready`.
+2. [Choose your connections](docs/channels.md#choose-connections) together. Terminal alone is enough. Check who can reach your files, the time zone, memory service and downloads before you approve preparation.
+3. Check the separate memory model. Approve the build and startup when ready. Run `npm run status` and check both the service state and the conversation and delivery status of each connection.
 
 If setup stops early, follow the reported next action. Repeat setup in the same checkout to keep completed steps. Setup sends no test prompt, job search, or message.
 

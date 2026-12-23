@@ -1,3 +1,4 @@
+import { configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,15 +17,20 @@ export function uvExecutable() {
 }
 
 export function schedulerEnvironment(config) {
-  return channelEnvironment(config.notifications.destination, config.linq);
+  return senderEnvironment(configuredDestinations(config.notifications), config.linq);
 }
 
-// A sender subprocess receives only its own channel. The scheduler can own
-// another channel and the enrolled phone simultaneously. See docs/linq.md.
-export function channelEnvironment(target, linq = null) {
-  const names = new Set([target?.usernameEnv, target?.passwordEnv, target?.secretEnv]);
-  if (linq || target?.kind === 'linq') names.add('LINQ_API_KEY');
+// Each host subprocess receives only its adapter's environment. The worker
+// receives the union once, even if several selected chats use one adapter.
+export function channelEnvironment(target) {
+  return senderEnvironment([target]);
+}
+
+function senderEnvironment(targets, linq) {
+  const names = new Set(targets.flatMap(destinationCredentials));
+  const kinds = new Set(targets.map(target => target.kind));
+  if (linq) names.add('LINQ_API_KEY');
   return { ...platformEnvironment(), ...Object.fromEntries(Object.entries(process.env)
-    .filter(([name]) => names.has(name) || (target?.kind === 'codex' && name.startsWith('CODEX_')) ||
-      (target?.kind === 'openclaw' && name.startsWith('OPENCLAW_')))) };
+    .filter(([name]) => names.has(name) || (kinds.has('codex') && name.startsWith('CODEX_')) ||
+      (kinds.has('openclaw') && name.startsWith('OPENCLAW_')))) };
 }

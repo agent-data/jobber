@@ -2,6 +2,7 @@ import { eveChannel } from 'eve/channels/eve';
 import { localDev, withAuthChallenges } from 'eve/channels/auth';
 import { delivery } from 'eve/events';
 import { localAuthentication, localUsername } from '../lib/local-auth';
+import { runtimeNotifications } from '../../notifications/destination.mjs';
 import { terminalBindings } from '../../scheduling/runtime.mjs';
 
 // Authentication grants access. The launcher marker only identifies the interactive client.
@@ -9,7 +10,7 @@ export default eveChannel({
   auth: [localDev(), withAuthChallenges(async (request: Request) => {
     const authenticated = await localAuthentication(request);
     if (!authenticated) return null;
-    const terminal = request.headers.get('x-jobber-terminal') === 'interactive';
+    const terminal = request.headers.get('x-jobber-terminal') === 'interactive' && runtimeNotifications().terminalOwner;
     return { ...authenticated, allowAgentInfo: true,
       attributes: terminal ? { ...authenticated.attributes, terminal: 'interactive' } : authenticated.attributes };
   }, [{ scheme: 'Basic', parameters: { realm: 'eve', charset: 'UTF-8' } }])],

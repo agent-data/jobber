@@ -1,6 +1,6 @@
 ---
 name: jobber-setup
-description: "Set up Jobber locally, resume incomplete setup, change models or memory, connect iMessage through Linq, or configure an existing host conversation."
+description: "Set up Jobber locally, resume incomplete setup, change models or memory, choose or repair terminal, Linq, Telegram, MCP or A2A connections, or configure update destinations."
 ---
 
 # Jobber setup
@@ -23,7 +23,8 @@ Ask only about unresolved choices. Preserve authorizations the user already gave
 - For a new installation, ask which API provider to use. Offer search, refresh, or exact model entry. Require the user’s explicit selection. Never recommend a particular model or accept the first result automatically.
 - On rerun, offer to keep the saved choices. Preserve intentional review overrides. For later changes, see [model controls](../../docs/model-controls.md).
 - Explain [local CPU or external memory](references/local-setup.md#choose-memory). Describe the separate memory model once available. Both options require local scheduling storage.
-- Check the conversation channel and local time zone. For iMessage, read [Linq setup](references/linq.md) before preparation. Explain history access, listener registration, and provider charges.
+- Offer all `choices` in one step. Read the [connection commands](references/local-setup.md#create-personal-configuration) for adding, repairing or removing a connection. Confirm which assistants, including the installer, should retain access. Keep a separate [delivery choice](references/notifications.md) for each intended receiver. Review the local time zone.
+- Explain that any sender who can use Jobber can ask it to run commands and access files outside its workspace. Only connect trusted senders. For iMessage, read [Linq setup](references/linq.md) before preparation. Explain listener registration and provider charges.
 - Explain that host tools run with the user’s operating system permissions. Model and memory providers can process personal details. Job searches and messaging use external services.
 - Review the [four-hour heartbeat](references/daily-wake-up.md) before startup. Scheduled work can incur charges even without an update. Restart can resume other tasks and delivery of saved messages.
 
@@ -32,9 +33,9 @@ Jobber learns job preferences through conversation. Setup needs no résumé or c
 ## Prepare and start
 
 1. Follow [preparation](references/local-setup.md#prepare-the-installation) for the selected settings. Check the completed steps and next action after each command. An exit code of zero can mean setup needs input.
-2. Resolve missing credentials through the user’s private terminal. For iMessage, complete the direct verification before startup. Never send a verification message for the user.
+2. Resolve missing credentials through the user’s private terminal. Report any pending connections and their next actions. Leave unrelated connections intact.
 3. At `prepared`, review the services, effective models, costs, and startup decision. Use the [shared start operation](references/local-setup.md#start-and-check-jobber) after approval.
-4. Check the live service, saved schedule, and selected receiver separately. Report any incomplete stage with its [recovery action](references/troubleshooting.md).
+4. Check the live service, saved schedule, conversation access and delivery for each selected receiver separately. Report any incomplete stage with its [recovery action](references/troubleshooting.md).
 
 Do not submit prompts, perform searches, or send test messages during setup. Obtain separate authorization for live checks. Keep authentication intact. Never reset an installation to recover from an error.
 

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSetting
 import { databaseOperation, storageSettings } from './postgres.mjs';
 import { processIdentity, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
+import { connectionReview, selectedConnections } from './connections.mjs';
 import { managedEnrollment } from './linq-setup.mjs';
 import { bindLinqSetup } from './linq-enrollment.mjs';
 import { listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
@@ -129,16 +131,33 @@ async function waitReady(service, path, headers, message) {
     await delay(250);
   }
 }
+// Freeze the same authority for Eve and the separate delivery worker. A change
+// of recipient must never reuse an older build's grant. See notifications/DESTINATIONS.md.
+function launchAuthority(config) {
+  return { ...config.notifications, connections: config.connections, linq: config.linq };
+}
+function connectionStatus(settings, runtime) {
+  const { connections, destinations } = connectionReview(settings, runtime);
+  return { connections, destinations };
+}
+
 export async function status() {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
     : { state: 'not-configured', next: 'Run npm run setup to prepare shared model settings.' };
-  if (!existsSync(receiptPath)) return { state: 'stopped', home, modelSettings };
+  const requested = connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) });
+  if (!existsSync(receiptPath)) return { state: 'stopped', home, modelSettings, ...requested };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, ...receipt } = readJson(receiptPath);
-  if (receipt.notifications?.linq) receipt.notifications.linq = { enrolled: true };
-  if (receipt.state === 'stopped') return { ...receipt, modelSettings };
-  if (receipt.listener) receipt.listener = listenerStatus(receipt.listener);
+  const { dailyWakeUp: startupWakeUp, notifications, ...receipt } = readJson(receiptPath);
+  if (receipt.state === 'stopped') return { ...receipt, modelSettings, ...requested };
+  if (receipt.listener) {
+    try { receipt.listener = listenerStatus(receipt.listener); }
+    catch {
+      receipt.listener.ready = false;
+      receipt.listenerIssue = 'Listener status unavailable. Check its private receipt before restarting.';
+    }
+    if (receipt.listenerIssue) receipt.listener.ready = false;
+  }
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
   const hindsightRunning = receipt.hindsight?.mode === 'external' || (receipt.hindsight?.process && ownedProcess(receipt.hindsight.process));
   const eve = eveRunning ? await health(`${receipt.eve.url}/eve/v1/health`) : { healthy: false };
@@ -157,7 +176,12 @@ export async function status() {
       wakeUp = { status: 'unverified', reason: error.message };
     }
   }
-  return { ...receipt, modelSettings, state: eve.healthy && hindsight.healthy && postgresRunning !== false && schedulerRunning !== false && (!receipt.scheduler || schedulerState?.state === 'ready') ? 'ready' : 'incomplete',
+  const state = receipt.state === 'ready' && eve.healthy && hindsight.healthy && postgresRunning && schedulerRunning &&
+    schedulerState?.state === 'ready' ? 'ready' : 'incomplete';
+  const active = connectionStatus({ notifications, linq: notifications?.linq,
+    connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
+    { ...receipt, state });
+  return { ...receipt, modelSettings, state, ...active,
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
     ...(receipt.scheduler ? { scheduler: { ...receipt.scheduler, running: schedulerRunning, lifecycle: schedulerState } } : {}),
     ...(receipt.postgres ? { postgres: { ...receipt.postgres, running: postgresRunning } } : {}),
@@ -181,6 +205,8 @@ export function buildState(appRoot) {
   const config = readJson(builtPath);
   // Never combine an old route with live credentials from a different connection.
   const requested = settings().values;
+  if (!isDeepStrictEqual(launchAuthority(config), launchAuthority(buildSettings(requested))))
+    throw new Error('Connections or notification settings changed. Rebuild with npm run build before starting Jobber.');
   const routes = config.hindsight.mode === 'managed'
     ? ['mode', 'url', 'python', 'provider', 'model', 'reasoning', 'generationRoute'] : ['mode', 'url'];
   if (routes.some(key => config.hindsight[key] !== requested.hindsight[key])) {
@@ -196,14 +222,14 @@ export function buildState(appRoot) {
 }
 function reportStart(current, alreadyRunning) {
   if (current.state !== 'ready') throw new Error('Jobber is not ready. Run npm run status and inspect the service logs it lists.');
-  if (current.listener && !current.listener.ready)
-    throw new Error('The iMessage listener is unavailable. Check npm run status before stopping and restarting Jobber.');
   console.log(`
 ${alreadyRunning ? 'Jobber is already running.' : 'Jobber is ready.'}
 
-Start chatting: npm run connect
+${current.connections.some(item => item.channel === 'terminal') ? 'Start chatting: npm run connect' : 'Check your selected connections in status.'}
 Diagnostics:    npm run status`);
-  if (current.listener) console.log('The iMessage listener is connected. Send a direct message to check for a reply.');
+  if (current.listenerIssue || current.listener && !current.listener.ready)
+    console.warn(current.listenerIssue ?? 'The iMessage listener is unavailable. Check npm run status before stopping and restarting Jobber.');
+  if (current.listener?.ready) console.log('The iMessage listener is connected. Send a direct message to check for a reply.');
   if (current.dailyWakeUp) {
     const wakeUp = current.dailyWakeUp;
     const timing = wakeUp.schedule?.expression;
@@ -217,11 +243,19 @@ async function start(appRoot) {
     throw new Error(`The recorded runtime is incomplete. Inspect npm run status and the recorded logs, then npm run stop before restarting. No replacement services were started.`);
   }
   const { config, nativeModels, pendingBuild } = buildState(appRoot);
-  const enrollment = managedEnrollment(config.linq);
   const eveEnv = eveEnvironment();
-  if (!config.linq) {
-    delete eveEnv.LINQ_API_KEY;
-    delete eveEnv.LINQ_WEBHOOK_SECRET;
+  let enrollment, listenerIssue;
+  if (config.linq) {
+    try { enrollment = managedEnrollment(config.linq); }
+    catch {
+      listenerIssue = 'The Linq enrollment does not match private setup. Check the API key and repair linq in setup.';
+    }
+    if (!eveEnv.LINQ_API_KEY?.trim()) listenerIssue = 'Enter LINQ_API_KEY privately and repair linq in setup.';
+  }
+  if (!config.linq || listenerIssue) {
+    // Protected empty values keep Eve's project loader from restoring an old secret.
+    eveEnv.LINQ_API_KEY = '';
+    eveEnv.LINQ_WEBHOOK_SECRET = '';
   } else {
     eveEnv.LINQ_API_V3_BASE_URL = 'https://api.linqapp.com/api/partner';
     eveEnv.LINQ_API_V3_LOG = 'off';
@@ -232,7 +266,7 @@ async function start(appRoot) {
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
   const receipt = { state: 'starting', home, appRoot, startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
-    memory: config.memory, notifications: { ...config.notifications, linq: config.linq }, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight } };
+    memory: config.memory, notifications: launchAuthority(config), listenerIssue, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight } };
   const managedMemory = config.hindsight.mode === 'managed';
   if (managedMemory) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
@@ -261,18 +295,30 @@ async function start(appRoot) {
   saveReceipt(receipt);
   if (managedMemory) await startManagedMemory(appRoot, receipt, uri);
   const url = `http://127.0.0.1:${port}`;
-  if (enrollment) {
+  if (listenerIssue) receipt.notifications.linq = null;
+  if (enrollment && !listenerIssue) {
+    // Storage and ownership checkpoints remain mandatory. A failed optional
+    // relay leaves its cleanup receipt intact and the scheduler can still start.
     const destinationRef = await bindLinqSetup(schedulerUri, enrollment, receipt.notifications);
     console.error('Connecting the iMessage listener...');
-    eveEnv.LINQ_WEBHOOK_SECRET = await startLinqListener(appRoot, url, enrollment.line, listener => {
-      receipt.listener = { ...listener, destinationRef };
+    let ownershipFailure;
+    try {
+      eveEnv.LINQ_WEBHOOK_SECRET = await startLinqListener(appRoot, url, enrollment.line, listener => {
+        receipt.listener = { ...listener, destinationRef };
+        try { saveReceipt(receipt); }
+        catch (error) { ownershipFailure = error; throw error; }
+      });
+    } catch {
+      if (ownershipFailure) throw ownershipFailure;
+      eveEnv.LINQ_WEBHOOK_SECRET = '';
+      receipt.listenerIssue = 'Linq listener startup failed. Check the private Linq log and API key. Stop Jobber before restarting.';
       saveReceipt(receipt);
-    });
+    }
   }
   receipt.eve = { url, ...await launch(process.execPath,
     [join(appRoot, 'node_modules/eve/bin/eve.js'), 'start', '--host', '127.0.0.1', '--port', String(port)],
     { ...eveEnv, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri,
-      JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify({ ...config.notifications, linq: config.linq }),
+      JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
       WORKFLOW_LOCAL_DATA_DIR: config.runtime.workflowData, JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'eve.log')) };
   saveReceipt(receipt);
   await waitReady(receipt.eve, '/eve/v1/health', {}, 'Starting Jobber...');
@@ -286,7 +332,7 @@ async function start(appRoot) {
   receipt.scheduler = { ...scheduler, startedAt: schedulerStartedAt, ...await launch(process.execPath,
     [join(appRoot, 'scripts', 'scheduler-worker.mjs')],
     { ...schedulerEnvironment(config), JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
-      JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify({ ...config.notifications, linq: config.linq }),
+      JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
       JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'scheduler.log')) };
   receipt.scheduler.receipt = join(home, `scheduler-worker.${receipt.scheduler.process.pid}.json`);
   saveReceipt(receipt);
@@ -413,6 +459,8 @@ export async function operate(operation, appRoot) {
       process.exitCode = 1;
       return;
     }
+    if (operation === 'connect' && !current.connections.some(item => item.channel === 'terminal'))
+      throw new Error('Select terminal in setup and rebuild before starting a terminal conversation.');
     await operateTerminal(operation, options, current.eve.url, authorization(), current.modelSettings.effective.main);
     return;
   }

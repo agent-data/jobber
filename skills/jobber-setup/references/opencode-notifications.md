@@ -32,7 +32,7 @@ Preserve an existing skill before replacement. Ask the caller to load `jobber` t
 
 ## 3. Bind notification ingress
 
-Set `notifications.destination` in the selected private Jobber configuration:
+In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
 - `kind`: `opencode`.
 - `baseUrl`: the actual owning server URL.

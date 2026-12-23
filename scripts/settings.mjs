@@ -3,8 +3,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { directBases, publicBase } from '../models/direct-endpoints.mjs';
 import { generationRoute, memorySetup } from './managed-memory.mjs';
-import { notificationDestination } from '../notifications/destination.mjs';
-import { hermesSecret } from '../notifications/hermes-configuration.mjs';
+import { connectionChanges, selectedConnections } from './connections.mjs';
+import { notificationSettings } from '../notifications/destination.mjs';
 import { modelDefaults, modelsFromSettings, updateSettings, validateModelSettings } from '../models/settings.mjs';
 
 if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
@@ -50,7 +50,7 @@ export function defaults() {
     // An unavailable host zone stays empty so setup can request a configured zone.
     // It must not silently become UTC; saved settings/environment can resolve it.
     scheduling: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' },
-    notifications: { destination: null, recoveryCron: '*/5 * * * *' },
+    notifications: { destination: null, destinations: [], legacyRef: null, recoveryCron: '*/5 * * * *' },
     linq: null,
     hindsight: {
       mode: 'managed', python: join(home, 'hindsight', 'venv', 'bin', 'python'),
@@ -107,7 +107,7 @@ export function savedMain() {
 
 export function settings(saved = readSettingsFile()) {
   const values = defaults();
-  validateSettingPaths(saved, { ...values, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  validateSettingPaths(saved, { ...values, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
   Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
   const sources = {};
   for (const [path, envName] of Object.entries(overrides)) {
@@ -163,8 +163,8 @@ export function settings(saved = readSettingsFile()) {
   values.workspace = resolve(home, values.workspace);
   values.runtime.workflowData = resolve(home, values.runtime.workflowData);
   for (const field of ['python', 'cache', 'pg0Home', 'pg0Installation']) values.hindsight[field] = resolve(home, values.hindsight[field]);
-  values.notifications.destination = notificationDestination(saved.notifications?.destination ?? null);
-  if (values.notifications.destination?.kind === 'hermes') hermesSecret(values.notifications.destination);
+  values.connections = selectedConnections(saved);
+  Object.assign(values.notifications, notificationSettings(saved.notifications));
   sources['notifications.destination'] = saved.notifications?.destination === undefined ? 'default' : configPath;
   values.linq = saved.linq ?? null;
   if (values.linq !== null) {
@@ -184,8 +184,8 @@ export function settings(saved = readSettingsFile()) {
 export function setupCandidate(saved, selection, edits = {}) {
   const models = { ...modelDefaults(), ...saved.models };
   if (selection) models.main = selection;
-  const candidate = { ...saved, models };
-  if (edits.channel) candidate.setupChannel = edits.channel;
+  const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'];
+  const candidate = { ...(editingConnections ? connectionChanges(saved, edits) : saved), models };
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
   if (edits.memory || edits['memory-url'] || edits['memory-provider']) {
     const h = { ...saved.hindsight };

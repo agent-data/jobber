@@ -11,7 +11,7 @@ const Complete = z.looseObject({ resultType: z.literal('complete') });
 const Stream = z.looseObject({ name:z.string(), arguments:z.record(z.string(),z.unknown()).optional(),
   cursor:z.string().nullable().optional(), maxAgeMs:z.number().int().nonnegative().optional(),
   heartbeatMs:z.number().int().positive().optional() });
-const Cursor = z.object({ version:z.literal(1),storeId:z.string().uuid(),destinationId:z.string(),position:z.string().regex(/^\d+$/),
+const Cursor = z.object({ version:z.literal(1),storeId:z.string().uuid(),destinationId:z.string(),connectionId:z.string().optional(),position:z.string().regex(/^\d+$/),
   replay:z.object({through:z.string().regex(/^\d+$/),floor:z.iso.datetime()}).optional() });
 const encode = cursor => Buffer.from(JSON.stringify(cursor)).toString('base64url');
 function decode(value, head, destination) {
@@ -19,7 +19,7 @@ function decode(value, head, destination) {
   try { parsed=Cursor.parse(JSON.parse(Buffer.from(value,'base64url').toString('utf8'))); }
   catch(error) { if (error instanceof SyntaxError || error instanceof z.ZodError)
     throw new ProtocolError(ProtocolErrorCode.InvalidParams,'The Events cursor is invalid. Restore this subscription\'s saved cursor.'); throw error; }
-  if(parsed.storeId!==head.storeId || parsed.destinationId!==destination.destinationId || BigInt(parsed.position)>BigInt(head.position))
+  if(parsed.storeId!==head.storeId || parsed.destinationId!==destination.destinationId || parsed.connectionId!==destination.connectionId || BigInt(parsed.position)>BigInt(head.position))
     throw new ProtocolError(ProtocolErrorCode.InvalidParams,'The Events cursor belongs to another store, destination or unavailable position. Restore the matching subscription state.');
   return parsed;
 }
@@ -50,7 +50,7 @@ export async function createEventPublisher({store,destination,event}) {
     if(Object.keys(params.arguments ?? {}).length)throw new ProtocolError(ProtocolErrorCode.InvalidParams,'This event has no subscription arguments.');
     const signal=AbortSignal.any([ctx.mcpReq.signal,stopped.signal]);signal.throwIfAborted();
     const head=await history.head();
-    let cursor=params.cursor==null ? {version:1,storeId:head.storeId,destinationId:destination.destinationId,position:head.position}
+    let cursor=params.cursor==null ? {version:1,storeId:head.storeId,destinationId:destination.destinationId,connectionId:destination.connectionId,position:head.position}
       : decode(params.cursor,head,destination);
     // A replay time floor belongs to this bounded historical interval, not future publications.
     if(params.cursor!=null && params.maxAgeMs!==undefined) {

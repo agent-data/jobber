@@ -21,14 +21,13 @@ test('Hermes configuration retains the selected native route and conversation, w
   assert.equal(sameRecipient(topic, { ...topic }), true);
 });
 
-test('private settings require the signing secret and never return its value', async () => {
+test('an unconfigured Hermes key leaves other choices usable and supports private repair', async () => {
   const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { spawnSync } = await import('node:child_process');
   const home = mkdtempSync(join(tmpdir(), 'jobber-hermes-settings-'));
   const file = join(home, 'config.json');
-  const entry = new URL('../scripts/settings.mjs', import.meta.url).href;
   const env = { ...process.env, JOBBER_HINDSIGHT_MODE: 'external', JOBBER_HOME: home };
   delete env.JOBBER_HERMES_SECRET;
   const { fileURLToPath } = await import('node:url');
@@ -36,15 +35,17 @@ test('private settings require the signing secret and never return its value', a
   assert.equal(setup.status, 0, setup.stderr);
   const config = JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), notifications: { destination: selected } });
   writeFileSync(file, config);
-  const run = () => spawnSync(process.execPath, ['--input-type=module', '-e',
-    `import { settings } from ${JSON.stringify(entry)}; console.log(JSON.stringify(settings().values.notifications));`], { env, encoding: 'utf8' });
-  const missing = run();
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /JOBBER_HERMES_SECRET/);
-  writeFileSync(join(home, '.env'), 'JOBBER_HERMES_SECRET=local-authored-signing-key\n', { mode: 0o600 });
-  const configured = run();
+  const run = (...args) => spawnSync(process.execPath, ['scripts/jobber.mjs', 'setup', ...args], {
+    env, encoding: 'utf8', input: 'local-authored-signing-key',
+  });
+  const missing = run('--json');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(JSON.parse(missing.stdout).destinations[0].next, /JOBBER_HERMES_SECRET/);
+  const repair = run('--credential', 'JOBBER_HERMES_SECRET', '--stdin');
+  assert.equal(repair.status, 0, repair.stderr);
+  const configured = run('--json');
   assert.equal(configured.status, 0, configured.stderr);
-  assert.deepEqual(JSON.parse(configured.stdout).destination, selected);
-  assert.equal(configured.stdout.includes('local-authored-signing-key'), false);
+  assert.equal(JSON.parse(configured.stdout).destinations[0].delivery, 'configured, unverified');
+  assert.equal((repair.stdout + configured.stdout).includes('local-authored-signing-key'), false);
   assert.equal(readFileSync(file, 'utf8'), config);
 });

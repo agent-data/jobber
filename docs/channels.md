@@ -1,6 +1,14 @@
 # Native eve channels
 
-Use [Jobber setup](../README.md#get-started) for the [terminal](terminal.md) and [iMessage through Linq](linq.md). Both are part of this checkout. Keep credentials and phone details in the user’s own private terminal.
+## Choose connections
+
+Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Choose all the connections you want. Use the [terminal](terminal.md) alone, add [a Linq line](linq.md), select Telegram or connect trusted assistants through [MCP](mcp.md) or A2A. Setup shows prerequisites before you apply. Check each pending connection before relying on it. Keep keys, phone details and addresses in your private terminal.
+
+Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Anyone who can ask Jobber to work can ask it to use files and run commands beyond its workspace under your account. Installation alone gives an assistant no ongoing access. A client with the shared owner password can inspect Jobber and use owner controls. Removing a registration leaves any copied password valid.
+
+On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `npm run status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
+
+## Native extensions
 
 The following reference covers optional extensions for developers. Use the installed [patched eve 1.11.0](../patches/README.md) from the checkout root. An extra adapter can change source, dependencies, account settings, and operating costs. Installing an adapter does not make it a proactive destination.
 

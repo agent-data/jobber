@@ -2,7 +2,8 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { envPath, home, fromShell } from './settings.mjs';
+import { envPath, home, fromShell, readSettingsFile } from './settings.mjs';
+import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 export const providerKeys = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gateway: 'AI_GATEWAY_API_KEY' };
 const fields = new Set([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
@@ -71,7 +72,11 @@ export function privateInputs() {
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false } = {}) {
-      if (!fields.has(name)) throw new Error('Choose a credential name reported by setup.');
+      // Only named inputs from a selected receiver may extend the private prompt.
+      // https://nodejs.org/api/environment_variables.html#variable-names
+      if (!fields.has(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
+          !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
+        throw new Error('Choose a credential name reported by setup.');
       if (fromShell(name)) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
       if (!replace && process.env[name]?.trim()) throw new Error(`${name} is already saved. Use --replace to change it.`);
       if (stdin === Boolean(process.stdin.isTTY))

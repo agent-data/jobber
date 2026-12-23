@@ -1,5 +1,6 @@
-import { confirm, isCancel, select, text } from '@clack/prompts';
+import { confirm, isCancel, multiselect, select, text } from '@clack/prompts';
 import { pickSelection } from './model-picker.mjs';
+import { accessNotices, connectionReview, selectedConnections } from './connections.mjs';
 import { providerKeys } from './setup-credentials.mjs';
 import { defaults, home, readSettingsFile } from './settings.mjs';
 
@@ -21,7 +22,12 @@ function showReview(review) {
   if (review.quickIssue) say(review.quickIssue);
   say('Deep review  ' + model(review.models.deep));
   say('Memory  ' + review.memory.message + ' ' + review.memory.origin);
-  say(`Conversation and updates  ${review.channel === 'terminal' ? 'Terminal' : 'iMessage via Linq'}`);
+  for (const item of review.connections)
+    say(`${item.id}  Conversation ${item.conversation}. Updates ${item.delivery}. ${item.next}`);
+  for (const item of review.destinations)
+    say(`${item.kind}  ${item.destination_ref}  ${item.delivery}. ${item.next}`);
+  if (review.removing.length) say('Remove  ' + review.removing.join(', '));
+  if (review.repairing.length) say('Repair  ' + review.repairing.join(', '));
   say('Local time zone  ' + review.timezone);
   say('Credentials  ' + Object.entries(review.credentials).map(([name, source]) => name + ' (' + source + ')').join(', '));
   for (const line of review.notices) say(line);
@@ -49,8 +55,36 @@ export async function wizard({ inputs, review, prepare, start }) {
     else delete edits['context-window'];
   }
   async function pickChannel() {
-    edits.channel = await choose('Where will you talk to Jobber and receive updates?',
-      [['terminal', 'Terminal'], ['imessage', 'iMessage via an existing Linq account']], edits.channel ?? saved.setupChannel);
+    const connections = selectedConnections(saved);
+    const { choices } = connectionReview({ ...saved, connections });
+    const savedIds = connections.map(item => item.id);
+    const current = selectedConnections(saved, edits).map(item => item.id);
+    for (const line of accessNotices) say(line);
+    // Clack keeps saved selections visible. Removing one requires a deliberate toggle.
+    // https://bomb.sh/docs/clack/packages/prompts/#multiselect
+    let selected = current;
+    for (;;) {
+      const options = choices.map(item => ({ value: item.channel, label: item.label, hint: item.prerequisite }));
+      for (const value of new Set([...savedIds, ...selected])) {
+        if (value.includes(':')) options.push({ value, label: value });
+      }
+      options.push({ value: 'add', label: 'Add a named account or assistant' });
+      const result = await ask(multiselect({ output, options, initialValues: selected, required: !savedIds.length,
+        message: 'Choose all connections. Uncheck a saved one to remove it.' }));
+      selected = result.filter(id => id !== 'add');
+      if (!result.includes('add')) break;
+      const channel = await choose('Name a connection for', choices.filter(item => item.channel !== 'terminal')
+        .map(item => [item.channel, item.label]));
+      const name = await ask(text({ output, message: 'Short name without private details, such as work',
+        validate(value) {
+          if (!/^[a-z0-9][a-z0-9_-]*$/.test(value ?? '')) return 'Use lowercase letters, digits, underscores or hyphens.';
+          if (selected.includes(channel + ':' + value)) return 'Choose a different name.';
+        } }));
+      selected.push(channel + ':' + name);
+    }
+    edits.channel = selected.filter(id => !savedIds.includes(id));
+    edits.remove = savedIds.filter(id => !selected.includes(id));
+    edits.repair = edits.repair?.filter(id => selected.includes(id));
   }
   async function timeZone() {
     edits.timezone = await ask(text({ output, message: 'IANA time zone', initialValue: edits.timezone ?? saved.scheduling?.timezone ?? defaults().scheduling.timezone,
@@ -76,32 +110,52 @@ export async function wizard({ inputs, review, prepare, start }) {
     say(`Jobber keeps local settings in ${home}. Keys are masked here and saved as plaintext in a private .env file. Escape cancels.`);
     if (!main) await pickModel();
     await key('AGENT_DATA_API_KEY');
-    if (!saved.setupChannel && !saved.linq) await pickChannel();
+    await pickChannel();
     if (!process.env.JOBBER_TIMEZONE && !saved.scheduling?.timezone && !defaults().scheduling.timezone) await timeZone();
     for (;;) {
       let view = await review(edits);
       if (view.missing.includes('memory-provider')) { await memory(); continue; }
-      if (view.enrollment?.missing.length) say(view.enrollment.next);
+      if (view.preparingPhone && view.enrollment.missing.length && !edits.skipPhone) {
+        const complete = await ask(confirm({ output, message: 'Enter private Linq details now? You can repair this connection later.' }));
+        if (complete) {
+          for (const name of view.enrollment.missing) await key(name, Boolean(process.env[name]?.trim()));
+          continue;
+        }
+        edits.skipPhone = true;
+      }
       for (const missing of view.missing) {
         if (!Object.hasOwn(view.credentials, missing)) return view;
         await key(missing, Boolean(process.env[missing]?.trim()));
       }
       if (view.missing.length) view = await review(edits);
-      if (view.enrollment?.missing.length) continue;
       showReview(view);
       const action = await choose('Review your choices', [
         ...(view.services.issue ? [] : [['apply', view.services.install.length ? 'Save and prepare the listed downloads' : 'Save and prepare Jobber']]),
-        ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change conversation'],
+        ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change connections'],
+        ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
+        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'], ['timezone', 'Change time zone'], ['cancel', 'Cancel setup'],
       ], view.services.issue ? 'cancel' : 'apply');
       if (action === 'cancel') throw cancel;
       if (action === 'model') await pickModel();
       if (action === 'channel') await pickChannel();
+      if (action === 'repair') {
+        edits.skipPhone = false;
+        const retained = view.connections.filter(item => !edits.channel.includes(item.id));
+        edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
+          options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
+      }
+      if (action === 'withdraw') {
+        const { destinations } = await review({ ...edits, 'remove-destination': [] });
+        edits['remove-destination'] = await ask(multiselect({ output, message: 'Which receivers should stop getting updates?',
+          options: destinations.map(item => ({ value: item.destination_ref, label: (item.connectionId ?? item.kind) + ' ' + item.destination_ref })),
+          initialValues: edits['remove-destination'], required: false }));
+      }
       if (action === 'timezone') await timeZone();
       if (action === 'memory') await memory();
       if (action === 'keys') {
-        const names = new Set([...Object.keys(view.credentials), 'HINDSIGHT_API_KEY']);
-        if (view.channel === 'imessage') names.add('JOBBER_LINQ_LINE');
+        const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
+        if (view.enrollment) names.add('JOBBER_LINQ_LINE');
         const name = await choose('Which value do you want to replace?', [...names].map(name => [name, name]));
         await key(name, true);
       }
@@ -111,6 +165,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       const result = await prepare({ ...edits, install: view.services.install.length > 0, 'accept-endpoints': true });
       if (result.status !== 'prepared') return result;
       say(result.memory.message);
+      for (const item of result.connections) say(item.id + '  ' + item.next);
       if (!await ask(confirm({ output, message: 'Build and start Jobber now? Scheduled work can incur charges.', initialValue: false })))
         return result;
       return await start();

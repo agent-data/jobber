@@ -1,3 +1,4 @@
+import { destinationReference } from './destination.mjs';
 import { randomUUID } from 'node:crypto';
 
 /** Durable Events history beside the original outbox. See EVENTS.md for ordering and custody. */
@@ -50,15 +51,16 @@ export function eventHistory({ pool, original }) {
     async page(destination, after, through) {
       const { rows } = await pool.query(`SELECT o.*,p.position FROM jobber_notification.publications p
         JOIN jobber_notification.originals o ON o.id=p.notification_id
-        WHERE o.routing_state='selected' AND o.delivery='published' AND p.destination_id=$1 AND p.position>$2 AND p.position<=$3 ORDER BY p.position LIMIT 50`,
-      [destination.destinationId,after,through]);
+        WHERE o.routing_state='selected' AND o.delivery='published' AND p.destination_id=$1 AND p.position>$2 AND p.position<=$3
+          AND o.destination_ref=$4 ORDER BY p.position LIMIT 50`,
+      [destination.destinationId,after,through,destinationReference(destination)]);
       return rows.map(row => ({ ...original(row),position:row.position }));
     },
     async hasOlder(destination, after, through, floor) {
       const { rows: [row] } = await pool.query(`SELECT EXISTS(SELECT 1 FROM jobber_notification.publications p
         JOIN jobber_notification.originals o ON o.id=p.notification_id WHERE o.routing_state='selected' AND o.delivery='published' AND p.destination_id=$1
-        AND p.position>$2 AND p.position<=$3 AND o.created_at<$4::timestamptz) AS found`,
-      [destination.destinationId,after,through,floor]);
+        AND p.position>$2 AND p.position<=$3 AND o.created_at<$4::timestamptz AND o.destination_ref=$5) AS found`,
+      [destination.destinationId,after,through,floor,destinationReference(destination)]);
       return row.found;
     },
     async openStream(destination, cursor) {

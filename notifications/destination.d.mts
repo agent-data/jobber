@@ -19,9 +19,21 @@ export interface EventsDestination { kind: 'mcp-events'; destinationId: string; 
 export interface LinqDestination { kind: 'linq'; ownerId: string; line: string; chatId: string; }
 export const terminalOwner: 'jobber-local';
 export interface TerminalDestination { kind: 'terminal'; ownerId: string; sessionId: string }
-export type NotificationDestination = TerminalDestination | LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination;
+export type NotificationDestination = TerminalDestination | ({ connectionId?: string } &
+  (LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination));
 export function notificationDestination(value: unknown): NotificationDestination | null;
 export function sameRecipient(saved: NotificationDestination | null | undefined, selected: NotificationDestination | null): boolean;
-export interface NotificationAuthority { terminalOwner?: string | null; destination: NotificationDestination | null; linq?: {ownerId: string; line: string} | null; }
+export interface NotificationAuthority {
+  terminalOwner?: string | null;
+  destination: NotificationDestination | null;
+  destinations?: NotificationDestination[];
+  legacyRef?: string | null;
+  connections?: { id: string; channel: string }[];
+  linq?: {ownerId: string; line: string} | null;
+}
+export function configuredDestinations(settings: NotificationAuthority): NotificationDestination[];
+export function notificationSettings(settings: unknown): Pick<NotificationAuthority, 'destination' | 'destinations' | 'legacyRef'>;
+export function destinationCredentials(target: NotificationDestination): string[];
+export function missingDestinationCredentials(target: NotificationDestination): string[];
 export function runtimeNotifications(): NotificationAuthority & {recoveryCron: string};
 export function destinationReference(destination: NotificationDestination): string;

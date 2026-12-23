@@ -5,6 +5,12 @@ import { hermesDestination } from './hermes-configuration.mjs';
 /** Configured identities only. Each native host owns its credentials and configuration. */
 export function notificationDestination(destination) {
   if (destination === null) return null;
+  if (destination?.connectionId !== undefined) {
+    const { connectionId, ...identity } = destination;
+    if (typeof connectionId !== 'string' || !/^[a-z][a-z0-9_-]*(?::[a-z0-9][a-z0-9_-]*)?$/.test(connectionId))
+      throw new Error('Use a stable, non-private connection ID for the selected destination.');
+    return { ...notificationDestination(identity), connectionId };
+  }
   const path = 'notifications.destination';
   if (destination?.kind === 'linq') {
     const fields = ['kind', 'ownerId', 'line', 'chatId'];
@@ -82,6 +88,11 @@ export function notificationDestination(destination) {
 
 /** Recipient identity excludes repairable transport settings. See DESTINATIONS.md. */
 function recipientIdentity(value) {
+  if (value?.connectionId !== undefined) {
+    const { connectionId, ...unscoped } = value;
+    const identity = recipientIdentity(unscoped);
+    return identity && [connectionId, identity];
+  }
   switch (value?.kind) {
     case 'terminal': return [value.kind, value.ownerId, value.sessionId];
     case 'linq': return [value.kind, value.ownerId, value.line, value.chatId];
@@ -104,11 +115,49 @@ export function destinationReference(destination) {
   if (!identity) throw new Error('An unresolved destination has no recipient reference.');
   return 'destination:' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
+// An existing explicit selection keeps its exact identity. Adding a receiver
+// never changes the meaning of an omitted reference. See DESTINATIONS.md.
+export function notificationSettings(settings = {}) {
+  if (settings.destinations !== undefined && !Array.isArray(settings.destinations))
+    throw new Error('notifications.destinations must be an array of recipient settings.');
+  const destination = notificationDestination(settings.destination ?? null);
+  const destinations = (settings.destinations ?? []).map(notificationDestination);
+  const legacyRef = settings.legacyRef ?? (destination ? destinationReference(destination) : null);
+  if (legacyRef !== null && (typeof legacyRef !== 'string' || !/^destination:[a-f0-9]{64}$/.test(legacyRef)))
+    throw new Error('Check notifications.legacyRef. It must preserve the original task destination reference.');
+  const seen = new Set();
+  for (const item of configuredDestinations({ destination, destinations })) {
+    const ref = destinationReference(item);
+    if (seen.has(ref)) throw new Error('Keep one configuration per recipient. Repair the existing destination instead of duplicating it.');
+    seen.add(ref);
+  }
+  return { destination, destinations, legacyRef };
+}
+
+export function configuredDestinations(settings) {
+  const entries = settings?.destinations ?? [];
+  return settings?.destination ? [settings.destination, ...entries] : entries;
+}
+
+export function destinationCredentials(target) {
+  const names = target.kind === 'hermes' ? [target.secretEnv]
+    : target.kind === 'opencode' && target.passwordEnv ? [target.usernameEnv, target.passwordEnv]
+    : target.kind === 'linq' ? ['LINQ_API_KEY'] : [];
+  return names.filter(Boolean);
+}
+
+export function missingDestinationCredentials(target) {
+  return destinationCredentials(target).filter(name => !process.env[name]?.trim());
+}
+
 export function runtimeNotifications() {
   const value = process.env.JOBBER_NOTIFICATIONS_CONFIG;
   if (!value) throw new Error('JOBBER_NOTIFICATIONS_CONFIG is missing. Start Jobber through its normal runtime.');
   const settings = JSON.parse(value);
-  return { terminalOwner: process.env.JOBBER_CONNECTION_PASSWORD ? terminalOwner : null, destination: notificationDestination(settings.destination), recoveryCron: settings.recoveryCron, linq: settings.linq ?? null };
+  const terminal = !settings.connections || settings.connections.some(item => item.channel === 'terminal');
+  return { ...notificationSettings(settings), connections: settings.connections,
+    terminalOwner: terminal && process.env.JOBBER_CONNECTION_PASSWORD ? terminalOwner : null,
+    recoveryCron: settings.recoveryCron, linq: settings.linq ?? null };
 }
 
 export const terminalOwner = 'jobber-local';

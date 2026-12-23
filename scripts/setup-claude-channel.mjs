@@ -3,17 +3,16 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { receiver } from './receiver.mjs';
 import { claudeChannelConfiguration } from '../notifications/claude-configuration.mjs';
 
 // Prepare only. No Claude process, global registration, runtime restart or message.
 if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
 const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
-const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-const destination = config.notifications?.destination;
+const { destination, path } = receiver(home, 'claude', 'claude-channel');
 const entry = claudeChannelConfiguration({
   appRoot: fileURLToPath(new URL('../', import.meta.url)), home, destination, node: process.execPath,
 });
-const path = join(home, 'claude-channel.json');
 if (existsSync(path)) {
   if (!isDeepStrictEqual(JSON.parse(readFileSync(path, 'utf8')), entry))
     throw new Error(`The existing ${path} selects different channel settings. Preserve and review it before replacement.`);

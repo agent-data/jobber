@@ -11,6 +11,12 @@ Run native Eve dev for this fixture, with its own workflow directory and the req
 `NOTIFICATION_CHECK_ENDPOINT` and that password. The test sends the negotiated protocol
 version header and checks public tools, not a private execute callback.
 
+For a discovery-only check, use an isolated home and set `NOTIFICATION_CHECK_REFERENCES`
+to the comma-separated authorized references from the setup review. Keep the same
+configuration in `JOBBER_NOTIFICATIONS_CONFIG`. Omit the result and delivery flags.
+Restart after removing one receiver and repeat with the remaining references.
+This checks the public tool's authorization list without invoking a sender.
+
 `NOTIFICATION_CHECK_RESULT` enables persistence/readback and saves the real returned
 original to that file. With `NOTIFICATION_CHECK_UNRESOLVED=1`, use no configured destination and assert retained blocked custody. Otherwise use an actual verified destination; no dispatch worker is needed. After stopping/restarting the owned Eve/PostgreSQL processes, use the same file
 with `NOTIFICATION_CHECK_READ_ONLY=1` to compare the retained public result. `NOTIFICATION_CHECK_DISCOVERY=1` additionally checks a real trusted-setup binding, blocked unknown selection and selected retention. Seed only verified proof through the existing storage setup owner; do not fabricate webhook or receipt records. Direct native
