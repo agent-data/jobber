@@ -110,3 +110,14 @@ test('Eve exposes the conversational model settings control', () => {
   assert.ok(catalog.tools.includes('model_settings'));
   assert.ok(catalog.toolInputSchemas.root.model_settings);
 });
+
+test('Eve discovers one A2A interface and the existing MCP endpoint for trusted callers', () => {
+  const catalog = JSON.parse(execFileSync(process.execPath, [eve, 'info', '--json'], {
+    cwd: appRoot, env: { ...process.env, EVE_TELEMETRY_DISABLED: '1' }, encoding: 'utf8',
+  }));
+  const routes = catalog.channels.filter(route => ['a2a', 'mcp'].includes(route.name));
+  assert.deepEqual(routes.map(route => route.method + ' ' + route.urlPath).sort(), [
+    'DELETE /eve/v1/mcp', 'GET /.well-known/agent-card.json', 'GET /eve/v1/mcp',
+    'OPTIONS /.well-known/agent-card.json', 'POST /eve/v1/a2a', 'POST /eve/v1/mcp',
+  ]);
+});

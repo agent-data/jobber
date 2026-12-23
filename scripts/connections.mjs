@@ -6,14 +6,14 @@ const choices = [
   { channel: 'terminal', label: 'Terminal', prerequisite: 'Use a shell on this computer. Start or resume a session to receive updates.' },
   { channel: 'linq', label: 'iMessage or SMS via Linq', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
   { channel: 'telegram', label: 'Telegram', prerequisite: 'Get a bot token from BotFather and pair your private chat.' },
-  { channel: 'mcp', label: 'Trusted assistant via MCP', prerequisite: 'Connect a local MCP client with the shared owner password.' },
-  { channel: 'a2a', label: 'Trusted assistant via A2A', prerequisite: 'Connect a local A2A client with the shared owner password.' },
+  { channel: 'mcp', label: 'Trusted assistant via MCP', prerequisite: 'Use a local Streamable HTTP client with Basic authentication.' },
+  { channel: 'a2a', label: 'Trusted assistant via A2A', prerequisite: 'Use a local A2A 1.0 client with JSON-RPC and Basic authentication.' },
 ];
 
 export const accessNotices = [
   // https://eve.dev/docs/sandbox/host
   'Only connect trusted senders. Anyone who can ask Jobber to work can run commands and use files available to your account outside the workspace.',
-  'An assistant helping install Jobber gets no ongoing access from setup. Sharing the owner password grants inspection and control. Removing a client leaves copied passwords valid.',
+  'An assistant helping install Jobber gets no ongoing access from setup. A shared owner password grants inspection, owner controls and access to known conversations, including approvals. Remove a registration in its host. Copied passwords remain valid.',
   'Assistant updates need a separate receiver. MCP Events needs a compatible subscriber. Claude, Codex, OpenCode, OpenClaw and Hermes need their own delivery setup. Assistant processing can use a model and tools.',
 ];
 
@@ -75,6 +75,16 @@ export function connectionChanges(saved, edits) {
   return candidate;
 }
 
+// Several clients share one native endpoint. Only offer registration at the
+// current launcher origin. A saved selection proves no host access. See docs/mcp.md.
+export function callerUrl(channel, runtime) {
+  if (runtime?.state !== 'ready') return;
+  const address = URL.parse(runtime.eve?.url);
+  if (address?.protocol !== 'http:' || address.hostname !== '127.0.0.1' ||
+      address.username || address.password || address.port === '0') return;
+  return address.origin + (channel === 'mcp' ? '/eve/v1/mcp' : '/.well-known/agent-card.json');
+}
+
 export function connectionReview(settings, runtime) {
   const connections = settings.connections.map(({ id, channel }) => {
     const choice = choices.find(item => item.channel === channel);
@@ -87,6 +97,15 @@ export function connectionReview(settings, runtime) {
         next: runtime?.listenerIssue ?? (connected ? 'Send a direct message to check for a reply.'
           : manual ? 'Check your manual webhook and message delivery.' : runtime?.listener ? 'Check the private listener log and stop Jobber before restarting.'
           : settings.linq ? 'Start Jobber and check the listener in status.' : choice.prerequisite) };
+    }
+    if (channel === 'mcp' || channel === 'a2a') {
+      const url = callerUrl(channel, runtime);
+      const step = channel === 'mcp' ? 'Check the server URL and discover the five Jobber tools.'
+        : 'Read the Agent Card and verify the local JSON-RPC address before connecting.';
+      return { id, channel, url, conversation: url ? 'Jobber ready, host unverified' : 'selected',
+        delivery: 'not established',
+        next: url ? step + ' See docs/mcp.md for private registration and repair.'
+          : choice.prerequisite + ' After startup, run npm run status for the current address.' };
     }
     const terminal = channel === 'terminal';
     return { id, channel, conversation: terminal ? (runtime?.state === 'ready' ? 'available' : 'selected') : 'setup needed',

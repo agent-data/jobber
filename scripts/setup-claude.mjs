@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { callerUrl } from './connections.mjs';
+import { ownedProcess } from './process-identity.mjs';
 
 // Registration only. Read launcher metadata without settings.mjs, which loads .env.
 // Native stdin, scope, and credential ownership contracts: ../docs/mcp.md.
@@ -16,9 +18,13 @@ function readJson(path) {
     throw error;
   }
 }
-const runtime = readJson(join(home, 'runtime.json'));
-if (typeof runtime.eve?.url !== 'string' || !runtime.eve.url) {
-  throw new Error('The runtime record has no Eve URL. Run npm run status for the selected JOBBER_HOME.');
+// A stopped receipt can still name a port that now belongs to another service.
+// Reuse the launcher's ownership check before opening the credential file.
+const receipt = join(home, 'runtime.json');
+const runtime = readJson(receipt);
+const url = callerUrl('mcp', runtime);
+if (!url || !runtime.eve.process || !ownedProcess(runtime.eve.process, receipt)) {
+  throw new Error('No running local Jobber for registration. Start Jobber and check npm run status for this JOBBER_HOME.');
 }
 const { password } = readJson(join(home, 'connection.json'));
 if (typeof password !== 'string' || !password.trim()) {
@@ -26,7 +32,7 @@ if (typeof password !== 'string' || !password.trim()) {
 }
 const entry = {
   type: 'http',
-  url: new URL('/eve/v1/mcp', runtime.eve.url).href,
+  url,
   headers: { Authorization: `Basic ${Buffer.from(`jobber-local:${password}`, 'utf8').toString('base64')}` },
 };
 const result = spawnSync('claude', ['mcp', 'add-json', '--scope', 'user', 'jobber', '-'], {

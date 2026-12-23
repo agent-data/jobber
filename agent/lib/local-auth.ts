@@ -1,4 +1,4 @@
-import { httpBasic, localDev } from 'eve/channels/auth';
+import { httpBasic, localDev, withAuthChallenges } from 'eve/channels/auth';
 import type { ScheduleAuthResult, SchedulePrincipalReference } from 'eve/schedules';
 import { requiredEnvironment } from './config';
 import type { SessionAuthContext } from 'eve/context';
@@ -8,6 +8,12 @@ export const localUsername = terminalOwner;
 export function localAuthentication(request: Request) {
   return httpBasic({ username: localUsername, password: requiredEnvironment('JOBBER_CONNECTION_PASSWORD') })(request);
 }
+// Declare Basic for MCP challenges and the public A2A card while loading the
+// password only on requests. See https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/a2a.mdx#authentication
+export const trustedCaller = withAuthChallenges(localAuthentication, [
+  { scheme: 'Basic', parameters: { realm: 'eve', charset: 'UTF-8' } },
+]);
+
 // These are Eve's projections at admitted channels, also stored without
 // attributes on each assigned occurrence. See scheduling/DAILY-WAKE-UP.md.
 type Identity = SchedulePrincipalReference | SessionAuthContext;

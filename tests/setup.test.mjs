@@ -218,6 +218,19 @@ test('both new and named connections appear together before choosing a model or 
   assert.equal(existsSync(join(home, 'config.json')), false);
 });
 
+test('assistant setup separates private registration, conversation ownership and delivery', () => {
+  const { inspect } = installation();
+  const view = inspect('--channel', 'mcp:work', '--channel', 'a2a:home');
+  for (const caller of view.connections) {
+    assert.equal(caller.delivery, 'not established');
+    assert.equal(caller.url, undefined);
+    assert.match(caller.next, /npm run status/);
+  }
+  assert.match(view.connections[0].next, /Streamable HTTP/);
+  assert.match(view.connections[1].next, /A2A 1.0/);
+  assert.match(view.notices.join(' '), /approvals/);
+});
+
 test('setup preserves connection IDs across add, repeat, repair and targeted removal', { skip: !hasUv }, () => {
   const { inspect, run, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
   const ids = view => view.connections.map(item => item.id);

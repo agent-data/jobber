@@ -71,41 +71,50 @@ export async function startFixture(t, stage, { development = false, memory = tru
   await stage?.({ root, env });
   const cli = 'node_modules/eve/bin/eve.js';
   const log = openSync(path('eve.log'), 'a');
+  t.after(() => closeSync(log));
   const options = { cwd: root, env, stdio: ['ignore', log, log] };
   if (!development) execFileSync(process.execPath, [cli, 'build'], options);
-  const reservation = createServer().listen(0, host);
-  await once(reservation, 'listening');
-  const port = String(reservation.address().port);
-  await reservation[Symbol.asyncDispose]();
-  // Eve's manual schedule dispatch route is dev-only. Neither mode runs the clock.
-  const command = development ? ['dev', '--no-ui', '--no-default-extensions'] : ['start', '--no-schedules'];
-  const server = spawn(process.execPath, [cli, ...command, '--host', host, '--port', port],
-    { ...options, detached: true });
-  closeSync(log);
-  const exit = once(server, 'exit');
-  t.after(async () => {
-    if (server.exitCode === null && !server.signalCode) process.kill(-server.pid, 'SIGTERM');
-    await exit;
-    for (let count = 0; count < 50; count++) {
-      try { await fetch(url + '/eve/v1/health'); }
-      catch (error) { if (error.cause?.code === 'ECONNREFUSED') return; }
+  let stop;
+  t.after(() => stop?.());
+  return launch();
+
+  async function launch() {
+    const reservation = createServer().listen(0, host);
+    await once(reservation, 'listening');
+    const port = String(reservation.address().port);
+    // Reserve while the old port is occupied. Release the previous process
+    // before letting another Eve open its local Workflow directory.
+    try { await stop?.(); }
+    finally { await reservation[Symbol.asyncDispose](); }
+    // Eve's manual schedule dispatch route is dev-only. Neither mode runs the clock.
+    const command = development ? ['dev', '--no-ui', '--no-default-extensions'] : ['start', '--no-schedules'];
+    const server = spawn(process.execPath, [cli, ...command, '--host', host, '--port', port],
+      { ...options, detached: true });
+    const exit = once(server, 'exit');
+    stop = async () => {
+      if (server.exitCode === null && !server.signalCode) process.kill(-server.pid, 'SIGTERM');
+      await exit;
+      for (let count = 0; count < 50; count++) {
+        try { await fetch(url + '/eve/v1/health'); }
+        catch (error) { if (error.cause?.code === 'ECONNREFUSED') return; }
+        await sleep(100);
+      }
+      assert.fail('The isolated Eve listener did not shut down.');
+    };
+    const url = 'http://' + host + ':' + port;
+    const client = new Client({ baseUrl: url, auth: {
+      basic: { username: 'jobber-local', password: env.JOBBER_CONNECTION_PASSWORD },
+    } });
+    const deadline = Date.now() + 18000;
+    for (;;) {
+      assert.ok(server.exitCode === null && Date.now() < deadline, 'Inspect eve.log');
+      try {
+        await client.health();
+        return { root, requests, client, env, url, holdDisconnect, restart: launch };
+      } catch (error) {
+        if (error.cause?.code !== 'ECONNREFUSED') throw error;
+      }
       await sleep(100);
     }
-    assert.fail('The isolated Eve listener did not shut down.');
-  });
-  const url = 'http://' + host + ':' + port;
-  const client = new Client({ baseUrl: url, auth: {
-    basic: { username: 'jobber-local', password: env.JOBBER_CONNECTION_PASSWORD },
-  } });
-  const deadline = Date.now() + 18000;
-  for (;;) {
-    assert.ok(server.exitCode === null && Date.now() < deadline, 'Inspect eve.log');
-    try {
-      await client.health();
-      return { root, requests, client, env, url, holdDisconnect };
-    } catch (error) {
-      if (error.cause?.code !== 'ECONNREFUSED') throw error;
-    }
-    await sleep(100);
   }
 }
