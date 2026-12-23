@@ -12,6 +12,7 @@ export async function prepareTelegram(options, completed) {
     if (!entry.telegram || !selected.has(entry.id) || telegramReview(entry).credentials.some(key => !process.env[key]?.trim())) continue;
     try {
       const actual = await checkReceiver(telegramInputs(entry));
+      let verified;
       updateSettings(saved => {
         const item = saved.connections.find(connection => connection.id === entry.id);
         if (!isDeepStrictEqual(item, entry)) throw new Error('Telegram settings changed. Review setup again.');
@@ -19,8 +20,11 @@ export async function prepareTelegram(options, completed) {
           throw new TelegramIssue('This bot already has a receiver. Choose a different BotFather bot.');
         if (item.telegram.botId !== actual.botId) item.registration = randomBytes(16).toString('hex');
         Object.assign(item.telegram, actual);
+        verified = item;
         return saved;
       });
+      if (!isDeepStrictEqual(settings().values.connections.find(item => item.id === entry.id), verified))
+        throw new Error('Telegram settings changed. Review setup again.');
       completed.push(entry.id + ' identity and receiver check');
     } catch (error) {
       if (!(error instanceof TelegramIssue)) throw error;

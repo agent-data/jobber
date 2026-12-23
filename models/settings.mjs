@@ -111,7 +111,8 @@ export function updateSettings(prepare) {
   try {
     const saved = JSON.parse(readFileSync(path, 'utf8'));
     // Validate the replacement, not the broken choice the user is correcting.
-    const candidate = prepare(saved);
+    // Isolate nested edits (including Telegram registration) from the comparison baseline.
+    const candidate = prepare(structuredClone(saved));
     const report = modelSettingsReport(validateModelSettings(candidate));
     // Compare saved values, not JSON member order or resolved follow-main values.
     // Contract and Node comparison semantics: ../docs/model-controls.md.

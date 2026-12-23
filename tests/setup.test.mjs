@@ -347,6 +347,26 @@ test('Telegram setup distinguishes dedicated polling from an existing webhook wi
   assert.equal(existsSync(join(home, 'config.json')), false);
 });
 
+test('a nested Telegram repair survives a fresh review and repeating it writes nothing', { skip: !hasUv }, async t => {
+  const { home, inspect } = installation({ JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const before = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'telegram:work',
+    '--telegram-poll', 'telegram:work', '--apply');
+  const previous = process.env.JOBBER_HOME;
+  process.env.JOBBER_HOME = home;
+  t.after(() => { if (previous === undefined) delete process.env.JOBBER_HOME; else process.env.JOBBER_HOME = previous; });
+  const { updateSettings } = await import('../models/settings.mjs');
+  const repair = () => updateSettings(saved => {
+    Object.assign(saved.connections.find(item => item.id === 'telegram:work').telegram, { mode: 'webhook' });
+    return saved;
+  });
+  assert.equal(repair().status, 'saved');
+  const after = inspect();
+  assert.equal(after.connections.find(item => item.id === 'telegram:work').mode, 'webhook');
+  assert.deepEqual(after.connections[0], before.connections[0]);
+  assert.deepEqual(after.models, before.models);
+  assert.equal(repair().status, 'unchanged');
+});
+
 test('saving a Telegram choice leaves other connections usable and pairing out of JSON', { skip: !hasUv }, () => {
   const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
   const first = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'telegram:work',
