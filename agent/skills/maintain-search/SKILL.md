@@ -92,11 +92,11 @@ Adapt the update to the user's timing preferences, level of detail, and current 
 
 For unattended work, check evidence saves and complete requested schedule changes first. Decide separately whether a discovery merits `hindsight__retain`. A quiet run can learn something useful, and an update needs no memory write. Check any submission before ending the turn. A memory failure never replaces an evidence check or cancels a useful update.
 
-Use `notify_user` when a finding, decision, question, or blocker deserves attention. Supply the compact update and exact supporting evidence references. Success ends the turn after retaining the original. Follow the tool description if the outcome is uncertain. Blocked means retained but unsent. Persistence or a pending delivery cannot confirm display.
+Helpers report findings to the main agent. When a proactive update deserves attention, combine it into one `notify_user` call with the exact evidence references. Repeating the same content in that turn keeps the original destination and status history. A correction needs another turn. After uncertainty, inspect `get_notification` before retrying.
 
-Use native `no_reply` when there is no useful update. Quiet completion preserves future wake-ups and differs from a failed or incomplete search.
+For unattended work, use `no_reply` alone when there is nothing useful to report. A quiet run creates no update. A blocked save keeps the update unsent and ends a silent scheduled turn.
 
-For a normal foreground request, answer in the current conversation. Keep an unconfigured or failed notification route visible when it blocks an intended update.
+In a live conversation, answer where asked, including after a save. Preserve the reply on schedules that post one. If blocked, explain the reason and next step. Report queued, published, uncertain or accepted outcomes as recorded. None alone proves arrival.
 
 **Complete when:** You checked the required evidence saves and any needed schedule changes. The reply, notification, or quiet completion matches the actual work.
 

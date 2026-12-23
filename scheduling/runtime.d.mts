@@ -8,12 +8,15 @@ export function validateNotificationDestination(ref: string): Promise<void>;
 export function schedulerReady(): Promise<{queue: string; policy: string}>;
 export function persistedDelivery(id: string): Promise<{input: DeliveryInput; finalAttempt: boolean} | null>;
 export function verifyDelivery(input: DeliveryInput): Promise<boolean>;
+interface NotificationOrigin {
+  session_id: string; turn_id: string; call_id: string; channel?: string; schedule?: object;
+}
 export function persistNotification(input: {
   message: string; findings: string[];
-  origin: { session_id: string; turn_id: string; call_id: string; schedule?: object };
+  origin: NotificationOrigin & { channel: string };
   destinationRef?: string; blocker?: { code: string; message: string };
   prepareRouting?: () => Promise<{ destinationRef?: string; blocker?: { code: string; message: string } }>;
-}): Promise<unknown>;
+}): Promise<{ custody: 'persisted'; origin: NotificationOrigin }>;
 export function getNotification(input: { id?: string; sessionId: string; turnId: string }): Promise<unknown>;
 export function requiredRuntime(name: string): string;
 

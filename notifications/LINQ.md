@@ -46,12 +46,14 @@ is retrieved through `get_notification`, not copied into every log event.
 [SDK error fields](https://github.com/linq-team/linq-node/blob/46ce772d95dad79c5b161abba2ab67e4c6529cfc/src/core/error.ts),
 [proportionate logging](https://google.github.io/styleguide/go/best-practices#logging-errors).
 
-Recovery repeats the same existing-chat request with the same original key. The
-documented provider contract returns the original result for a processed key. A key
-whose message was deleted or expired returns 404 without a replacement send; it remains
-uncertain and never gets a fresh key. No general key lifetime is assumed. This reuses
-the existing reconciliation owner and the supported idempotent-request pattern, not
-another polling or backlog-processing system.
+Recovery repeats the existing-chat request with the same original key. Linq
+returns the earlier result for a successful message. **If the message failed,
+the same key can send it again.** A deleted message or an expired ephemeral
+message returns 404. The worker preserves uncertainty and keeps the key.
+The [current send reference](https://docs.linqapp.com/channel/imessage/api/resources/chats/subresources/messages/methods/send/)
+documents the failed-message case omitted from the pinned SDK comment.
+This provider retry is separate from repeating the tool in one turn, which
+only reads the retained update. No general key lifetime is assumed.
 [Idempotency](https://docs.linqapp.com/channel/imessage/guides/messaging/sending-messages/#idempotency),
 [versioned expiry contract](https://github.com/linq-team/linq-node/blob/46ce772d95dad79c5b161abba2ab67e4c6529cfc/src/resources/chats/chats.ts#L517-L523),
 [Eve ambiguity guidance](https://eve.dev/docs/patterns/durable-cross-channel-notifications#handle-ambiguous-delivery),

@@ -17,10 +17,29 @@ configuration in `JOBBER_NOTIFICATIONS_CONFIG`. Omit the result and delivery fla
 Restart after removing one receiver and repeat with the remaining references.
 This checks the public tool's authorization list without invoking a sender.
 
-`NOTIFICATION_CHECK_RESULT` enables persistence/readback and saves the real returned
-original to that file. With `NOTIFICATION_CHECK_UNRESOLVED=1`, use no configured destination and assert retained blocked custody. Otherwise use an actual verified destination; no dispatch worker is needed. After stopping/restarting the owned Eve/PostgreSQL processes, use the same file
-with `NOTIFICATION_CHECK_READ_ONLY=1` to compare the retained public result. `NOTIFICATION_CHECK_DISCOVERY=1` additionally checks a real trusted-setup binding, blocked unknown selection and selected retention. Seed only verified proof through the existing storage setup owner; do not fabricate webhook or receipt records. Direct native
-tool calls get new virtual turns; this is not same-turn model retry qualification.
+For persistence checks, keep the worker stopped and set `NOTIFICATION_CHECK_RESULT`
+to a private output file. With `NOTIFICATION_CHECK_UNRESOLVED=1`, omit the target
+to check a blocked save. Otherwise set `NOTIFICATION_CHECK_SELECTION` to a verified
+`destination_ref` from the public list for a queued receiver. After restarting
+both Eve and PostgreSQL, repeat with `NOTIFICATION_CHECK_READ_ONLY=1` to compare
+the whole retained result. `NOTIFICATION_CHECK_DISCOVERY=1` also checks a real
+legacy Linq setup binding and an unavailable selection.
+
+To exercise replay, use the same isolated database and settings in the test process.
+Provide at least one other authorized choice and set `NOTIFICATION_CHECK_REPLAY=1`.
+Each [direct MCP call](https://eve.dev/docs/channels/mcp#publish-the-agents-tools)
+gets a new virtual turn. The check reuses the real returned origin at the storage
+boundary, tries a different recipient and a correction, then checks public readback
+and [native jobs by key](https://pgboss.io/api/jobs#findjobs-name-options).
+Run for both pending and blocked updates. A model retry remains a separate live check.
+
+After a root build, set `PROBE_DIRECTORY` to a private directory and run
+`node --test turns.mjs` with the saved direct-call result. This launches a separate
+local Eve fixture. [Development dispatch](https://eve.dev/docs/schedules#trigger-a-schedule-while-iterating)
+and a [hook that cancels before inference](https://eve.dev/docs/guides/hooks#cancel-the-running-turn-from-a-hook)
+check which real session sources are silent. The hook also checks the tool’s
+delegation setting and completion predicate on the saved result. A live answer,
+the tools offered to a delegated copy and scheduled model completion require real turns.
 
 Separate local checks cover transaction interruption,
 native retry, deletion recovery and process cleanup. See

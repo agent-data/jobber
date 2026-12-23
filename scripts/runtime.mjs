@@ -140,6 +140,14 @@ function connectionStatus(settings, runtime) {
   return { connections, destinations };
 }
 
+// A PID can be reused. Only this launch's receipt can establish readiness
+// or closure. Both timestamps are UTC ISO strings. See scheduling/RUNTIME.md.
+function schedulerLifecycle(scheduler) {
+  if (!scheduler || !existsSync(scheduler.receipt)) return null;
+  const record = readJson(scheduler.receipt);
+  return record.pid === scheduler.process.pid && record.at >= scheduler.startedAt ? record : null;
+}
+
 export async function status() {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
@@ -156,7 +164,7 @@ export async function status() {
   const hindsight = hindsightRunning ? await health(`${receipt.hindsight.url}/health/ready`, process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
   const postgresRunning = receipt.postgres?.process ? Boolean(ownedProcess(receipt.postgres.process)) : null;
   const schedulerRunning = receipt.scheduler ? Boolean(ownedProcess(receipt.scheduler.process)) : null;
-  const schedulerState = receipt.scheduler && existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;
+  const schedulerState = schedulerLifecycle(receipt.scheduler);
   // A first creation blocked on guidance has no identity for GET to match.
   let wakeUp = startupWakeUp?.code === 'missing_preferences' ? startupWakeUp : null;
   if (eve.healthy && startupWakeUp && !wakeUp) {
@@ -309,11 +317,9 @@ async function start(appRoot) {
   saveReceipt(receipt);
   for (;;) {
     if (!ownedProcess(receipt.scheduler.process)) throw new Error(`Scheduler exited before readiness. Inspect ${receipt.scheduler.log}.`);
-    const current = existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;
-    if (current?.pid === receipt.scheduler.process.pid && current.at >= schedulerStartedAt) {
-      if (current.state === 'ready') break;
-      if (current.state === 'failed') throw new Error(`Scheduler failed: ${current.error}`);
-    }
+    const current = schedulerLifecycle(receipt.scheduler);
+    if (current?.state === 'ready') break;
+    if (current?.state === 'failed') throw new Error(`Scheduler failed: ${current.error}`);
     await delay(250);
   }
   await telegram.start(launch, saveReceipt);
@@ -353,8 +359,8 @@ async function stop() {
   for (const receiver of receipt.telegram ?? []) await stopGroup(receiver, 10000);
   if (receipt.scheduler) {
     await stopGroup(receipt.scheduler);
-    const closed = existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;
-    if (closed?.pid !== receipt.scheduler.process.pid || closed.at < receipt.scheduler.startedAt || closed.state !== 'closed')
+    const closed = schedulerLifecycle(receipt.scheduler);
+    if (closed?.state !== 'closed')
       recordError('scheduler shutdown', new Error(`Scheduler did not record successful native shutdown. Inspect ${receipt.scheduler.log} and ${receipt.scheduler.receipt}.`));
     receipt.scheduler.lifecycle = closed;
     saveReceipt(receipt);

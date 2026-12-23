@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -119,6 +119,7 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.equal(before.session.sessionId, session.id);
     assert.deepEqual(before.events, []);
     assert.ok(existsSync(join(first.workflowData, 'world.db')), 'The native session must be stored outside source.');
+    const readyReceipt = readFileSync(first.scheduler.receipt);
     run('stop');
     await checkStopped(first);
     assert.ok(existsSync(first.workflowData), 'Stop must preserve native state.');
@@ -130,6 +131,18 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.deepEqual(restarted.postgres.databases, first.postgres.databases);
     assert.deepEqual(restarted.memory, first.memory);
     assert.deepEqual(restarted.dailyWakeUp.schedule, first.dailyWakeUp.schedule);
+    // A real earlier ready receipt cannot speak for this worker. Restore the
+    // current record even when status incorrectly reports a healthy worker.
+    const { receipt } = restarted.scheduler;
+    renameSync(receipt, receipt + '.current');
+    try {
+      writeFileSync(receipt, readyReceipt, { flag: 'wx', mode: 0o600 });
+      const stale = status();
+      assert.equal(stale.scheduler.running, true);
+      assert.equal(stale.state, 'incomplete');
+      assert.equal(stale.scheduler.lifecycle, null);
+    } finally { renameSync(receipt + '.current', receipt); }
+    assert.equal(status().state, 'ready');
     const resumed = await terminalSession(restarted.eve.url, session.id);
     const after = await resumed.snapshot();
     assert.equal(after.session.sessionId, before.session.sessionId);

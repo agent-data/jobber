@@ -48,8 +48,8 @@ export async function openLinq(destination, signal, authority) {
     async boundary() { signal.throwIfAborted(); return { kind: 'linq', chatId: destination.chatId }; },
     enqueue: send,
     async reconcile(original) {
-      // Repeating this exact original/key returns the first result; it does not
-      // create a new logical send. A deleted/expired original's 404 stays uncertain.
+      // Linq returns the earlier success or retries a failed message under this
+      // same key. Deleted or expired messages stay uncertain. See LINQ.md.
       return [await send(original)];
     },
     async close() {},
