@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isCancel, select } from '@clack/prompts';
 import { updateSettings } from '../models/settings.mjs';
-import { configuredDestinations } from '../notifications/destination.mjs';
+import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
 import { selectedConnections } from './connections.mjs';
@@ -17,6 +17,7 @@ const fingerprint = value => hash('sha256', value);
 const opaqueId = () => randomBytes(16).toString('hex');
 const legacyState = () => read(join(home, 'linq-enrollment.json'));
 const privateStep = id => 'Run node scripts/linq-setup.mjs ' + id + ' in your own terminal to choose privately.';
+const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
 
 export function inspectLinqSetup(id = 'linq') {
@@ -30,6 +31,7 @@ export function inspectLinqSetup(id = 'linq') {
     'Enter missing Linq settings privately. ' + privateStep(id), missing);
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
   if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only.', invalid);
+  if (configuredLinqChat(config.notifications, saved).ambiguous) return chooseChat(id);
   if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
   return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Continue setup to select the direct conversation.');
 }
@@ -57,6 +59,8 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
   const entry = selectedConnections(saved).find(item => item.channel === 'linq' && item.id === id);
   if (!entry) return blocked('Choose this Linq connection during setup first.');
   const prior = entry.linq ?? (id === 'linq' ? saved.linq : null);
+  const explicit = configuredLinqChat(saved.notifications, prior);
+  if (explicit.ambiguous && !interactive) return chooseChat(id);
   const phone = process.env[names.phone] || undefined;
   const key = process.env[names.key];
   const manual = Boolean(process.env[names.secret]?.trim());
@@ -76,11 +80,9 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
     const sameLine = prior?.line === line && (!prior.numberId || numberId === prior.numberId);
     if (prior && !sameLine) return blocked('Remove the previous Linq connection before selecting a different line.');
     step = 'direct conversation';
-    const legacy = id === 'linq' && saved.linq && legacyState()?.proof;
-    const explicit = configuredDestinations(saved.notifications).find(target => target.kind === 'linq' &&
-      target.line === line && target.ownerId === prior?.ownerId);
+    const legacy = !explicit.ambiguous && id === 'linq' && saved.linq && legacyState()?.proof;
     const expected = { line, phone, ownerId: prior?.ownerId };
-    const chatId = prior?.chatId ?? explicit?.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
+    const chatId = explicit.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
     let choice;
     if (chatId) {
       choice = directChat(await client.chats.retrieve(chatId), expected);
@@ -89,7 +91,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
     } else {
       const chats = await matchingChats(client.chats.listChats({ from: line, ...(phone && { to: phone }) }), expected,
         { all: interactive, retrieve: chat => client.chats.retrieve(chat) });
-      if (chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
+      if (!explicit.ambiguous && chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
       else if (chats.length && interactive)
         choice = await pick('Which direct chat should receive your updates?', chats.map(chat =>
           ({ value: chat, label: chat.phone, hint: chat.chatId })));
@@ -106,7 +108,8 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
     updateSettings(current => {
       const connections = selectedConnections(current);
       const existing = connections.find(item => item.id === id);
-      if (!isDeepStrictEqual(existing, entry) || !isDeepStrictEqual(current.linq, saved.linq))
+      if (!isDeepStrictEqual(existing, entry) || !isDeepStrictEqual(current.linq, saved.linq) ||
+          !isDeepStrictEqual(configuredLinqChat(current.notifications, prior), explicit))
         throw new Error('Settings changed during Linq setup. Review again.');
       const replacement = { ...entry, linq, ...(registration && { registration }) };
       const candidate = { ...current, connections: connections.map(item => item.id === id ? replacement : item) };

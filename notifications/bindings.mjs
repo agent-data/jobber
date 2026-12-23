@@ -1,5 +1,5 @@
 import { telegramBindings } from './telegram-bindings.mjs';
-import { receiverPurpose, linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
+import { receiverPurpose, configuredLinqChat, linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
@@ -11,10 +11,9 @@ export function destinationBindings(pool) {
     if (row.line !== selected.line || row.number_id && selected.numberId && row.number_id !== selected.numberId) return false;
     if (selected.pendingId) return row.selection_id === selected.pendingId;
     if (row.owner_id !== selected.ownerId) return false;
-    if (selected.chatId) return selected.chatId === row.chat_id;
-    const explicit = configuredDestinations(authority).filter(item => item.kind === 'linq' &&
-      item.line === selected.line && item.ownerId === selected.ownerId);
-    if (explicit.length) return explicit.length === 1 && explicit[0].chatId === row.chat_id;
+    const explicit = configuredLinqChat(authority, selected);
+    if (explicit.ambiguous) return false;
+    if (explicit.chatId) return explicit.chatId === row.chat_id;
     return rows.filter(other => other.owner_id === row.owner_id && other.line === row.line).length === 1;
   }
   async function authorizedRows(authority) {

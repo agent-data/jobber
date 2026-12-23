@@ -35,6 +35,8 @@ export interface LinqLine {
 }
 export interface LinqConnection { id: string; channel: string; registration?: string; linq: LinqLine; }
 export function linqConnections(authority: Partial<NotificationAuthority>): LinqConnection[];
+export function configuredLinqChat(settings: Partial<NotificationAuthority>, selected?: LinqLine): { chatId?: string; ambiguous?: boolean };
+export function telegramRuntimeKeys(registration: string): {token: string; secret: string};
 export function linqRuntimeKeys(registration?: string): {key: string; secret: string};
 export interface NotificationAuthority {
   terminalOwner?: string | null;

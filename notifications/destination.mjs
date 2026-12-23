@@ -213,6 +213,15 @@ export const terminalOwner = 'jobber-local';
 
 // Labels scope configuration, never the immutable Linq recipient. The provider
 // tuple (sender ID, receiving line, chat UUID) already identifies that chat.
+export function configuredLinqChat(settings, selected) {
+  if (selected?.chatId) return { chatId: selected.chatId };
+  if (!selected?.ownerId) return {};
+  const matches = configuredDestinations(settings).filter(target => target.kind === 'linq' &&
+    target.line === selected.line && target.ownerId === selected.ownerId);
+  if (matches.length > 1) return { ambiguous: true };
+  return matches.length ? { chatId: matches[0].chatId } : {};
+}
+
 export function linqConnections(authority) {
   const lines = (authority.connections ?? []).filter(entry => entry.channel === 'linq' && entry.linq);
   if (authority.linq && !lines.some(item => item.id === 'linq') &&

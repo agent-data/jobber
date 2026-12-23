@@ -56,6 +56,29 @@ test('Jobber preserves an explicit owner and line as pending configuration', () 
   }
 });
 
+test('repair of a legacy line with multiple configured chats requires private selection in either order', () => {
+  const home = preparedHome();
+  const path = join(home, 'config.json');
+  const config = JSON.parse(readFileSync(path));
+  config.linq = { ownerId: 'setup-owner', line: '+15555550101' };
+  const options = ['first', 'second'].map(chatId => ({ kind: 'linq', ...config.linq, chatId }));
+  for (const [destination, other] of [options, options.toReversed()]) {
+    config.notifications = { destination, destinations: [other] };
+    writeFileSync(path, JSON.stringify(config));
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { inspectLinqSetup, prepareLinqSetup } from './scripts/linq-setup.mjs';
+      const review = inspectLinqSetup();
+      assert.equal(review.ready, false);
+      assert.match(review.next, /choose privately/);
+      assert.deepEqual(await prepareLinqSetup(), review);
+    `], { encoding: 'utf8', env: { PATH: process.env.PATH, JOBBER_HOME: home, LINQ_API_KEY: 'private local input',
+      LINQ_API_V3_CUSTOM_HEADERS: 'disable provider access' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(path)), config);
+  }
+});
+
 test('Jobber rejects an incomplete owner enrollment before build or activation', () => {
   const home = preparedHome();
   try {
