@@ -78,6 +78,8 @@ Keep timing and timezone in native schedule settings. Resolve an unavailable tim
 
 For “send it here”, inspect `list_notification_destinations` and require one `current_conversation` match. Use `notification: {mode: "here"}` on a task or the matching reference for an immediate update. Verify the saved task now specifies that reference. For another named destination, use `specific` with its exact `destination_ref`. Ask the owner to clarify ambiguous or unavailable choices before promising delivery. Preserve a saved specific reference on unrelated edits, even from another chat.
 
+Match the requested purpose as well as the host. Choose direct delivery for finished text. Choose an assistant action only for requested processing. A subscription follows the receiving assistant’s own rules. Keep the original choice when retrying. An action receipt confirms admission alone.
+
 Otherwise tasks default to dynamic selection. At each worthwhile update inspect all current choices and guidance with `list_notification_destinations`. Treat `task_origin` as context. Follow explicit preferences first, then consider urgency, actual use and conversation context. Keep one-time exceptions scoped. Reconsider a choice if guidance changes. Pass one reference to `notify_user`. If guidance is blank or missing, restore it only with the owner’s instructions before retrying task creation or replacement. During a wake-up retain an intended update even when blocked. A specific task works independently of guidance.
 
 ## Make each update useful

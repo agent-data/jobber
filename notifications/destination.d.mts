@@ -15,6 +15,9 @@ export interface OpenCodeDestination {
   kind: 'opencode'; baseUrl: string; directory: string; sessionId: string;
   workspaceId?: string; usernameEnv?: string; passwordEnv?: string;
 }
+export interface AssistantAction {
+  kind: 'hermes-action' | 'openclaw-action'; destinationId: string; webhookUrl: string; secretEnv: string;
+}
 export interface EventsDestination { kind: 'mcp-events'; destinationId: string; }
 export interface LinqDestination { kind: 'linq'; ownerId: string; line: string; chatId: string; }
 export const terminalOwner: 'jobber-local';
@@ -23,7 +26,8 @@ export interface TelegramDestination {
   kind: 'telegram'; connectionId: string; registration: string; botId: string; ownerId: string; chatId: string; threadId?: string;
 }
 export type NotificationDestination = TerminalDestination | TelegramDestination | ({ connectionId?: string } &
-  (LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination));
+  (LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination | AssistantAction));
+export function receiverPurpose(target: NotificationDestination): 'direct' | 'action' | 'subscription' | undefined;
 export function notificationDestination(value: unknown): NotificationDestination | null;
 export function sameRecipient(saved: NotificationDestination | null | undefined, selected: NotificationDestination | null): boolean;
 export interface LinqLine {

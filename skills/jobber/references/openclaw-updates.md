@@ -3,6 +3,8 @@
 Use this reference when Jobber's update arrives through an OpenClaw messaging channel.
 Follow the shared [received-update procedure](received-updates.md) for attribution, presentation and Jobber follow-up.
 
+A named hook admits requested assistant work. Follow the receiving agent’s own instructions and result policy. Use the hook run ID for host completion logs and the original Jobber ID for evidence. Admission alone cannot establish model work or chat delivery.
+
 A native `send` result reports channel delivery. It does not prove display or human reading.
 OpenClaw owns any transcript mirror. A channel receipt does not prove the current agent context contains the update.
 Use the message's notification identity, original time and saved finding references.

@@ -1,16 +1,30 @@
-# OpenClaw literal delivery
+# OpenClaw direct delivery and actions
 
-The thin adapter sends finished Jobber text through `openclaw gateway call send --json`.
+Use [OpenClaw setup](../skills/jobber-setup/references/openclaw.md) to select finished text or an assistant action. Both use the existing worker. The local checks preserve distinct recipients. Neither native host journey has been qualified.
+
+## Assistant action through a named hook
+
+Choose `openclaw-action` only for requested processing. The [mapped agent route](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/docs/gateway/config-hooks.md#L192-L229) chooses its instructions, agent, model, tools, session policy and any output. The host can incur charges. Jobber uses the [shared local transport](README.md#local-assistant-webhooks) to POST the same labelled update as a single `message` field. A dedicated hook token travels in the Bearer header. `Idempotency-Key` carries the original UUID.
+
+A [single mapped admission](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/src/gateway/server/hooks-request-handler.ts#L663-L682) returns HTTP 200, `ok: true` and a nonempty **host-generated** `runId`. The worker records `action_admitted` with the original, attempt and native receipt. Use that run ID to look for [completion](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/docs/automation/cron-jobs/webhooks.md#L92-L128). Even a visible reply disposition does not prove arrival. Wake-only, explicit batch or partial replies cannot confirm a single admission. [Single-item fan-out can look identical](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/src/gateway/server/hooks-request-handler-response.ts#L39-L78), so verify the effective mapping.
+
+Exact plain-text [authentication and throttle failures](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/src/gateway/server/hooks-request-handler.ts#L221-L250) and [204 with no action](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/docs/gateway/config-hooks.md#L99-L122) leave work pending. Unmatched responses remain uncertain. [Hook replay](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/docs/gateway/config-hooks.md#L242-L263) depends on matching token, path, resolved fields and key. Active entries remain until completion. Terminal entries expire after five minutes or eviction at 1,000. Restart clears this state. The worker cannot reconcile an uncertain action by resending it.
+
+## Direct delivery through the CLI
+
+The direct adapter sends finished Jobber text through `openclaw gateway call send --json`.
 It uses the shared original, attempt, worker and recovery store. OpenClaw owns credentials,
 channel delivery and transcript mirroring. No model call, host plugin or new daemon relays
 this text. Setup is in [the OpenClaw reference](../skills/jobber-setup/references/openclaw.md).
 
-The source contract is **OpenClaw v2026.12.7**, commit
+The original direct contract is **OpenClaw v2026.12.7**, commit
 `717efdcffbbea0a66b5c6113889e1d0562550e3c`. Local checks cover command composition and
 failure handling. Successful native receipt parsing, display, follow-up and restart
 behavior require a real host.
 
-## Destination and native request
+The [send schema](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/packages/gateway-protocol/src/schema/agent.ts#L111-L132) and [result handling](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/src/gateway/server-methods/send.ts#L632-L724) also apply to v2026.12.18, the release reviewed for hooks.
+
+### Destination and native request
 
 The destination stores `kind: "openclaw"`, a directly executable `executable`, `profile`,
 `stateDirectory`, `configPath`, `gatewayUrl`, `agentId`, `channel`, `accountId` and `to`.
@@ -47,7 +61,7 @@ transcript mirroring remains with that owner. This route does not insert a turn 
 arbitrary Control UI conversation or guarantee the current agent context contains the text.
 [Routing and effect boundary](https://github.com/openclaw/openclaw/blob/717efdcffbbea0a66b5c6113889e1d0562550e3c/src/gateway/server-methods/send.ts#L441-L724).
 
-## Receipt, failure and replay
+### Receipt, failure and replay
 
 A zero-exit native JSON result must match the original `runId` and selected `channel`.
 The stored receipt retains available native message/channel identifiers. Its evidence is
@@ -85,7 +99,7 @@ The established [idempotent retry pattern](https://aws.amazon.com/builders-libra
 requires the server's retained identity/effect contract to cover the retry interval. That
 condition is not established across OpenClaw restarts.
 
-## Process ownership, cost and observed checks
+### Process ownership, cost and observed checks
 
 Node `spawn` uses arguments without a shell. The worker's actual abort signal cancels the
 owned process, and the adapter awaits `close`, which follows exit/error and stdio closure.

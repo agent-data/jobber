@@ -15,12 +15,12 @@ That V2 path does not qualify Jobber's full-original replay requirement. This se
 
 ## 2. Prepare the selected destination
 
-Choose one local destination identity for the intended consumer conversation.
+Reuse the intended conversation when the host can identify it. Keep one stable, non-private `destinationId` per receiving conversation or automation, scoped by `connectionId` where applicable. Preserve older unscoped references. If the host cannot associate the subscription with this chat, clarify the target before promising updates here.
 Add a [receiver](notifications.md#1-establish-the-intended-destination) with `kind` set to `mcp-events` and `destinationId` set to that identity.
 The identity binds the publisher to Jobber's selected destination. It is not a native host session attestation.
 
 Set `REF` to this receiver’s `destination_ref` from setup and run `npm run setup:events -- --destination "$REF"`. Use the private file path it prints. The original `npm run setup:events` command and `mcp-events.json` still refer to the older singular setting.
-Use those fields in the host's native MCP configuration. Preserve unrelated configuration. The preparation command does not register or start the host.
+Bind that command only to the intended receiving conversation. Every subscriber sharing the command can receive the same updates. Use those fields in the host's native MCP configuration. Preserve unrelated configuration. The preparation command does not register or start the host.
 
 The publisher reads the ready runtime's existing PostgreSQL connection metadata. It does not start or migrate storage.
 Keep the ordinary five-tool Jobber MCP connection for conversation and follow-up.
@@ -33,7 +33,7 @@ Make the complete `skills/jobber/` folder available through the consumer's suppo
 Discover the Events capability and list event types. Subscribe to `jobber.notification` with empty arguments through `events/stream`.
 For the first subscription, omit `cursor` or use `null`. Both mean start from now, with no historical replay.
 Persist the first `notifications/events/active` cursor in the actual consumer before notifications start.
-Keep its subscription identity with that cursor. Check that the consumer restores both after restart.
+Keep the subscription identity and the exact Jobber destination reference with that cursor. Save progress as the client handles events and heartbeats. Deduplicate by `eventId` within this subscription. Check that the consumer restores its state after restart.
 
 For reconnect, send the saved cursor. Omit `maxAgeMs` for complete original replay.
 A supplied `maxAgeMs` requests a history limit. The producer reports possible skipped originals through `truncated`.
@@ -56,6 +56,8 @@ Use ordinary Jobber tools for follow-up. An Eve origin session is not an `agent_
 
 With approval, observe discovery, subscription, visible conversation delivery, follow-up, restart, and complete original replay.
 Record actual cursor persistence and duplicate behavior. A local SDK protocol check does not qualify an agent interface.
+
+For withdrawal, cancel the host subscription and [remove its exact reference](notifications.md#1-establish-the-intended-destination). Rebuild and restart. Confirm the old command is refused and any retained sibling can still subscribe. Removing a caller registration alone leaves the receiver selected.
 
 **Complete when:** The requested setup result and remaining host checks are explicit.
 

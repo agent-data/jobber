@@ -25,7 +25,7 @@ export async function request(method, params) {
   return result.result;
 }
 
-async function call(name, args) {
+export async function call(name, args) {
   const result = await request('tools/call', { name, arguments: args });
   assert.notEqual(result.isError, true, JSON.stringify(result));
   return result.structuredContent ?? JSON.parse(result.content.find(part => part.type === 'text').text);

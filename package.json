@@ -42,6 +42,8 @@
     "patch-package": "8.0.0",
     "pg": "8.23.1",
     "pg-boss": "12.41.0",
+    "standardwebhooks": "1.4.2",
+    "undici": "8.12.4",
     "@modelcontextprotocol/sdk": "1.29.0",
     "@opencode-ai/sdk": "1.18.18",
     "@modelcontextprotocol/server": "2.5.0",

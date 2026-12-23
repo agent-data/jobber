@@ -37,11 +37,11 @@ test('real modern SDK stdio client bootstraps and replays complete original even
   const {readFileSync}=await import('node:fs');
   const received=[],children=[],stderr=[];let pair;
   const wait=async predicate=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,50));}throw new Error('Native Events observation did not arrive in the diagnostic interval.');};
-  async function connect(cursor, maxAgeMs) {
-    const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('./stdio.mjs',import.meta.url))],env:process.env,stderr:'pipe'});
+  async function connect(cursor, maxAgeMs, stream) {
+    const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('./stdio.mjs',import.meta.url)),...(stream?[stream.target.destination_ref]:[])],env:process.env,stderr:'pipe'});
     transport.stderr.on('data',chunk=>stderr.push(chunk.toString()));
     const client=new Client({name:'jobber-events-native-check',version:'1'},{versionNegotiation:{mode:{pin:'2026-07-28'}}});
-    for(const kind of ['active','event','heartbeat','error','terminated'])client.setNotificationHandler('notifications/events/'+kind,{params:z.looseObject({})},params=>received.push({kind,params}));
+    for(const kind of ['active','event','heartbeat','error','terminated'])client.setNotificationHandler('notifications/events/'+kind,{params:z.looseObject({})},params=>(stream?.inbox ?? received).push({kind,params}));
     try {await client.connect(transport);
     children.push(transport.pid);
     assert.ok(client.getServerCapabilities().extensions['io.modelcontextprotocol/events']);
@@ -89,6 +89,58 @@ test('real modern SDK stdio client bootstraps and replays complete original even
     await wait(()=>received.slice(boundedStart).some(x=>x.kind==='event'));
     assert.equal(received.slice(boundedStart).find(x=>x.kind==='event').params.eventId,live.id);
     await pair.close();pair=undefined;
+    // With two scoped receivers, prove isolation using a positive delivery
+    // and replay on each side. A quiet subscription alone proves nothing.
+    const choices = (await call('list_notification_destinations', {})).destinations;
+    const primary = choices.find(row => row.destination_ref === original.destination_ref);
+    const peer = choices.find(row => row.kind === 'mcp-events' && row.connection_id !== primary.connection_id &&
+      row.conversation_ref === primary.conversation_ref);
+    if (peer) {
+      const streams = [primary, peer].map(target => ({ target, inbox: [] }));
+      const events = stream => stream.inbox.filter(x => x.kind === 'event').map(x => x.params);
+      const close = async () => {
+        for (const stream of streams) {
+          await stream.session?.close();
+          stream.session = undefined;
+        }
+      };
+      try {
+        for (const stream of streams) {
+          stream.session = await connect(null, undefined, stream);
+          await wait(() => stream.inbox.some(x => x.kind === 'active'));
+          stream.cursorPath = process.env.EVENTS_CHECK_RESULT + '.' + stream.target.destination_ref.slice(12);
+          writeFileSync(stream.cursorPath, stream.inbox.find(x => x.kind === 'active').params.cursor);
+        }
+        for (const stream of streams) {
+          const destination_ref = stream.target.destination_ref;
+          stream.original = await call('notify_user', { destination_ref, message: 'Keep this update in its selected subscription.', findings: [] });
+          assert.equal(stream.original.destination_ref, destination_ref);
+        }
+        for (const stream of streams) {
+          await wait(() => events(stream).length);
+          assert.equal(events(stream)[0].eventId, stream.original.id);
+        }
+        await close();
+        for (const stream of streams) {
+          const cursor = readFileSync(stream.cursorPath, 'utf8');
+          stream.session = await connect(cursor, undefined, stream);
+          await wait(() => events(stream).length >= 2);
+          const start = stream.inbox.length;
+          await wait(() => stream.inbox.slice(start).some(x => x.kind === 'heartbeat'));
+          const [first, replay] = events(stream);
+          assert.deepEqual(events(stream).map(x => x.eventId), [stream.original.id, stream.original.id]);
+          assert.deepEqual(replay.data, first.data);
+          assert.equal(replay.timestamp, first.timestamp);
+          assert.equal(replay.cursor, first.cursor);
+          await close();
+        }
+        streams[1].session = await connect(readFileSync(streams[0].cursorPath, 'utf8'), undefined, streams[1]);
+        const { error } = await streams[1].session.completion;
+        assert.match(error.message, /another store, destination/);
+        await close();
+        record.scoped = streams;
+      } finally { await close(); }
+    }
     for(const pid of children)assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
     record.protocol={original,received,children,stderr,usage:process.resourceUsage()};
     writeFileSync(process.env.EVENTS_CHECK_RESULT,JSON.stringify(record,null,2)+'\n');

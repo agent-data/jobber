@@ -23,6 +23,8 @@ for old task-only payloads, including after removal. With no historical selectio
 adding a receiver cannot create a default. Withdrawing an assistant's receiver is
 independent of removing a client registration.
 
+Discovery keeps `connection_id` where supplied. Direct [OpenClaw](OPENCLAW.md) and [Hermes](HERMES.md) entries expose the known channel or platform and optional topic. Use setup references to tell similar recipients apart. Assistant actions have a separate kind, public `action_ref` label and normalized local URL in their private identity. The host controls any output chat. The [action setup procedure](../skills/jobber-setup/references/notifications.md#local-assistant-actions) keeps credentials out of that identity. [MCP Events](EVENTS.md) subscriptions use their own selected conversation. Neither ordinary caller registration nor a single available choice identifies the requesting chat.
+
 Setup merges edits under the settings lock. Start refuses an outdated connection
 snapshot. Eve and the worker receive the same list of authorized receivers. The
 worker gets the union of sender inputs, then limits each subprocess to its adapter's

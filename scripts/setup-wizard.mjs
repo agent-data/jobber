@@ -25,7 +25,7 @@ function showReview(review) {
   for (const item of review.connections)
     say(`${item.id}  Conversation ${item.conversation}. Updates ${item.delivery}. ${item.next}`);
   for (const item of review.destinations)
-    say(`${item.kind}  ${item.destination_ref}  ${item.delivery}. ${item.next}`);
+    say(`${item.connectionId ?? ''} ${item.kind}  ${item.destination_ref}  ${item.delivery}. ${item.next}`);
   if (review.removing.length) say('Remove  ' + review.removing.join(', '));
   if (review.repairing.length) say('Repair  ' + review.repairing.join(', '));
   say('Local time zone  ' + review.timezone);
@@ -186,7 +186,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action === 'withdraw') {
         const { destinations } = await review({ ...edits, 'remove-destination': [] });
         edits['remove-destination'] = await ask(multiselect({ output, message: 'Which receivers should stop getting updates?',
-          options: destinations.map(item => ({ value: item.destination_ref, label: (item.connectionId ?? item.kind) + ' ' + item.destination_ref })),
+          options: destinations.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
           initialValues: edits['remove-destination'], required: false }));
       }
       if (action === 'timezone') await timeZone();

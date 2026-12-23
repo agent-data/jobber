@@ -2,7 +2,7 @@
 
 Use this reference when Jobber sends an update, replays a missed update, or the user asks about its delivery.
 
-For an OpenClaw channel update, also read [OpenClaw delivery and follow-up](openclaw-updates.md).
+For an OpenClaw channel update or action, also read [OpenClaw delivery and follow-up](openclaw-updates.md).
 
 ## 1. Identify the original and its authority
 
@@ -49,6 +49,7 @@ Report the strongest fact that actual evidence supports:
 | Evidence | Supported statement |
 | --- | --- |
 | Original saved by Jobber | Jobber retained this update. |
+| OpenClaw or Hermes action admission | The host admitted the request. Check work, result routing and display separately. |
 | OpenClaw native send receipt | OpenClaw reported channel delivery. |
 | Native host queue receipt | The selected host accepted this input into its queue. |
 | Matching host history item | The host recorded the input in its conversation. |

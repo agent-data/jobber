@@ -1,5 +1,5 @@
 import { telegramBindings } from './telegram-bindings.mjs';
-import { linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
+import { receiverPurpose, linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
@@ -28,7 +28,11 @@ export function destinationBindings(pool) {
   const describe = (destination, evidence) => ({
     destination_ref: destinationReference(destination), kind: destination.kind,
     ...(destination.connectionId && { connection_id: destination.connectionId }),
-    conversation_ref: destination.chatId ?? destination.sessionId ?? destination.threadId ?? destination.destinationId ?? destination.to,
+    purpose: receiverPurpose(destination),
+    ...(destination.kind === 'openclaw' ? { channel: destination.channel, thread_id: destination.threadId }
+      : destination.kind === 'hermes' ? { platform: destination.platform, thread_id: destination.threadId }
+      : receiverPurpose(destination) === 'action' ? { action_ref: destination.destinationId }
+      : { conversation_ref: destination.chatId ?? destination.sessionId ?? destination.threadId ?? destination.destinationId }),
     ...evidence, authorized: true, reachability: 'unknown',
     capabilities: { retained_original: true, provider_receipt: destination.kind === 'linq' ? 'not_yet_qualified' : 'adapter_specific' },
   });

@@ -14,11 +14,38 @@ Keep Jobber settings in the selected `JOBBER_HOME/config.json`. Add one entry to
 
 Review `destinations` in `npm run --silent setup -- --json`. To withdraw a host receiver, use `--remove-destination` with its exact `destination_ref`. Confirm the remaining choices before repeating with `--apply`. Rebuild and restart to activate edits. A removed receiver leaves tasks that specified it without a usable address. Reassign those tasks only at the owner's request.
 
-For Codex, follow [Codex setup](codex-mcp.md). For Claude Code, follow [Claude notifications](claude-notifications.md). For Hermes messaging conversations, follow [Hermes setup](hermes-notifications.md). For OpenClaw, follow [OpenClaw setup](openclaw.md). For OpenCode, follow [OpenCode notifications](opencode-notifications.md). For compatible Events consumers, follow [MCP Events](mcp-events.md).
+For a host that owns the schedule, keep ordinary calls and replies with that host. A second schedule or callback is unnecessary. For work Jobber owns, confirm which result the user wants before preparing a receiver.
 
-Other hosts need their own implemented adapter and version-specific qualification. Ordinary MCP access does not establish proactive delivery support.
+| Receiving assistant | What to check |
+| --- | --- |
+| [MCP Events](mcp-events.md) consumer | Prefer an approved native subscription if the client can bind this exact chat, receive stdio push and retain its cursor. A subscription may start a model or tools. |
+| [OpenClaw](openclaw.md) | Choose a direct Gateway send or a named hook for assistant work. Its [Events plugin](https://docs.openclaw.ai/automation/mcp-events#configure-the-callback) requires a public callback. |
+| [Hermes](hermes-notifications.md) | Choose a direct route to a fixed chat or an agent route for processing. Its [Events implementation](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/tools/mcp/events.py#L1-L10) uses webhooks. Neither host’s Events path consumes Jobber’s stdio feed. |
+| [Claude Code](claude-notifications.md) | Claude Channels remains separate. Check the [Events beta](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) from 2.1.345 for plan, model, interactive session, flags and approval. Exit or clear ends the subscription. Jobber interoperability and cursor recovery remain unverified. |
+| [OpenCode](opencode-notifications.md) | Preserve the v1 session adapter. Check newer watches separately for replay gaps. |
+| [Codex](codex-mcp.md) | The preview queue adapter remains unqualified. A [hosted-app event path](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L47-L109) does not establish local subscriptions. |
+| [Instinct](https://instinct.com/) | Messaging is documented. Local access, private registration and proactive delivery into the selected assistant chat remain unverified. |
+| [Muse](https://platform.muse.ai/docs) | Connector submission is documented. No local receiver is verified. Keep Jobber private. |
 
-**Continue when:** The destination identifies a real intended conversation, and you know the configuration owner.
+MCP access, A2A discovery, subscription and visible arrival each need separate checks. Never switch a request for finished text to assistant processing, or skip requested processing by sending a direct message.
+
+**Continue when:** The destination identifies a real intended conversation or action, and you know the configuration owner.
+
+## Local assistant actions
+
+An action can use the receiving assistant’s models and tools and incur charges. Explain its instructions and where results go. An action may deliberately have no output chat. Only choose it when the user requests that work.
+
+For either host, verify its [Hermes](hermes-notifications.md#3-choose-a-route) or [OpenClaw](openclaw.md#5-bind-an-assistant-action) route first. Keep one stable entry per authorized action in `notifications.destinations`. Preserve unrelated entries.
+
+| Field | What to enter |
+| --- | --- |
+| `kind` | `hermes-action` or `openclaw-action` |
+| `connectionId` | The selected connection ID when applicable |
+| `destinationId` | A stable, distinct, non-private name that identifies this action in discovery |
+| `webhookUrl` | Exact HTTP or HTTPS endpoint at the host’s literal loopback address, usually `127.0.0.1`, with no credentials, query or fragment |
+| `secretEnv` | A private variable **name** for this signing secret or token. Use a `JOBBER_` prefix so native CLI environment prefixes stay separate. |
+
+Have the user enter the value privately with `npm run setup -- --credential NAME`, replacing `NAME` with that variable name. Check setup review, rebuild and restart with authorization. Confirm the effective purpose and reference in status. A credential repair preserves the reference. Changing the route, its name, host kind or connection changes the reference. Never repoint an existing route to a different purpose or recipient. Keep pending work on its original destination.
 
 ## 2. Explain the operating behavior
 

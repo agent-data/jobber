@@ -1,5 +1,5 @@
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
-import { configuredDestinations, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
+import { configuredDestinations, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 
@@ -152,10 +152,14 @@ export function connectionReview(settings, runtime) {
   const notifications = notificationSettings(settings.notifications);
   const destinations = configuredDestinations(notifications).map(target => {
     const missing = missingDestinationCredentials(target);
-    return { kind: target.kind, connectionId: target.connectionId, destination_ref: destinationReference(target),
+    const purpose = receiverPurpose(target);
+    const next = purpose === 'action' ? 'The assistant can run a model and tools. Check its instructions and result destination.'
+      : purpose === 'direct' ? 'Check the messaging chat and topic for finished text without a model run.'
+      : purpose === 'subscription' ? 'Use setup:events for this reference. Check the subscribing conversation and its model and tool use.'
+      : 'Check the selected receiver and confirm arrival separately.';
+    return { kind: target.kind, purpose, connectionId: target.connectionId, destination_ref: destinationReference(target),
       credentials: destinationCredentials(target), legacy: notifications.destination === target, delivery: missing.length ? 'missing credentials' : 'configured, unverified',
-      next: missing.length ? 'Set ' + missing.join(', ') + ' privately and restart Jobber.'
-        : 'Check the selected receiver and confirm arrival separately.' };
+      next: missing.length ? 'Set ' + missing.join(', ') + ' privately and restart Jobber. ' + next : next };
   });
   const byConnection = Map.groupBy(destinations, item => item.connectionId);
   for (const entry of connections) {

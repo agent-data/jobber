@@ -1,6 +1,36 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { hermesDestination } from './hermes-configuration.mjs';
+import { hermesDestination, hermesEndpoint } from './hermes-configuration.mjs';
+
+// Ordinary host webhooks have different contracts from a direct chat send
+// and from MCP Events. See HERMES.md and OPENCLAW.md for the native routes.
+export function receiverPurpose(target) {
+  if (target.kind === 'hermes-action' || target.kind === 'openclaw-action') return 'action';
+  if (target.kind === 'hermes' || target.kind === 'openclaw') return 'direct';
+  if (target.kind === 'mcp-events') return 'subscription';
+}
+
+function assistantAction(value) {
+  const fields = ['kind', 'destinationId', 'webhookUrl', 'secretEnv'];
+  for (const field of Object.keys(value)) if (!fields.includes(field))
+    throw new Error('An assistant action uses ' + fields.join(', ') + '. Configure result routing on the host.');
+  for (const field of fields) if (typeof value[field] !== 'string' || !value[field].trim())
+    throw new Error('An assistant action needs ' + field + '. Use a non-private destinationId for discovery.');
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value.secretEnv))
+    throw new Error('Use the name of a private environment variable for secretEnv.');
+  const url = URL.parse(value.webhookUrl);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || !isLoopback(url) ||
+      url.username || url.password || url.search || url.hash)
+    throw new Error('Use an HTTP or HTTPS loopback webhook URL without credentials, query or fragment.');
+  if (value.kind === 'hermes-action') hermesEndpoint(value);
+  else if (!url.pathname.split('/').filter(Boolean).length || /\/(?:agent|wake)\/?$/.test(url.pathname))
+    throw new Error('Select a named OpenClaw hook mapping for one assistant action.');
+  return { ...value, webhookUrl: url.href };
+}
+
+export function isLoopback(url) {
+  return url.hostname === '[::1]' || /^127(?:\.\d+){3}$/.test(url.hostname);
+}
 
 /** Configured identities only. Each native host owns its credentials and configuration. */
 export function notificationDestination(destination) {
@@ -38,6 +68,7 @@ export function notificationDestination(destination) {
       throw new Error(`${path}.gatewayUrl: use OpenClaw native authentication instead of URL credentials.`);
     return Object.fromEntries(fields.filter(field => destination[field] !== undefined).map(field => [field, destination[field]]));
   }
+  if (destination && receiverPurpose(destination) === 'action') return assistantAction(destination);
   if (destination?.kind === 'hermes') return hermesDestination(destination);
   if (destination?.kind === 'mcp-events') {
     for (const field of Object.keys(destination)) if (!['kind','destinationId'].includes(field))
@@ -70,7 +101,7 @@ export function notificationDestination(destination) {
     }
     return { kind: 'claude', sessionId: destination.sessionId, configDirectory: destination.configDirectory };
   }
-  if (destination?.kind !== 'codex') throw new Error(`${path}: select the codex, claude, hermes, openclaw, opencode or mcp-events adapter.`);
+  if (destination?.kind !== 'codex') throw new Error(`${path}: select the codex, claude, hermes, hermes-action, openclaw, openclaw-action, opencode or mcp-events adapter.`);
   const fields = ['kind', 'executable', 'codexHome', 'sqliteHome', 'threadId'];
   for (const field of Object.keys(destination)) if (!fields.includes(field))
     throw new Error(`${path}.${field} is not a supported Jobber setting. Supported fields: ${fields.join(', ')}.`);
@@ -99,6 +130,8 @@ function recipientIdentity(value) {
     case 'terminal': return [value.kind, value.ownerId, value.sessionId];
     case 'linq': return [value.kind, value.ownerId, value.line, value.chatId];
     case 'openclaw': return [value.kind, value.profile, value.stateDirectory, value.configPath, value.gatewayUrl, value.agentId, value.channel, value.accountId, value.to, value.threadId ?? null, value.sessionKey ?? null];
+    case 'hermes-action':
+    case 'openclaw-action': return [value.kind, value.destinationId, new URL(value.webhookUrl).href];
     case 'hermes': return [value.kind, value.webhookUrl, value.platform, value.chatId, value.threadId ?? null];
     case 'mcp-events': return [value.kind, value.destinationId];
     case 'opencode': return [value.kind, new URL(value.baseUrl).href, value.directory, value.workspaceId ?? null, value.sessionId];
@@ -128,7 +161,17 @@ export function notificationSettings(settings = {}) {
   if (legacyRef !== null && (typeof legacyRef !== 'string' || !/^destination:[a-f0-9]{64}$/.test(legacyRef)))
     throw new Error('Check notifications.legacyRef. It must preserve the original task destination reference.');
   const seen = new Set();
+  const hermesRoutes = new Map();
   for (const item of configuredDestinations({ destination, destinations })) {
+    // Hermes selects deliver_only on the route before returning any receipt.
+    // A mismatched receipt would be too late to prevent a model run.
+    if (item.kind === 'hermes' || item.kind === 'hermes-action') {
+      const route = new URL(item.webhookUrl);
+      const key = route.origin + route.pathname;
+      if (hermesRoutes.has(key) && hermesRoutes.get(key) !== item.kind)
+        throw new Error('Use separate Hermes routes for direct delivery and assistant actions.');
+      hermesRoutes.set(key, item.kind);
+    }
     const ref = destinationReference(item);
     if (seen.has(ref)) throw new Error('Keep one configuration per recipient. Repair the existing destination instead of duplicating it.');
     seen.add(ref);
@@ -142,7 +185,7 @@ export function configuredDestinations(settings) {
 }
 
 export function destinationCredentials(target) {
-  const names = target.kind === 'hermes' ? [target.secretEnv]
+  const names = target.kind === 'hermes' || receiverPurpose(target) === 'action' ? [target.secretEnv]
     : target.kind === 'opencode' && target.passwordEnv ? [target.usernameEnv, target.passwordEnv]
     : target.kind === 'linq' ? ['LINQ_API_KEY'] : [];
   return names.filter(Boolean);

@@ -1,3 +1,4 @@
+import { openWebhook } from './webhook.mjs';
 import { spawn } from 'node:child_process';
 import { channelEnvironment } from '../scripts/service-environment.mjs';
 
@@ -99,4 +100,26 @@ export async function openOpenClaw(destination, signal) {
     },
     async close() { if (active) await active; },
   };
+}
+
+// A named mapping keeps the agent, instructions and output routing on the
+// Gateway. A single admitted run has its own host ID. See OPENCLAW.md.
+export async function openOpenClawAction(destination, signal) {
+  signal.throwIfAborted();
+  const token = process.env[destination.secretEnv]?.trim();
+  if (!token) throw new Error('Set the selected OpenClaw hook token privately and restart Jobber.');
+  return openWebhook({
+    host: 'OpenClaw', url: new URL(destination.webhookUrl), signal, boundary: { kind: destination.kind },
+    request: original => ({
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'Idempotency-Key': original.id },
+      body: JSON.stringify({ message: openClawInput(original) }),
+    }),
+    receipt(status, native, _id, body) {
+      if (status === 200 && native?.ok === true && typeof native.runId === 'string' && native.runId.trim() &&
+          !('runIds' in native || 'dispatched' in native || 'eventOutcome' in native))
+        return { kind: 'action_admitted' };
+      return { definitelyUnsent: (status === 401 && body === 'Unauthorized') ||
+        (status === 429 && body === 'Too Many Requests') || status === 204 };
+    },
+  });
 }

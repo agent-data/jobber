@@ -5,7 +5,7 @@ Keep registration in a trusted local operation outside the agent transcript. Onl
 Use this reference for OpenClaw MCP setup, caller skills, notification binding, or delivery diagnosis.
 This adapter sends finished text to an existing messaging channel through the native Gateway.
 It does not insert a turn into an arbitrary internal webchat or Control UI conversation.
-The implementation targets OpenClaw v2026.12.7. Its complete host journey remains unqualified.
+Direct sends were checked against v2026.12.7 and reviewed again with actions at v2026.12.18. For assistant processing use the [named hook](#5-bind-an-assistant-action). The full host journey remains unverified.
 
 ## 1. Identify the native owner
 
@@ -68,7 +68,7 @@ MCP initialization guidance has a native 2,000-character limit, so check skill l
 **Continue when:** The intended agent can discover the complete caller skill from the expected source.
 Check actual use separately in the intended conversation.
 
-## 4. Bind the notification destination
+## 4. Bind a direct notification destination
 
 Use actual native channel metadata to identify the agent, account, recipient and any thread.
 Preserve the user's explicit choice. Resolve ambiguity before saving a destination.
@@ -102,6 +102,17 @@ Changing the destination does not redirect earlier originals.
 **Complete when:** The running configuration selects the intended route, or the remaining binding requirement is explicit.
 Record configuration readiness separately from observed delivery.
 
+## 5. Bind an assistant action
+
+For requested processing on the same Mac, use a separate [local assistant action](notifications.md#local-assistant-actions) with `kind` set to `openclaw-action`. The host controls model and tool use. Check that the Gateway listens on loopback in Jobber’s network environment.
+
+1. Check [Gateway hooks](https://docs.openclaw.ai/gateway/config-hooks) for the selected profile. Enable hooks only with approval. Use a dedicated strong hook token separate from Gateway login and MCP credentials. Check the intended configured agent and `allowedAgentIds`.
+2. Choose one named path under the actual hooks base, usually `http://127.0.0.1:18789/hooks/<name>`. Inspect the **first** matching mapping. Select `action: "agent"`, a static `agentId` and the host’s instructions with `{{message}}` in `messageTemplate`. Leave external-content protection on. Avoid fan-out and changing dispatch fields such as `{{now}}`. The built-in `agent` and `wake` paths serve different purposes.
+3. Confirm result policy. For chat output use explicit `channel` and `to`. Verify the effective account, recipient and any topic. Mappings default to the last channel and have no account field. Promise a specific chat only after verification. The default isolated session has separate history. Persistent context requires the host’s stable session key and policy.
+4. With approval, validate the host configuration and load it through its [owning Gateway](https://docs.openclaw.ai/automation/cron-jobs/webhooks). Finish the private Jobber setup and check the action reference separately from any direct receiver.
+
+**Complete when** the host mapping and Jobber action match or the missing step is explicit. A matching hook receipt identifies an admitted run. Check the host’s completion log by `runId`, its output and the actual recipient separately. The hook replay cache does not survive restart.
+
 ## Operating behavior and verification
 
 Jobber, its worker, the selected Gateway and channel connection must be available for immediate delivery.
@@ -120,6 +131,7 @@ Then check:
 4. The user's follow-up reaches Jobber with valid invocation and finding references.
 5. Proven unsent originals recover after availability returns with unchanged identities, text and times.
 6. Restart, explicit stop and a controlled uncertain send preserve the documented recovery boundary.
+7. For a separately authorized action, match the run ID, actual model work and result routing. Verify the other chats received nothing.
 
 Retain actual versions, owner selection, receipts, visible results and gaps.
 No local build or process check establishes this complete journey.

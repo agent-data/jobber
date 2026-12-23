@@ -11,7 +11,9 @@ defines discovery, catalog, push, cursor, heartbeat and cancellation semantics.
 The producer offers `jobber.notification` with push delivery and no subscription arguments.
 Its process is bound to one configured destination. Subscription input is not destination authorization.
 Local OS process authority and existing private runtime storage credentials own access.
-The destination label cannot attest the receiving host's conversation ID.
+The destination label cannot attest the receiving host's conversation ID. Only associate a command with its intended receiving conversation. Two subscribers using the same command can both receive its updates. Separate commands select separate histories, even with identical local IDs across connections.
+
+[Subscription permission](https://github.com/modelcontextprotocol/ext-events/blob/537c03d0815f422ce2b347651185164d53abbd32/specification/beta/events/events.mdx#authorization) follows the active [launch snapshot](DESTINATIONS.md#authority-and-observation). A pending edit cannot change it. Each publication checks the selected recipient and replay filters by its exact reference. A managed stop shuts down PostgreSQL, ending the stream through the owned listener. Reconnect uses the ready runtime and requires the receiver again. The client still owns cancellation and its saved cursor.
 
 The released [extension API](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/advanced/extensions.md)
 and [custom method API](https://github.com/modelcontextprotocol/typescript-sdk/blob/afbf9de8303246c7af7a60fa5baa5c85fe6e20db/docs/advanced/custom-methods.md)
@@ -97,6 +99,7 @@ Longer intervals use successive waits without restricting the granted interval. 
 Real isolated PostgreSQL 18.7, pg-boss 12.41.0 and Eve public tools produced the tested originals.
 The real SDK 2.5 stdio client observed discovery, active, event, heartbeat, cancellation and reconnect.
 Original IDs, text, times and replay cursors matched. Null bootstrap skipped existing history.
+Two concurrent clients shared one local destination ID under different connections. Each received and replayed only its selected original. The second refused the first cursor. Two generated commands separately reached active and heartbeat in a managed installation. Stopping Jobber closed an active stream. After withdrawing one receiver, rebuilding and restarting, its old command refused startup while its sibling subscribed again.
 Public reads retained `published` and no host acceptance after stream calls resolved.
 Two real public publication transactions waited behind the native counter lock, then obtained consecutive positions.
 Rollback preserved the head, and same-intent persistence reused the actual original and position.

@@ -8,10 +8,10 @@ Hermes delivery remains experimental. Check each conversation and receiver separ
 ## 1. Select the native conversation
 
 Read the installed Hermes version and its selected home/profile.
-The implementation research covers Hermes v1.0.0. Check the actual version before changing configuration.
+The implementation research covers Hermes v1.0.8. Check the actual version before changing configuration.
 Resolve a required upgrade with the user. Preserve existing configuration and services.
 
-Select the actual messaging platform, chat and optional thread with the user.
+For direct delivery, select the actual messaging platform, chat and optional thread with the user. For assistant work, confirm the intended processing and result policy.
 Use native conversation metadata or an exact reference the user retained.
 This route delivers into a Hermes-connected messaging conversation. It does not inject input into arbitrary Hermes CLI/Desktop sessions.
 
@@ -53,7 +53,19 @@ A project-only skill does not establish availability in a messaging conversation
 **Continue when:** The ordinary connection and actual caller skill are available, or their blocker is explicit.
 These checks do not establish notification delivery or a model-driven conversation.
 
-## 3. Bind the direct-delivery route
+## 3. Choose a route
+
+For same-Mac delivery, check the selected Hermes profile and set `platforms.webhook.extra.host` to `127.0.0.1`. The [native listener](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/gateway/platforms/webhook.py#L68-L84) defaults to all interfaces. Verify the effective port and prefix, usually `http://127.0.0.1:8644/webhooks/<route>` or `/p/<profile>/webhooks/<route>`. Keep the gateway running.
+
+Use a separate stable route and dedicated signing secret for each purpose. Choose `signature: generic` and keep the clock synchronized. Jobber uses Standard Webhooks with a base64 `whsec_` key or an existing raw UTF-8 secret. Never share the signing key with the MCP connection. A health check cannot verify the route mode.
+
+### Assistant processing
+
+For requested work, configure a normal agent route with the host’s instructions and `{message}` in its prompt. Let Hermes choose the model, tools and skills. Omit `deliver_only`, cron, coalescing and event filters. A message-only request has event type `unknown`. Verify result routing explicitly. Without `deliver`, results default to the log.
+
+Use [local assistant action setup](notifications.md#local-assistant-actions) with `kind` set to `hermes-action`. The receipt reports admission only. Verify processing and any output with the host. Continue to [recovery](#4-explain-receipts-and-recovery).
+
+### Direct delivery
 
 Inspect the actual webhook configuration under `platforms.webhook.extra.routes` in the selected Hermes home.
 Choose a named route for this conversation. Preserve other routes.
@@ -66,17 +78,15 @@ Set its native fields as follows:
 | `prompt` | The literal template `{message}` |
 | `deliver` | The selected connected messaging platform |
 | `deliver_extra.chat_id` | The fixed selected chat ID |
-| `deliver_extra.thread_id` | The fixed selected thread, when applicable |
-| `mirror_to_session` | `true` for native follow-up context |
+| `deliver_extra.thread_id` or `message_thread_id` | The fixed selected thread, when applicable |
+| `mirror_to_session` | Optional. Enable only if the owner trusts external posting content in user-role history. |
 
 Use a fixed chat/thread value rather than a payload template or mutable home-channel default.
 Keep this route free of filters, scripts, extra skills, cron and coalescing.
 It must deliver Jobber's complete authored text without another model pass.
 Inspect the effective route, including any `extra` settings that override outer settings.
 
-Use the route's configured HMAC secret, or its inherited private `WEBHOOK_SECRET`.
-Keep the same value in Jobber's selected private environment under a named variable.
-The signing key and the MCP Basic credential serve different connections.
+Have the user enter the route secret privately with `npm run setup -- --credential NAME` after adding the entry below. Replace `NAME` with its `secretEnv`.
 
 In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
 
@@ -111,7 +121,7 @@ Known failures before send remain pending for automatic recovery through the exi
 After the listener returns, recovery can retry the same original without manual polling.
 A lost response, `502` or `duplicate` leaves delivery uncertain.
 
-Hermes records duplicate IDs before sending and keeps that cache only in the running process.
+Hermes records direct IDs before sending. Its bounded disk ledger survives restart. Agent routes deduplicate admission separately.
 A duplicate response cannot prove that the earlier send succeeded.
 There is no native durable direct-delivery lookup in the inspected release.
 An uncertain original stays retained. The adapter reports that limitation instead of resending it automatically.
@@ -133,15 +143,16 @@ Then observe these native paths on the user's Hermes computer:
 3. Observe the update in the selected chat and thread without manual Jobber polling.
 4. Ask a follow-up and check the actual mirror context and valid Jobber invocation references.
 5. Make the listener unavailable, then observe automatic replay with the original identity and time.
-6. Inspect a real failed send, same-ID retry and gateway restart without assuming durable deduplication.
-7. Check missing mirror context and explicit stop using the selected native controls.
+6. Inspect a real failed send, same-ID retry and gateway restart. Check the direct ledger separately from agent admission.
+7. For an authorized action, match admission to the signed UUID and verify actual model use and any result in the intended chat.
+8. Check missing mirror context and explicit stop using the selected native controls.
 
 Record the actual version, profile, route, receipts, display and unresolved gaps.
 A direct send alone does not qualify scheduled Jobber behavior.
 
 ## Contract references
 
-- [Native webhooks](https://github.com/NousResearch/hermes-agent/blob/2e0157dd930767521e3f9ed1a7f61a7b59a0576d/website/docs/user-guide/messaging/webhooks.md) own routing, signatures and direct delivery.
+- [Native webhooks](https://hermesagent.com/docs/user-guide/messaging/webhooks) cover route selection, direct delivery and admission.
 - [Native MCP configuration](https://github.com/NousResearch/hermes-agent/blob/2e0157dd930767521e3f9ed1a7f61a7b59a0576d/website/docs/user-guide/features/mcp.md) owns headers, testing and reload.
 - [Native skill locations](https://github.com/NousResearch/hermes-agent/blob/2e0157dd930767521e3f9ed1a7f61a7b59a0576d/website/docs/user-guide/features/skills.md#external-skill-directories) own lookup and precedence.
 - [Implementation evidence](../../../notifications/HERMES.md) distinguishes observed checks, native source contracts and qualification gaps.

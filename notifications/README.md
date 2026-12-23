@@ -2,9 +2,7 @@
 
 [Linq existing-chat delivery](LINQ.md) uses the same original, attempt and recovery owner.
 
-[OpenClaw literal delivery](OPENCLAW.md) uses the same original/attempt store and worker.
-
-Hermes direct delivery uses the same original store. See [Hermes](HERMES.md) for its signed route, receipt limits and uncertain-send behavior.
+[OpenClaw](OPENCLAW.md) and [Hermes](HERMES.md) have separate destinations for direct delivery and assistant actions. An admitted action can still fail or finish silently.
 
 Claude session-scoped delivery uses the same original store. See [Claude Channels](CLAUDE.md) for its distinct confirmation and replay contract.
 
@@ -267,3 +265,11 @@ its response grows with the original and its attempts, not the whole notificatio
 [OpenCode](OPENCODE.md) uses client-only noReply ingress into the selected V1 session.
 [MCP Events](EVENTS.md) publishes retained originals through a separate modern stdio endpoint.
 Events publication is producer custody. It does not call the host-acceptance transition.
+
+## Local assistant webhooks
+
+The ordinary worker uses one POST per attempt. For [literal loopback addresses](https://nodejs.org/api/url.html#urlhostname), a single-origin [Undici 8.12.4 Client](https://github.com/nodejs/undici/blob/v8.12.4/docs/docs/api/Client.md) supplies the [fetch dispatcher](https://nodejs.org/api/globals.html#custom-dispatcher). With [environment proxy support](https://nodejs.org/api/cli.html#node_use_env_proxy1) enabled, default fetch reached the proxy port in a local refusal check. The scoped client reached each chosen port and closed with its attempt. Other network destinations retain normal proxy behavior, including older Hermes settings.
+
+[Redirects fail](https://developer.mozilla.org/en-US/docs/Web/API/Request/redirect) and the worker’s signal cancels the request. A [refused connection](https://nodejs.org/api/errors.html#common-system-errors) or cancellation before submission leaves the original pending. Response loss and unrecognized receipts preserve uncertainty. The worker reads the response once and retains native receipt or failure evidence with the attempt. Keep the database private. Routine logs omit credentials, headers and bodies. Each attempt costs linear work and temporary memory in message and response bytes. Host actions and downstream delivery have separate costs.
+
+[Local checks](../tests/notifications/README.md#assistant-receivers) exercised explicit selection, connection refusal and restart readback. All three webhook paths sent an authenticated request to an isolated local socket. Closing it after receipt without returning an answer left the outcome uncertain and reconciliation sent nothing else. These checks cannot establish admission, provider delivery, display or follow-up.
