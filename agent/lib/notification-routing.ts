@@ -1,3 +1,5 @@
+import { hash } from 'node:crypto';
+import { defineState } from 'eve/context';
 import { isChannel } from 'eve/channels';
 import type { HookContext } from 'eve/hooks';
 import schedulesChannel from '../channels/schedules';
@@ -15,7 +17,7 @@ export function isUnattendedSchedule(origin: { channel?: string; schedule?: obje
 
 interface RoutingContext {
   channel: HookContext['channel'];
-  session: { schedule?: HookContext['session']['schedule'] };
+  session: { schedule?: HookContext['session']['schedule']; turn?: HookContext['session']['turn'] };
 }
 export function scheduledNotificationSetting(context: RoutingContext) {
   const schedule = context?.session?.schedule;
@@ -42,13 +44,24 @@ export function scheduledNotificationSetting(context: RoutingContext) {
     message: 'This scheduled session has no matching task notification setting. Inspect the task and its scheduled channel context before creating a new update.' } };
 }
 
+// Only instructions for the deciding generation can establish this revision.
+// A concurrent list call may finish before the model has seen its output.
+// See ../../scheduling/NOTIFICATION-POLICY.md.
+const observed = defineState<{ turnId: string; revision: string | null } | null>('jobber.notification-guidance', () => null);
+const revision = (text: string) => hash('sha256', text, 'hex');
+
+export function observeGuidance(turnId: string, revision: string | null) {
+  observed.update(() => ({ turnId, revision }));
+}
+
 export async function currentGuidance() {
   try {
     const snapshot = await readNotificationPreferences(config.workspace);
-    return snapshot.available ? `Current editable notification guidance from ${snapshot.path}:\n\n${snapshot.content}`
-      : `${missingPreferences(snapshot.path).message} Earlier preference text in conversation history is not current guidance.`;
+    return snapshot.available
+      ? { guidance: `Current editable notification guidance from ${snapshot.path}:\n\n${snapshot.content}`, revision: revision(snapshot.content) }
+      : { guidance: `${missingPreferences(snapshot.path).message} Earlier preference text in conversation history is not current guidance.`, revision: null };
   } catch (error) {
-    return 'Current notification preferences could not be read: ' + (error instanceof Error ? error.message : String(error));
+    return { guidance: 'Current notification preferences could not be read: ' + (error instanceof Error ? error.message : String(error)), revision: null };
   }
 }
 
@@ -63,7 +76,7 @@ export async function notificationChoices(context: ConversationContext) {
   }));
   if (task.kind === 'scheduled' && task.notification.mode === 'specific')
     return { destinations, notification: task.notification };
-  return { destinations, guidance: await currentGuidance() };
+  return { destinations, guidance: (await currentGuidance()).guidance };
 }
 
 // Preserve a known request even if resolution later fails. Do no I/O and
@@ -88,5 +101,9 @@ export async function prepareNotificationRouting(context: RoutingContext, propos
   if (!preferences.available) return { blocker: missingPreferences(preferences.path) };
   if (!proposedRef) return { blocker: { code: 'destination_selection_required',
     message: 'Original retained but unsent. This task requires dynamic selection. Use current notification preferences and list_notification_destinations to choose an established destination for a new update.' } };
+  const decision = observed.get();
+  if (!decision || decision.turnId !== context.session.turn?.id || decision.revision !== revision(preferences.content))
+    return { blocker: { code: 'preferences_changed',
+      message: 'Original retained but unsent. The guidance for this choice changed or could not be verified. Check current preferences and choose again for a new update.' } };
   return { destinationRef: proposedRef };
 }

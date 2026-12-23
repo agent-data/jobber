@@ -70,14 +70,16 @@ export async function checkRouting({ preferences, initialGuidance, init, control
   assert.deepEqual(adaptive.task.notification, { mode: 'dynamic' });
   await control({ action: 'update', name, expression: { type: 'cron', cron: '0 11 * * *', timezone: 'UTC' } });
   assert.deepEqual((await daily(name)).origin, origin);
-  const { context, choices } = await probeOccurrence(name, 'dynamic');
+  const { context, choices, match } = await probeOccurrence(name, 'dynamic');
   assert.deepEqual(context.channel.metadata.origin, origin);
   assert.deepEqual(choices.destinations.filter(row => row.task_origin).map(row => row.destination_ref), [ref]);
   assert.ok(!choices.destinations.some(row => row.current_conversation));
   assert.ok(choices.guidance.includes(updated));
   const proposedRef = destinations[0].destination_ref;
   const route = (context, proposedRef) => call('routing_policy_probe', { context, proposedRef });
-  assert.equal((await route(context, proposedRef)).destinationRef, proposedRef);
+  assert.equal(match.unobserved.blocker?.code, 'preferences_changed');
+  assert.equal(match.changed.blocker?.code, 'preferences_changed');
+  assert.equal(match.current.destinationRef, proposedRef);
   writeFileSync(preferences, '');
   assert.equal((await route(context, proposedRef)).blocker.code, 'missing_preferences');
 

@@ -1,6 +1,6 @@
 import { defineHook } from 'eve/hooks';
 import { schedules } from 'eve/schedules';
-import { notificationChoices } from '../lib/notification-routing';
+import { currentGuidance, notificationChoices, observeGuidance, prepareNotificationRouting, scheduledNotificationSetting } from '../lib/notification-routing';
 import tasks from '../schedules/tasks';
 
 // Copied into the isolated check only. The native client sees the actual
@@ -19,6 +19,19 @@ export default defineHook({ events: {
         ctx.emitData('created-adaptive', adaptive.name);
       } catch (error) { ctx.emitData('creation-error', String(error)); }
     }
-    ctx.emitData('choices', JSON.parse(JSON.stringify(await notificationChoices(ctx))));
+    const choices = await notificationChoices(ctx);
+    ctx.emitData('choices', JSON.parse(JSON.stringify(choices)));
+    const task = scheduledNotificationSetting(ctx);
+    if (task.kind !== 'scheduled' || task.notification.mode !== 'dynamic') return;
+    const proposed = choices.destinations.find(row => !row.task_origin)?.destination_ref;
+    const unobserved = await prepareNotificationRouting(ctx, proposed);
+    // Replay the actual setup revision first, then the owner's current
+    // preferences. A sibling list must not replace the deciding revision.
+    observeGuidance(ctx.session.turn.id, process.env.PROBE_INITIAL_REVISION!);
+    await notificationChoices(ctx);
+    const changed = await prepareNotificationRouting(ctx, proposed);
+    observeGuidance(ctx.session.turn.id, (await currentGuidance()).revision);
+    const current = await prepareNotificationRouting(ctx, proposed);
+    ctx.emitData('guidance-match', JSON.parse(JSON.stringify({ unobserved, changed, current })));
   },
 } });

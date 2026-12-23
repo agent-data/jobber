@@ -79,6 +79,7 @@ export default defineTool({description:'Code-only public control qualification.'
 if(process.env.TASK_CHECK_SLICE==='routing'){
  assert.equal(process.env.TASK_CHECK_SESSION,'1','Routing requires the no-model hook.');
  assert.ok(!phone&&!config.notifications.destination,'Use isolated terminal sessions only.');
+ env.PROBE_INITIAL_REVISION=createHash('sha256').update(initialGuidance).digest('hex');
  cpSync(join(source,'tests/notifications/selection.ts'),join(project,'agent/hooks/selection.ts'));
 }
 if(process.env.TASK_CHECK_SESSION==='1'){
@@ -232,7 +233,8 @@ try{
    writeFileSync(join(evidence,'native-stream-'+job.id+'.json'),JSON.stringify(stream,null,2)+'\n');
    await store.boss.complete('eve.occurrence',job.id);
    const choices=stream.find(event=>event.type==='data.emitted'&&event.data.kind==='choices')?.data.value;
-   return {context:captured,choices};
+   const match=stream.find(event=>event.type==='data.emitted'&&event.data.kind==='guidance-match')?.data.value;
+   return {context:captured,choices,match};
   }finally{await store.close();}
  }
  const phoneControl=input=>call('default_probe_controls',input,'linq');
