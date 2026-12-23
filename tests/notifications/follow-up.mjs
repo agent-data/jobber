@@ -17,9 +17,29 @@ test('follow-up context describes the actual accepted original without claiming 
   assert.equal(context.length, 1);
   assert.ok(context[0].includes(original.id));
   assert.ok(context[0].includes(JSON.stringify(original.message)));
-  assert.match(context[0], /client_reported_processing/);
+  const cutoff = alert => new Date(Date.parse(alert.created_at) - 1).toISOString();
+  if (original.destination.kind === 'telegram') {
+    // Supply two genuine accepted originals from this same paired topic.
+    const earlier = JSON.parse(readFileSync(process.env.NOTIFICATION_CHECK_EARLIER_TELEGRAM, 'utf8'));
+    assert.equal(earlier.delivery, 'accepted');
+    assert.equal(earlier.destination_ref, original.destination_ref);
+    assert.ok(Date.parse(earlier.created_at) < Date.parse(original.created_at));
+    for (const alert of [original, earlier]) {
+      const parts = alert.attempts.filter(event => event.kind === 'telegram_part');
+      assert.ok(parts.length);
+      for (const { details } of parts) {
+        const reply = { ...input, telegramMessageId: details.messageId };
+        const [matched] = await notificationFollowUpContext(reply);
+        assert.deepEqual(await notificationFollowUpContext({ ...reply, before: cutoff(alert) }), []);
+        assert.ok(matched.includes(alert.id));
+        assert.ok(matched.includes(JSON.stringify(alert.findings)));
+      }
+    }
+  } else {
+    assert.match(context[0], /client_reported_processing/);
+    assert.deepEqual(await notificationFollowUpContext({ ...input, before: cutoff(original) }), []);
+  }
   assert.match(context[0], /does not establish that the user received or read/);
-  assert.deepEqual(await notificationFollowUpContext({ ...input, before: new Date(new Date(original.created_at).getTime() - 1).toISOString() }), []);
   await assert.rejects(notificationFollowUpContext({ ...input, authority: { destination: null, linq: null } }));
   if (process.env.NOTIFICATION_CHECK_CONTEXT_RESULT)
     writeFileSync(process.env.NOTIFICATION_CHECK_CONTEXT_RESULT, JSON.stringify({ context, sourceOriginal: original }, null, 2) + '\n');

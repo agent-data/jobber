@@ -117,8 +117,12 @@ Recovery keyset-pages only selected nonaccepted/nonpublished IDs and rechecks un
 lock. Unresolved rows create no jobs/attempts and do not count as pending. The new
 `notification_pending_v3` partial predicate matches those literal query conditions.
 Accepted follow-up lookup uses `(destination_ref,created_at DESC,id DESC) WHERE
-delivery='accepted'`, current authority, and an inbound-time upper bound; it returns
-only the most recently authored accepted original plus its existing factual evidence.
+delivery='accepted'`, current authority and an inbound-time upper bound. Unquoted
+questions retrieve the most recently authored accepted original and its factual
+evidence. A Telegram reply adds a [receipt check](https://www.postgresql.org/docs/18/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS)
+on the accepted attempt using [the message ID](https://www.postgresql.org/docs/18/functions-json.html)
+as a [bound parameter](https://node-postgres.com/features/queries#parameterized-query).
+Matching an old part can visit earlier originals in that destination.
 It never presents a pending/uncertain original as seen or scans transcripts.
 [PostgreSQL partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html),
 [multicolumn ordering](https://www.postgresql.org/docs/18/indexes-multicolumn.html).

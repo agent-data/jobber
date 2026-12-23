@@ -73,6 +73,12 @@ finishes the test process after all tests settle; it predates the qualified Node
 No real Linq accepted original is currently available; actual phone follow-up remains
 separate live qualification. `NOTIFICATION_CHECK_CONTEXT_RESULT` saves its evidence.
 
+For Telegram, supply the latest accepted public readback for one paired chat and
+topic. Also set `NOTIFICATION_CHECK_EARLIER_TELEGRAM` to a different, earlier
+accepted readback in the same destination. Use one multipart result to verify
+each stored message ID. The check reads the original findings for each part.
+Only the owner-led reply journey can verify what Telegram forwards to Eve.
+
 ## Assistant receivers
 
 Use the same isolated, authenticated tools-only project. Set `ASSISTANT_RECEIVER_RESULT` to a new private path. Use owner-authored local test settings only. Leave `NOTIFICATION_CHECK_RESULT` unset. Never run these diagnostics against real accounts or a personal installation.

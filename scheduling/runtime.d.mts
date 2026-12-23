@@ -27,7 +27,7 @@ export function observeLinqDestination(input: {
   authority: import('../notifications/destination.mjs').NotificationAuthority;
   source: 'verified_inbound'; pendingId?: string; observedAt: string; messageId: string; protocol?: string;
 }): Promise<string>;
-export function latestAcceptedNotification(input: {destinationRef: string; before: string; authority: import('../notifications/destination.mjs').NotificationAuthority}): Promise<unknown>;
+export function latestAcceptedNotification(input: {telegramMessageId?: number; destinationRef: string; before: string; authority: import('../notifications/destination.mjs').NotificationAuthority}): Promise<unknown>;
 
 type TerminalDestination = import('../notifications/destination.mjs').TerminalDestination;
 export function terminalBindings(): Promise<{

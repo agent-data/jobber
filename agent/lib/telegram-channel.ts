@@ -22,7 +22,8 @@ const message = z.object({
   from: user.optional(), text: z.string().optional(), caption: z.string().optional(),
   message_thread_id: z.int().optional(), is_topic_message: z.boolean().optional(),
   photo: z.array(z.object({ file_id: z.string() })).optional(), document: z.object({ file_id: z.string() }).optional(),
-  reply_to_message: z.object({ from: user.optional() }).optional(),
+  reply_to_message: z.object({ message_id: z.int().optional(), from: user.optional() }).optional(),
+  external_reply: z.object({}).optional(), quote: z.object({}).optional(), reply_to_story: z.object({}).optional(),
 });
 const updateSchema = z.object({
   update_id: z.int().nonnegative(), message: message.optional(),
@@ -73,8 +74,14 @@ async function dispatch(bot: Bot, update: Update, request: Request, args: Args, 
     if (!sender || sender.is_bot) return { reason: 'private_sender_missing' };
     const access = await (await telegramAccess()).access(bot, String(sender.id), chat, topic);
     if (!access.allowed) return { reason: 'private_not_paired' };
-    if (access.ref && !callback) {
-      try { context.push(...await notificationFollowUpContext({ destinationRef: access.ref, before, authority: runtimeNotifications() })); }
+    // A quote can identify an older part. Never substitute a different
+    // notification for an external or unidentified reply. See docs/telegram.md.
+    const replyId = item.reply_to_message?.message_id;
+    const quoted = item.reply_to_message || item.quote;
+    if (access.ref && !callback && !item.external_reply && !item.reply_to_story && (!quoted || (replyId && replyId > 0))) {
+      try { context.push(...await notificationFollowUpContext({
+        destinationRef: access.ref, before, authority: runtimeNotifications(), telegramMessageId: replyId,
+      })); }
       catch { console.warn(JSON.stringify({ event: 'telegram.context.unavailable', connection: bot.id, updateId: update.update_id })); }
     }
   }

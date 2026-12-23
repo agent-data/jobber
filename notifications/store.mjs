@@ -194,12 +194,16 @@ export function notificationStore({ pool, boss }) {
         reason: 'Legacy originals require their prior single authorized recipient. Jobs and attempts were left unchanged.' });
       return queues;
     },
-    async latestAccepted({ destinationRef, before, authority }) {
+    async latestAccepted({ destinationRef, before, authority, telegramMessageId }) {
       const destination = await destinations.resolve(destinationRef, authority);
       if (!destination) return null;
-      const { rows: [row] } = await pool.query(`SELECT id FROM jobber_notification.originals
+      const { rows: [row] } = await pool.query(`SELECT id FROM jobber_notification.originals o
         WHERE destination_ref=$1 AND delivery='accepted' AND created_at<=$2::timestamptz
-        ORDER BY created_at DESC,id DESC LIMIT 1`, [destinationReference(destination),before]);
+          AND ($3::text IS NULL OR EXISTS (
+            SELECT 1 FROM jobber_notification.events e
+            WHERE e.attempt_id=o.current_attempt AND e.kind='telegram_part' AND e.details->>'messageId'=$3::text
+          ))
+        ORDER BY created_at DESC,id DESC LIMIT 1`, [destinationReference(destination),before,telegramMessageId ?? null]);
       return row ? this.get({ id: row.id }) : null;
     },
     async begin(job) {
