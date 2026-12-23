@@ -22,10 +22,10 @@ export function hermesEndpoint(destination) {
   // This identity is retained with originals. Credentials belong in the private environment.
   if (url.username || url.password)
     throw new Error('Keep Hermes credentials in the private environment, referenced by secretEnv. The retained webhookUrl cannot contain credentials.');
-  const match = url.pathname.match(/\/webhooks\/([^/]+)$/);
+  const match = url.pathname.match(/(?:\/p\/([^/]+))?\/webhooks\/([^/]+)$/);
   if (!match) throw new Error('Use the native Hermes /webhooks/<route> URL, including its profile prefix when applicable.');
-  const profile = url.pathname.match(/\/p\/([^/]+)\/webhooks\/[^/]+$/)?.[1];
-  return { url, route: decodeURIComponent(match[1]),
+  const [, profile, route] = match;
+  return { url, prefix: url.pathname.slice(0, match.index), route: decodeURIComponent(route),
     ...(profile === undefined ? {} : { profile: decodeURIComponent(profile) }) };
 }
 

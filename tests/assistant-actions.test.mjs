@@ -63,6 +63,21 @@ test('a single Hermes route cannot promise both finished delivery and an assista
   assert.throws(() => notificationSettings({ destination, destinations: [action] }), /separate Hermes routes/);
 });
 
+test('a fixed Hermes route can identify only one platform, chat and topic', () => {
+  const direct = { kind: 'hermes', chatId: 'private-address', platform: 'telegram',
+    webhookUrl: 'http://127.0.0.1:8080/p/work/webhooks/display', secretEnv: 'JOBBER_HERMES_DIRECT' };
+  for (const edit of [{ chatId: 'selected' }, { threadId: 'topic' }, { platform: 'signal' }]) {
+    const different = { ...direct, ...edit, connectionId: 'mcp:hermes', secretEnv: 'JOBBER_OTHER' };
+    for (const url of [direct.webhookUrl, direct.webhookUrl.replace('work/webhooks/d', '%77ork/webhooks/%64')]) {
+      const alias = { ...different, webhookUrl: url };
+      assert.throws(() => notificationSettings({ destination: direct, destinations: [alias] }), /separate Hermes routes/);
+      assert.throws(() => notificationSettings({ destinations: [alias, direct] }), /separate Hermes routes/);
+    }
+    for (const url of [direct.webhookUrl + '-other', direct.webhookUrl.replace('work', 'home')])
+      assert.doesNotThrow(() => notificationSettings({ destination: direct, destinations: [{ ...different, webhookUrl: url }] }));
+  }
+});
+
 test('actions use ordinary private local hooks and preserve the host’s own instructions', () => {
   for (const action of actions) {
     assert.deepEqual(notificationDestination(action), action);

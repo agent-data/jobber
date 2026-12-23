@@ -166,11 +166,15 @@ export function notificationSettings(settings = {}) {
     // Hermes selects deliver_only on the route before returning any receipt.
     // A mismatched receipt would be too late to prevent a model run.
     if (item.kind === 'hermes' || item.kind === 'hermes-action') {
-      const route = new URL(item.webhookUrl);
-      const key = route.origin + route.pathname;
-      if (hermesRoutes.has(key) && hermesRoutes.get(key) !== item.kind)
+      const { url, prefix, profile, route } = hermesEndpoint(item);
+      const key = JSON.stringify([url.origin, prefix, profile, route]);
+      const prior = hermesRoutes.get(key);
+      if (prior && prior.kind !== item.kind)
         throw new Error('Use separate Hermes routes for direct delivery and assistant actions.');
-      hermesRoutes.set(key, item.kind);
+      if (prior && item.kind === 'hermes' && (prior.platform !== item.platform ||
+          prior.chatId !== item.chatId || prior.threadId !== item.threadId))
+        throw new Error('Use separate Hermes routes for different platforms, chats or topics.');
+      hermesRoutes.set(key, item);
     }
     const ref = destinationReference(item);
     if (seen.has(ref)) throw new Error('Keep one configuration per recipient. Repair the existing destination instead of duplicating it.');
