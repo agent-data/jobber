@@ -49,11 +49,22 @@ export function pgBossScheduleProvider({boss,pool,queue}) {
   };
   // One checked-out client owns BEGIN, provider rows, native {db} operations and COMMIT.
   // ON CONFLICT arbitrates concurrent receipt ownership; a separate public call is new intent.
-  async function mutate(context,kind,operation) {
+  async function transaction(operation) {
     const client=await pool.connect();
     let failure;
     try {
       await client.query('BEGIN');
+      const outcome=await operation(client);
+      await client.query('COMMIT');
+      return outcome;
+    }catch(error){
+      failure=error;
+      try{await client.query('ROLLBACK');}catch(rollbackError){throw new AggregateError([error,rollbackError],'Schedule operation failed and rollback also failed.');}
+      throw error;
+    }finally{client.release(failure);}
+  }
+  async function mutate(context,kind,operation) {
+    return transaction(async client=>{
       const keys=[...scope(context),context.operationId];
       const claim=await client.query(`INSERT INTO jobber_schedule.schedule_operations
         (application,collection,namespace,operation_id,kind) VALUES ($1,$2,$3,$4,$5)
@@ -71,13 +82,44 @@ export function pgBossScheduleProvider({boss,pool,queue}) {
         await client.query(`UPDATE jobber_schedule.schedule_operations SET result=$5::jsonb
           WHERE application=$1 AND collection=$2 AND namespace=$3 AND operation_id=$4`,[...keys,JSON.stringify(outcome)]);
       }
-      await client.query('COMMIT');
       return outcome;
-    }catch(error){
-      failure=error;
-      try{await client.query('ROLLBACK');}catch(rollbackError){throw new AggregateError([error,rollbackError],'Schedule operation failed and rollback also failed.');}
-      throw error;
-    }finally{client.release(failure);}
+    });
+  }
+
+  // Only an authenticated startup ownership read supplies legacyTask. The
+  // old app is stopped. Keep the original transport key for already admitted
+  // jobs and native recurrences. See DAILY-WAKE-UP.md for the upgrade boundary.
+  async function shareExistingTasks(context,legacyTask){
+    await transaction(async client=>{
+      const keys=scope(context);
+      const {rows:other}=await client.query(`SELECT namespace FROM jobber_schedule.schedule_defaults
+        WHERE application=$1 AND collection=$2 AND namespace<>$3 AND purpose='daily-wake-up'`,keys);
+      if(other.length)throw new Error('Another schedule namespace owns a heartbeat. Verify the original installation before initializing.');
+      const {rows}=await client.query(`SELECT id,payload->'eve' AS identity,
+          payload#>'{envelope,principal}' AS principal,payload#>>'{envelope,scope}' AS scope
+        FROM jobber_schedule.schedule_definitions WHERE application=$1 AND collection=$2
+          AND namespace<>$3 FOR UPDATE`,keys);
+      const moved=[];
+      for(const row of rows){
+        if(!legacyTask(row.principal,row.scope))continue;
+        if(row.identity?.application!==keys[0]||row.identity.collection!==keys[1]||row.identity.version!==3)
+          throw new Error('Cannot verify the application and collection for an earlier schedule. Check the original installation.');
+        moved.push(row.id);
+      }
+      if(moved.length)await client.query(`UPDATE jobber_schedule.schedule_definitions
+        SET previous_namespace=namespace,namespace=$3
+        WHERE application=$1 AND collection=$2 AND namespace<>$3 AND id=ANY($4::uuid[])`,[...keys,moved]);
+    });
+  }
+
+  // A queued job is immutable. Only the self-control handle follows the
+  // definition to its new namespace, never a task with a similar label.
+  async function resolveAssignment(job){
+    const raw=scheduleDelivery(job);
+    const {rows:[row]}=await pool.query(`SELECT state,namespace FROM jobber_schedule.schedule_definitions
+      WHERE id=$1 AND application=$2 AND collection=$3 AND name=$4
+        AND (namespace=$5 OR previous_namespace=$5)`,[raw.occurrence.scheduleId,raw.application,raw.collection,raw.occurrence.name,raw.namespace]);
+    return {input:row?{...raw,namespace:row.namespace}:raw,eligible:Boolean(row&&(job.data.mode==='manual'||row.state==='active'))};
   }
   async function schedule(row,db){
     await boss.schedule(queue,row.expression.cron,envelope(row,'automatic'),{
@@ -230,7 +272,8 @@ export function pgBossScheduleProvider({boss,pool,queue}) {
     // This application-owned alias is separate from Eve's retry operation IDs.
     // Keep its original identity after deletion; initialization must not resurrect
     // a deliberately removed default. The caller reads current state through Eve.
-    async readDailyWakeUpOwnership(context){
+    async readDailyWakeUpOwnership(context,legacyTask){
+      if(legacyTask)await shareExistingTasks(context,legacyTask);
       const {rows}=await pool.query(`SELECT creation,removed_at FROM jobber_schedule.schedule_defaults
         WHERE application=$1 AND collection=$2 AND namespace=$3 AND purpose=$4`,[...scope(context),'daily-wake-up']);
       if(rows.length===0)return null;
@@ -281,17 +324,16 @@ export function pgBossScheduleProvider({boss,pool,queue}) {
           application text NOT NULL, collection text NOT NULL, namespace text NOT NULL,
           purpose text NOT NULL, creation jsonb,
           PRIMARY KEY(application,collection,namespace,purpose));
+        ALTER TABLE jobber_schedule.schedule_definitions ADD COLUMN IF NOT EXISTS previous_namespace text;
         ALTER TABLE jobber_schedule.schedule_defaults ADD COLUMN IF NOT EXISTS removed_at timestamptz;`);
     },
     async savedJob(id){const rows=await boss.findJobs(queue,{id});return rows[0]??null;},
+    async delivery(job){return (await resolveAssignment(job)).input;},
     async verifyDelivery(input){
       const job=await this.savedJob(input.occurrence.executionId);
-      if(!job||job.state!=='active'||!isDeepStrictEqual(scheduleDelivery(job),input))return false;
-      const {rows:[row]}=await pool.query(`SELECT id,state,application,collection,namespace,name
-        FROM jobber_schedule.schedule_definitions WHERE id=$1`,[job.data.scheduleId]);
-      return Boolean(row&&row.application===input.application&&row.collection===input.collection&&
-        row.namespace===input.namespace&&row.name===input.occurrence.name&&
-        (job.data.mode==='manual'||row.state==='active'));
+      if(!job||job.state!=='active')return false;
+      const current=await resolveAssignment(job);
+      return current.eligible&&isDeepStrictEqual(current.input,input);
     },
   };
 }

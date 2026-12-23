@@ -1,6 +1,6 @@
 import { PgBoss } from 'pg-boss';
 import { Pool } from 'pg';
-import { pgBossScheduleProvider, scheduleDelivery, validateScheduleExpression } from './pgboss.mjs';
+import { pgBossScheduleProvider, validateScheduleExpression } from './pgboss.mjs';
 import { runtimeNotifications } from '../notifications/destination.mjs';
 import { notificationStore } from '../notifications/store.mjs';
 import { isDailyWakeUpInitialization, captureDailyWakeUpOwnership } from './daily-wake-up.mjs';
@@ -50,7 +50,7 @@ async function storage() {
 export const provider = Object.fromEntries(['create','get','list','update','enable','disable','invoke','delete']
   .map(method => [method, async (...args) => {
     const adapter=(await storage()).adapter;
-    if (method === 'list') await captureDailyWakeUpOwnership(() => adapter.readDailyWakeUpOwnership(args[0]));
+    if (method === 'list') await captureDailyWakeUpOwnership(legacyTask => adapter.readDailyWakeUpOwnership(args[0], legacyTask));
     return method==='create'&&isDailyWakeUpInitialization()
       ? adapter.initializeDailyWakeUp(...args) : adapter.provider[method](...args);
   }]));
@@ -63,8 +63,9 @@ export async function validateNotificationDestination(ref) {
 }
 export async function schedulerReady() { return { queue, policy: (await (await storage()).boss.getQueue(queue)).policy }; }
 export async function persistedDelivery(id) {
-  const job = await (await storage()).adapter.savedJob(id);
-  return job ? { input: scheduleDelivery(job), finalAttempt: job.retryCount >= job.retryLimit } : null;
+  const { adapter } = await storage();
+  const job = await adapter.savedJob(id);
+  return job ? { input: await adapter.delivery(job), finalAttempt: job.retryCount >= job.retryLimit } : null;
 }
 export async function verifyDelivery(input) { return (await storage()).adapter.verifyDelivery(input); }
 export async function persistNotification(input) {

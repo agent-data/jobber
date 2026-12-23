@@ -1,7 +1,4 @@
-import { createHash } from 'node:crypto';
-import type { SessionAuthContext } from 'eve/context';
 import { defaultLinqAuth, type LinqChannelConfig } from 'eve/channels/linq';
-import type { ScheduleAuthResult, SchedulePrincipalReference } from 'eve/schedules';
 import { config } from './config';
 import { observeLinqDestination } from '../../scheduling/runtime.mjs';
 import { notificationFollowUpContext } from '../../notifications/follow-up.mjs';
@@ -11,18 +8,6 @@ type LinqEnrollment = { ownerId: string; line: string };
 // Enrollment follows the existing built-settings lifecycle. See docs/linq.md.
 function enrollment(): LinqEnrollment | null {
   return config.linq ?? null;
-}
-
-// Eve's native principal identifies the sender, but omits the receiving line.
-function enrollmentBinding(owner: LinqEnrollment) {
-  return createHash('sha256').update(JSON.stringify([owner.ownerId, owner.line])).digest('hex');
-}
-
-export function enrolledHeartbeatOwner(caller: SessionAuthContext | null) {
-  const owner = enrollment();
-  return owner !== null && caller?.principalType === 'user' && caller.authenticator === 'linq-message'
-    && caller.issuer === 'linq' && caller.principalId === `linq:${owner.ownerId}` && caller.subject === owner.ownerId
-    && caller.attributes.jobberEnrollment === enrollmentBinding(owner);
 }
 
 export const authorizeLinqMessage: NonNullable<LinqChannelConfig['onMessage']> = async ({ thread }, message) => {
@@ -46,8 +31,7 @@ export const authorizeLinqMessage: NonNullable<LinqChannelConfig['onMessage']> =
   if (line !== owner.line) return deny(line == null ? 'line_identity_missing' : 'line_not_enrolled');
   const chatId = raw?.chat?.id;
   if (typeof chatId !== 'string' || !chatId) return deny('conversation_identity_missing');
-  const sender = defaultLinqAuth(message);
-  const auth = { ...sender, attributes: { ...sender.attributes, jobberEnrollment: enrollmentBinding(owner) } };
+  const auth = defaultLinqAuth(message);
   const authority = { destination: null, linq: owner };
   let stage = 'binding';
   try {
@@ -67,12 +51,3 @@ export const authorizeLinqMessage: NonNullable<LinqChannelConfig['onMessage']> =
     return { auth };
   }
 };
-
-// Eve stores identity, then resolves authority on each scheduled attempt.
-// Preserve its Linq provenance instead of substituting the local HTTP identity.
-export function currentLinqScheduleCreator(principal: SchedulePrincipalReference): ScheduleAuthResult {
-  const owner = enrollment();
-  if (!owner || principal.type !== 'user' || principal.authenticator !== 'linq-message' || principal.issuer !== 'linq'
-      || principal.subject !== owner.ownerId || principal.principalId !== `linq:${owner.ownerId}`) return null;
-  return { attributes: {} };
-}

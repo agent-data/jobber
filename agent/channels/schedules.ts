@@ -24,9 +24,7 @@ export default defineChannel<TaskNotificationContext | undefined, void, TaskNoti
       const auth = await routeAuth(request, localAuthentication);
       if (auth instanceof Response) return auth;
       const params = new URL(request.url).searchParams;
-      if (!params.has('name')) return Response.json(await invokeTool('daily_wake_up', { operation: 'heartbeat' }, {
-        auth: { ...auth, attributes: { ...auth.attributes, heartbeatRoute: 'inspect' } },
-      }));
+      if (!params.has('name')) return Response.json(await invokeTool('daily_wake_up', { operation: 'heartbeat' }, { auth }));
       return Response.json(await invokeTool('daily_wake_up', {
         operation: 'get', name: params.get('name'), kind: params.get('kind') ?? undefined,
       }, { auth }));

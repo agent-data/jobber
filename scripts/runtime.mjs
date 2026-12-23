@@ -38,8 +38,7 @@ async function dailyWakeUp(url, method) {
   if (!response.ok) throw new Error(`Wake-up ${method === 'POST' ? 'initialization' : 'read'} failed: HTTP ${response.status}. Inspect the Eve log.`);
   const result = await response.json();
   if (result.outcome !== 'completed') throw new Error(`Wake-up operation ${result.outcome}: ${JSON.stringify(result.error ?? result.reason)}. Inspect the Eve log.`);
-  const { ownerScope, ...view } = result.output;
-  return view;
+  return result.output;
 }
 async function health(url, headers) {
   try {
