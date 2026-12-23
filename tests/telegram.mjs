@@ -64,6 +64,33 @@ test('a replay gets its own Eve admission but consumes the input once per regist
   assert.equal(requests.length, 0);
 });
 
+test('Telegram handoff and native Eve stay on loopback even with a conflicting proxy exemption', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { createServer } = await import('node:net');
+  const { once } = await import('node:events');
+  const ports = [createServer(), createServer()];
+  const listening = ports.map(server => once(server.listen(0, '127.0.0.1'), 'listening'));
+  await Promise.all(listening);
+  const [target, proxy] = ports.map(server => server.address().port);
+  await Promise.all(ports.map(server => server[Symbol.asyncDispose]()));
+
+  // Both ports are closed. Compare actual connect failures without any
+  // Telegram payload, credentials or simulated response.
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { Client } from 'eve/client';
+    import { forwardTelegram } from './scripts/telegram-handoff.mjs';
+    const endpoint = new URL('http://127.0.0.1:${target}');
+    const refused = error => error.cause?.code === 'ECONNREFUSED' && error.cause.port === ${target};
+    await assert.rejects(forwardTelegram(endpoint, undefined, '', AbortSignal.timeout(2000)), refused);
+    await import('./scripts/settings.mjs');
+    await assert.rejects(new Client({ baseUrl: endpoint.href }).info(), refused);
+    assert.ok(process.env.no_proxy.split(',').includes('localhost'));
+  `], { encoding: 'utf8', timeout: 8000, env: { PATH: process.env.PATH, JOBBER_HOME: process.env.PROBE_DIRECTORY,
+    NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:' + proxy, NO_PROXY: '127.0.0.1', no_proxy: 'localhost' } });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('a poller without verified launch inputs exits without contacting Telegram', async () => {
   const { spawnSync } = await import('node:child_process');
   const result = spawnSync(process.execPath, ['scripts/telegram-poller.mjs'], {

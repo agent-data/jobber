@@ -2,6 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { telegramRequest, TelegramIssue } from '../notifications/telegram-api.mjs';
 import { channelRegistration } from './channel-registrations.mjs';
+import { forwardTelegram } from './telegram-handoff.mjs';
 import { ownedProcess } from './process-identity.mjs';
 
 const shutdown = new AbortController();
@@ -53,15 +54,10 @@ async function poll({ account, eve, receipt, owner }) {
         const id = update?.update_id;
         if (!Number.isSafeInteger(id) || id < 0 || !ownedProcess(eve.process, receipt))
           throw new TelegramIssue('Cannot verify the update or Eve owner. Confirmation withheld.');
-        const response = await fetch(endpoint, {
-          method: 'POST', redirect: 'error', body: JSON.stringify(update),
-          headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
-          signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
-        });
-        const result = await response.json();
+        const { ok, result } = await forwardTelegram(endpoint, update, secret, signal);
         if (result?.reason === 'sign_in_uncertain')
           throw new TelegramIssue('Telegram sign-in submission is uncertain. Check the original request before restarting.');
-        if (!response.ok || result?.botId !== botId || result.updateId !== id || result.handled !== true ||
+        if (!ok || result?.botId !== botId || result.updateId !== id || result.handled !== true ||
             !result.reason || (result.reason === 'admitted' && !result.deliveryId))
           throw new TelegramIssue('Eve handoff unconfirmed. Check the Telegram outcome in the Eve log.');
         offset = id + 1;

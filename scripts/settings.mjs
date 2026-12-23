@@ -14,6 +14,13 @@ export const envPath = join(home, '.env');
 const processKeys = new Set(Object.keys(process.env));
 export const fromShell = key => processKeys.has(key);
 if (existsSync(envPath)) process.loadEnvFile(envPath);
+// Native Eve 1.11 and Linq clients use default fetch. Keep authenticated
+// supervisor calls and inherited child traffic to Jobber on the Mac.
+// https://nodejs.org/api/http.html#built-in-proxy-support
+const bypass = process.env.no_proxy ?? process.env.NO_PROXY ?? '';
+const hosts = bypass.split(/[,\s]+/);
+const local = hosts.includes('*') || hosts.includes('127.0.0.1') ? bypass : [bypass, '127.0.0.1'].filter(Boolean).join(',');
+process.env.no_proxy = process.env.NO_PROXY = local;
 process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== undefined);
 
 // Eve loads project files after Jobber has resolved the process and private
