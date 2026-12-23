@@ -18,6 +18,7 @@ export function getNotification(input: { id?: string; sessionId: string; turnId:
 export function requiredRuntime(name: string): string;
 
 export function listNotificationDestinations(): Promise<unknown[]>;
+export function selectedLinqChat(selectionId: string): Promise<{ ownerId: string; chatId: string } | null>;
 export function observeLinqDestination(input: {
   destination: import('../notifications/destination.mjs').LinqDestination;
   authority: import('../notifications/destination.mjs').NotificationAuthority;

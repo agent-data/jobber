@@ -25,11 +25,11 @@ The default branch still contains the [job-search plugin](https://github.com/age
 
 - Install [Git](https://git-scm.com/downloads), [Node.js 24 or 26 with npm](https://nodejs.org/en/download), and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow space for local PostgreSQL and memory model downloads.
 - Get an API key for OpenAI, Anthropic, or Vercel AI Gateway. Managed memory needs an OpenAI or Anthropic key and uses a separate model. You can also connect an existing Hindsight service.
-- Get a job search API key from your [agent-data dashboard](https://agent-data.motie.dev/). For iMessage, [prepare your Linq line](docs/linq.md#prepare-the-line) first.
+- Get a job search API key from your [agent-data dashboard](https://agent-data.motie.dev/). For iMessage or SMS, [prepare your Linq line](docs/linq.md#prepare-the-line) first.
 
 Jobber’s tools run with your operating system permissions. Jobber stores credentials in plaintext under `~/.jobber` by default. Protect that directory and the checkout, including local logs and traces.
 
-Model and memory providers can process conversation details. Job searches send criteria to agent-data. Linq handles phone numbers and messages for iMessage. These services can charge for use, even on [quiet background checks](docs/heartbeat-costs.md).
+Model and memory providers can process conversation details. Job searches send criteria to agent-data. Linq handles phone numbers and messages for iMessage and SMS. These services can charge for use, even on [quiet background checks](docs/heartbeat-costs.md).
 
 ### Install the preview
 
@@ -72,9 +72,9 @@ If setup stops early, follow the reported next action. Repeat setup in the same 
 | Channel | How to start |
 | --- | --- |
 | [Terminal](docs/terminal.md) | Run `npm run connect`. Save the session ID. Use `npm run connect -- --session ID` to return to that conversation. |
-| [iMessage](docs/linq.md) | Use an existing Linq account, API key, and iMessage line. After verification, check `listener.ready` is `true` and send a new direct message from your enrolled phone. |
+| [iMessage or SMS](docs/linq.md) | Choose an assigned Linq line and your direct chat. Check its listener and update destination in `npm run status`. Send a message to check for a visible reply. |
 
-Jobber registers each interactive terminal session for updates. It also runs the listener for your enrolled iMessage chat. A reply alone cannot prove a background update arrived. See [other integrations](skills/jobber-setup/references/notifications.md) for host-specific requirements. End-to-end delivery on those hosts remains unverified.
+Jobber registers each interactive terminal session and your chosen Linq chats for updates. A reply alone cannot prove a background update arrived. See [other integrations](skills/jobber-setup/references/notifications.md) for host-specific requirements. End-to-end delivery on those hosts remains unverified.
 
 ## Background updates
 

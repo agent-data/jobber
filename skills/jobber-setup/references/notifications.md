@@ -4,7 +4,7 @@ Use this reference for destination selection, delivery preferences, startup requ
 
 ## 1. Establish the intended destination
 
-A [terminal connection](../../../docs/terminal.md) establishes its session as a destination. [iMessage enrollment](linq.md) establishes the verified direct conversation when Jobber starts. Neither needs a separate notification address. Ask Jobber to list the available destinations.
+A [terminal connection](../../../docs/terminal.md) establishes its session as a destination. [Linq setup](linq.md) uses the chosen direct conversation on each line. A pending choice needs a matching ordinary direct message. Neither needs a separate notification address. Ask Jobber to list the available destinations.
 
 For another host, check its nonsecret connection metadata. Preserve an explicit user choice. Otherwise, recommend one appropriate existing conversation from actual available usage information. Explain when the host supplies no reliable activity information.
 

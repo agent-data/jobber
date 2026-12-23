@@ -30,7 +30,7 @@ export function inspectLinqSetup(id = 'linq') {
     'Enter missing Linq settings privately. ' + privateStep(id), missing);
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
   if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only.', invalid);
-  if (prior && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
+  if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
   return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Continue setup to select the direct conversation.');
 }
 

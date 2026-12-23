@@ -12,7 +12,7 @@ Keep the checkout and `JOBBER_HOME` together across restarts. The home defaults 
 | --- | --- |
 | `config.json` and `.env` | Settings and plaintext private inputs |
 | `connection.json` and `runtime.json` | Local authentication and service records |
-| `linq-enrollment.json` and `linq-listener/` | Enrollment and managed listener records |
+| `linq-enrollment.json` and `linq-listener/` | Earlier Linq enrollment proof and managed listener records. Current selections and private fingerprints live in `config.json`. |
 | `workspace/` | Working files and notification preferences |
 | `workflow/` | Conversations and workflow data |
 | `hindsight/pg0/` | PostgreSQL data, plaintext credentials and local installation |

@@ -7,7 +7,7 @@ description: "Set up Jobber locally, resume incomplete setup, change models or m
 
 Guide the user from their checkout to a working conversation. Use Jobber’s [shared setup commands](references/local-setup.md). The user can switch to `npm run setup` in their own terminal at any time.
 
-**Keep private input under the user’s control.** Never request, read, copy, or display keys, passwords, phone numbers, chat identifiers, or verification text. Do not inspect private files, shell values, history, or transcripts. Give the user the credential command with the name alone. Wait for confirmation before repeating the review.
+**Keep private input under the user’s control.** Never request, read, copy, or display keys, passwords, phone numbers, or chat identifiers. Do not inspect private files, shell values, history, or transcripts. Give the user the credential command with the name alone. Wait for confirmation before repeating the review.
 
 ## Inspect the installation
 
@@ -24,7 +24,7 @@ Ask only about unresolved choices. Preserve authorizations the user already gave
 - On rerun, offer to keep the saved choices. Preserve intentional review overrides. For later changes, see [model controls](../../docs/model-controls.md).
 - Explain [local CPU or external memory](references/local-setup.md#choose-memory). Describe the separate memory model once available. Both options require local scheduling storage.
 - Offer all `choices` in one step. Read the [connection commands](references/local-setup.md#create-personal-configuration) for adding, repairing or removing a connection. Confirm which assistants, including the installer, should retain access. Keep a separate [delivery choice](references/notifications.md) for each intended receiver. Review the local time zone.
-- Explain that any sender who can use Jobber can ask it to run commands and access files outside its workspace. Only connect trusted senders. For iMessage, read [Linq setup](references/linq.md) before preparation. Explain listener registration and provider charges.
+- Explain that any sender who can use Jobber can ask it to run commands and access files outside its workspace. Only connect trusted senders. For iMessage or SMS, read [Linq setup](references/linq.md) before preparation. Explain listener registration and provider charges.
 - For Telegram, follow [receiving mode and pairing](../../docs/telegram.md#assistant-assisted-setup). Confirm a dedicated bot before choosing polling. Explain group access and receiver conflicts. Leave private links and local confirmation to the user.
 - Explain that host tools run with the user’s operating system permissions. Model and memory providers can process personal details. Job searches and messaging use external services.
 - Review the [four-hour heartbeat](references/daily-wake-up.md) before startup. Scheduled work can incur charges even without an update. Restart can resume other tasks and delivery of saved messages.
@@ -42,7 +42,7 @@ Do not submit prompts, perform searches, or send test messages during setup. Obt
 
 ## Hand over the conversation
 
-Give the user the checkout and personal state locations, selected models, and connection instructions. For terminal use, give `npm run connect`. Let the user keep the displayed session ID privately. For iMessage, ask them to send a new direct message and check for a reply.
+Give the user the checkout and personal state locations, selected models, and connection instructions. For terminal use, give `npm run connect`. Let the user keep the displayed session ID privately. For iMessage or SMS, ask them to send a new direct message and check for a reply.
 
 Report the actual heartbeat timing, state, time zone, and next run. Explain how to pause it and where to edit notification preferences. Closing a conversation leaves services running. Provide `npm run status`, `npm run stop`, and `npm run start` for the same checkout and home.
 

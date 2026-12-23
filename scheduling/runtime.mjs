@@ -73,6 +73,7 @@ export async function persistNotification(input) {
   return notifications.persist({ ...input, resolveDestination: ref => notifications.destinations.resolve(ref, runtimeNotifications()) });
 }
 export async function listNotificationDestinations() { return (await storage()).notifications.destinations.list(runtimeNotifications()); }
+export async function selectedLinqChat(selectionId) { return (await storage()).notifications.destinations.selectedLinqChat(selectionId); }
 export async function observeLinqDestination(input) { return (await storage()).notifications.destinations.observeLinq(input); }
 export async function latestAcceptedNotification(input) { return (await storage()).notifications.latestAccepted(input); }
 export async function getNotification(input) { return (await storage()).notifications.get(input); }

@@ -68,23 +68,28 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
     const secret = process.env[names.secret];
     env[keys.key] = '';
     env[keys.secret] = '';
-    const privateLine = saved.connections?.find(item => item.id === id)?.linq;
+    const current = saved.connections?.find(item => item.id === id);
+    const privateLine = current?.linq;
     let proof;
     try {
       if (!token?.trim()) throw new Error('missing_key');
-      if (privateLine) {
-        if (privateLine.keyHash !== hash('sha256', token) || privateLine.numberId !== linq.numberId)
+      // A stale build must never pair an older recipient with another
+      // account's replacement credentials or the preview's manual mode.
+      if (linq.numberId) {
+        if (privateLine?.keyHash !== hash('sha256', token) || current.registration !== registration ||
+            ['line', 'numberId', 'manual', 'ownerId', 'chatId', 'pendingId'].some(field => privateLine[field] !== linq[field]))
           throw new Error('account_changed');
         if (linq.chatId) proof = linq;
         if (linq.pendingId) env['JOBBER_LINQ_PENDING_' + linq.pendingId] = privateLine.phoneHash;
         status.manual = linq.manual;
       } else {
+        if (saved.linq?.ownerId !== linq.ownerId || saved.linq?.line !== linq.line) throw new Error('legacy_account_changed');
         proof = managedEnrollment(linq);
         status.manual = !proof;
         if (proof) authority.linq = { ...linq, chatId: proof.chatId };
       }
     } catch {
-      status.issue = status.deliveryIssue = 'Check the private Linq key and repair ' + id + ' in setup.';
+      status.issue = status.deliveryIssue = 'Check the private Linq key and saved choice for ' + id + '. Rebuild after changes.';
       authority.connections = authority.connections.map(entry => entry.id === id ? { id, channel: 'linq' } : entry);
       if (id === 'linq') authority.linq = null;
       continue;

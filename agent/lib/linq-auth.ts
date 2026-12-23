@@ -3,7 +3,7 @@ import type { MessageEventV2 } from '@linqapp/sdk/resources/webhooks';
 import { defaultLinqAuth, type LinqChannelConfig } from 'eve/channels/linq';
 import { linqRuntimeKeys, runtimeNotifications, type LinqConnection } from '../../notifications/destination.mjs';
 import { linqClient, matchingChats } from '../../notifications/linq-chats.mjs';
-import { observeLinqDestination } from '../../scheduling/runtime.mjs';
+import { observeLinqDestination, selectedLinqChat } from '../../scheduling/runtime.mjs';
 import { notificationFollowUpContext } from '../../notifications/follow-up.mjs';
 import { requiredEnvironment } from './config';
 
@@ -18,7 +18,7 @@ export function authorizeLinqMessage(entry?: LinqConnection): NonNullable<LinqCh
         messageId: message.id, threadId: thread.id, reason,
         status: typeof failure?.status === 'number' ? failure.status : undefined,
         errorName: error instanceof Error ? error.name : undefined,
-        code: typeof failure?.code === 'string' ? failure.code : undefined }));
+        code: typeof failure?.code === 'string' || typeof failure?.code === 'number' ? failure.code : undefined }));
     };
     const raw = message.raw as MessageEventV2;
     const chatId = raw?.chat?.id;
@@ -47,15 +47,22 @@ export function authorizeLinqMessage(entry?: LinqConnection): NonNullable<LinqCh
     let stage = 'selection';
     try {
       if (linq.pendingId) {
-        const phone = raw.sender_handle?.handle;
-        if (raw.reconciled_at || !phone || hash('sha256', phone) !== process.env['JOBBER_LINQ_PENDING_' + linq.pendingId])
-          return { auth };
-        const api = client();
-        const chats = await matchingChats(api.chats.listChats({ from: line, to: phone }), { line, phone },
-          { retrieve: id => api.chats.retrieve(id) });
-        if (chats.length !== 1 || chats[0].ownerId !== ownerId || chats[0].chatId !== chatId) {
-          warn('direct_chat_selection_required');
-          return { auth };
+        // A first text can complete setup while this build is running. Reuse
+        // the exact binding on later turns without scanning provider chats.
+        const bound = await selectedLinqChat(linq.pendingId);
+        if (bound) {
+          if (bound.ownerId !== ownerId || bound.chatId !== chatId) return { auth };
+        } else {
+          const phone = raw.sender_handle?.handle;
+          if (raw.reconciled_at || !phone || hash('sha256', phone) !== process.env['JOBBER_LINQ_PENDING_' + linq.pendingId])
+            return { auth };
+          const api = client();
+          const chats = await matchingChats(api.chats.listChats({ from: line, to: phone }), { line, phone },
+            { retrieve: id => api.chats.retrieve(id) });
+          if (chats.length !== 1 || chats[0].ownerId !== ownerId || chats[0].chatId !== chatId) {
+            warn('direct_chat_selection_required');
+            return { auth };
+          }
         }
       }
       const authority = runtimeNotifications();

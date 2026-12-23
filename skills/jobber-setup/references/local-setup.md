@@ -55,7 +55,7 @@ The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For
 | Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
 | Memory generation with a dedicated key | `HINDSIGHT_API_LLM_API_KEY` |
 | Hindsight service with client authentication | `HINDSIGHT_API_KEY` |
-| iMessage via [Linq](linq.md) | `LINQ_API_KEY` and `JOBBER_LINQ_OWNER_PHONE`, plus `JOBBER_LINQ_LINE` if needed |
+| iMessage or SMS via [Linq](linq.md) | Account key and a private chat choice or personal phone. Use the input names shown per line. |
 
 Use only reported input names and presence indicators. Never read or forward the values. The shell overrides the private file. A user who wants to replace a saved value must first remove the conflicting shell override. Check custom destinations privately before approving credential use.
 
@@ -70,7 +70,7 @@ For an existing Python installation, set `JOBBER_HINDSIGHT_PYTHON` to its Python
 
 ## Prepare the installation
 
-When `status` is `review`, review the choices, downloads, and any [Linq history check](linq.md). Repeat the review command with the same options and `--apply`. This saves settings and introduces editable `notification-preferences.md` in the workspace. Preserve edits and deliberate empty files.
+When `status` is `review`, review the choices, downloads, and any [Linq line and chat lookup](linq.md). Repeat the review command with the same options and `--apply`. This saves settings and introduces editable `notification-preferences.md` in the workspace. Preserve edits and deliberate empty files.
 
 If setup identifies custom destinations, let the user check them privately. Include `--accept-endpoints` with both preparation and startup only after explicit approval.
 
@@ -94,7 +94,7 @@ With approval, build and start from saved settings in one operation.
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. For iMessage, also require `listener.ready`. Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. For Linq, check each listener or manual webhook and its direct chat separately. Keep detailed status, diagnostics, and registration records private.
 
 Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Ask the user to check [terminal](../../../docs/terminal.md) or [phone](../../../docs/linq.md) access themselves.
 

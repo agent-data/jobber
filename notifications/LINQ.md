@@ -13,8 +13,8 @@ sends exactly one text part containing the retained original's literal message.
 The original ID is the provider key across attempts and reconciliation; attempt IDs
 are only local custody identities. It never creates another chat or chooses a line.
 The worker revalidates the complete current owner/line/chat binding before opening
-the sender. Credentials use the existing `LINQ_API_KEY` environment setting and are
-never retained in a destination or receipt.
+the sender. The worker uses the [selected line’s account key](../docs/linq.md#choose-your-direct-chat)
+from its launch environment. Destinations and receipts contain no credentials.
 [Versioned send](https://github.com/linq-team/linq-node/blob/46ce772d95dad79c5b161abba2ab67e4c6529cfc/src/resources/chats/messages.ts#L108-L174),
 [existing-chat routing](https://docs.linqapp.com/channel/imessage/guides/messaging/sending-messages/#sending-to-an-existing-chat).
 
@@ -59,7 +59,7 @@ another polling or backlog-processing system.
 
 ## Receiving a follow-up
 
-After every existing owner/direct-chat/line check, `authorizeLinqMessage` records the
+Only for the chosen sender, direct chat and line, `authorizeLinqMessage` records the
 binding and calls the existing indexed `latestAccepted` lookup for that exact
 destination, bounded by this inbound observation time. It supplies the original ID,
 text, findings and actual known outcome as labeled `onMessage.context`. Receipt text

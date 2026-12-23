@@ -141,7 +141,14 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (phone) {
         const complete = await ask(confirm({ output, message: 'Enter private details for ' + phone.id + '? You can pick a chat with just the account key or repair later.' }));
         if (complete) {
-          for (const name of phone.missing) await key(name, Boolean(process.env[name]?.trim()));
+          for (const name of phone.missing) {
+            if (name.startsWith('JOBBER_LINQ_OWNER_PHONE') && !process.env[name] &&
+                !await ask(confirm({ output, message: 'Match your phone number? Choose No to pick an existing direct chat privately.' }))) {
+              (edits.skipPhones ??= new Set()).add(phone.id);
+              continue;
+            }
+            await key(name, Boolean(process.env[name]?.trim()));
+          }
           continue;
         }
         (edits.skipPhones ??= new Set()).add(phone.id);
@@ -164,7 +171,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action === 'model') await pickModel();
       if (action === 'channel') await pickChannel();
       if (action === 'repair') {
-        edits.skipPhone = false;
+        edits.skipPhones?.clear();
         const retained = view.connections.filter(item => !edits.channel.includes(item.id));
         edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
           options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
@@ -186,7 +193,6 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action === 'memory') await memory();
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
-        if (view.enrollment) names.add('JOBBER_LINQ_LINE');
         const name = await choose('Which value do you want to replace?', [...names].map(name => [name, name]));
         await key(name, true);
       }

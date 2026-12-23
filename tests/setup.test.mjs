@@ -308,8 +308,11 @@ test('each additional Linq line gets a private setup step and can reuse the acco
   assert.ok(first.notices.some(item => item.includes('reaction')));
   const phone = '+12025550123';
   assert.equal(run(['setup', '--credential', 'JOBBER_LINQ_OWNER_PHONE_work', '--stdin'], phone).status, 0);
-  const second = inspect(...args);
+  const second = inspect(...args, '--channel', 'telegram:work', '--telegram-poll', 'telegram:work');
   assert.deepEqual(second.phones[1].missing, []);
+  assert.equal(second.connections.find(item => item.id === 'telegram:work').mode, 'poll');
+  assert.equal(second.credentials.JOBBER_TELEGRAM_WORK_BOT_TOKEN, 'missing');
+  assert.equal(second.credentials.JOBBER_LINQ_OWNER_PHONE_work, 'file');
   assert.ok(!JSON.stringify(second).includes(phone));
   assert.ok(!JSON.stringify(second).includes('private account input'));
   assert.equal(existsSync(join(home, 'config.json')), false);

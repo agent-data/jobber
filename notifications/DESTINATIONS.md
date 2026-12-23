@@ -40,35 +40,17 @@ connection ID remain valid only for an unscoped receiver.
 
 ## Authority and observation
 
-The existing built Linq owner/line remains the access authority. Trusted setup or an
-already-authorized inbound message records the exact owner/line/chat tuple in the
-existing notification schema. The deterministic opaque reference hashes that whole
-identity, not the channel route or mutable `configured` alias. A fixed tuple encoded
-as JSON and [Node SHA-256](https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options)
-provides stable references across restart (the API predates the installed Node 26.14).
-This digest is an opaque identifier, not authorization or secrecy. Host identity rules
-continue excluding repairable transport settings. Discovery omits secrets and private
-connection configuration. Current built enrollment is propagated to Eve and the
-scheduler in the same runtime configuration receipt; pending requested edits do not
-change running authorization.
+The built Linq connection identifies the line and chosen direct chat or a pending choice. Each observation belongs to the exact sender, line and chat. The deterministic reference keeps the same JSON tuple and [SHA-256 digest](https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options) across upgrades and changes to a local label. The assigned number ID is checked separately. A reference identifies a destination. It grants no access.
 
-The native hook runs all previous non-bot/non-self/direct-owner/line admission checks
-before recording a chat ID, message ID and observation time. It stores no body or
-transcript. First verification evidence remains intact; a later admitted observation
-updates only the latest evidence. Listing, selection and dispatch each require matching
-current enrollment and the persisted binding. Revocation hides the destination and
-rejects dispatch without deleting evidence or retargeting originals.
+Jobber freezes the active connections in the same launch receipt for Eve and the worker. Pending edits cannot grant the running instance access. Listing, selection and dispatch require a matching binding under current authority. Removing a connection hides that destination and blocks dispatch without deleting evidence or redirecting older updates. A legacy installation with just the sender and line uses the exact configured chat or a unique existing binding.
 
-This uses Eve's awaited `onMessage` rather than wrapping transport/private session
-internals: [released 1.11 hook](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L235-L261),
-[adapter 0.5.1 parser](https://github.com/linq-team/linq-chat-sdk/blob/c617693d1f2997f8760116feff1a6885e6e65a44/packages/adapter-linq/src/message-parser.ts#L30-L68).
-Ordinary explicit tool discovery avoids a database read before every model call;
-[Eve dynamic-capability lifetime](https://eve.dev/docs/guides/dynamic-capabilities)
-requires more deliberate freshness when using that alternative.
+The [awaited Eve 1.11 hook](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L235-L261) keeps [native sender identity](https://github.com/linq-team/linq-chat-sdk/blob/c617693d1f2997f8760116feff1a6885e6e65a44/packages/adapter-linq/src/message-parser.ts#L30-L68). Only a matching direct message from that sender can update binding evidence. The hook records observation time, provider message ID and available protocol before Eve admits the turn. It stores no body. Initial evidence survives later observations. Explicit tool discovery avoids a database read before every model call and accounts for changing authority across turns. See [Eve capability lifetime](https://eve.dev/docs/guides/dynamic-capabilities).
 
 ## Trusted setup
 
-[Guided iMessage setup](../docs/linq.md) verifies the direct conversation through Linq history. At startup Jobber records and resolves the exact owner, line and chat after initializing storage and before starting the scheduler. A successful check establishes a destination. It sends no update.
+[Linq setup](../docs/linq.md) reuses an [existing conversation reference](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages#get-the-conversation-id). After initializing storage and before starting the scheduler, Jobber imports the selected chat and resolves it back to the exact sender, line and chat. A `selected_chat` observation reflects the selection time without inventing a message ID. Earlier `verified_setup` evidence is preserved.
+
+For a pending choice, the first matching signed direct text triggers a filtered participant lookup. Reconciled history cannot claim a pending selection. In PostgreSQL 18 a [unique index](https://www.postgresql.org/docs/18/indexes-unique.html) on the nullable selection ID prevents competing chats from winning the same choice. [Upserts](https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT) by destination reference make repeated observations of that chat safe. Subsequent turns look up this saved match locally by selection ID. An optional lookup failure leaves ordinary conversation available without private follow-up context.
 
 The optional `npm run setup:linq-destination -- --proof /absolute/private/proof.json` command imports an existing verified enrollment record for a ready runtime. Guided setup does not require this command. The [importer](../scripts/setup-linq-destination.mjs) uses the running configuration and the [same binding checks](../scripts/linq-enrollment.mjs). Use only actual verified evidence. Keep this file private. Missing or invalid proof blocks the import.
 

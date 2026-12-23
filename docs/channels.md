@@ -48,7 +48,7 @@ Each item name is an argument to `eve add`. The linked documentation owns the fu
 | `channel/github` | 0.33.0 | [GitHub](https://eve.dev/docs/channels/github): Connect or app credentials, installation/permissions and reachable webhook. |
 | `channel/linear` | 0.33.0 | [Linear](https://eve.dev/docs/channels/linear): Connect or app setup and reachable Agent Session webhook. Issue search/edit tools are a separate connection. |
 | `channel/photon-imessage` | 0.33.0 | [Photon](https://eve.dev/docs/channels/photon): provider project/number, Connect or portable credentials and webhook. This uses the hosted provider, not the Mac Messages application. |
-| `channel/linq` | 0.41.0 | Jobber already includes [Linq](linq.md). Use guided enrollment. |
+| `channel/linq` | 0.41.0 | Jobber already includes [Linq](linq.md). Choose a line and a direct chat. |
 | `channel/teams` | 0.53.0 | [Microsoft Teams](https://eve.dev/docs/channels/teams): managed Connect or self-managed bot/app credentials, installation and reachable messaging endpoint. |
 | `channel/telegram` | 1.0.0 | [Telegram](https://eve.dev/docs/channels/telegram): BotFather bot/token, Connect or portable setup and webhook secret. Portable setup also requires webhook registration. |
 | `channel/twilio` | Not declared | [Twilio](https://eve.dev/docs/channels/twilio): account SID/token, number, messaging/voice webhook and native `allowFrom` configuration. Voice supplies transcripts and SMS replies, not full-duplex voice. |

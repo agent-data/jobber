@@ -1,21 +1,20 @@
-# Connect iMessage through Linq
+# Connect iMessage or SMS through Linq
 
 Use the [shared setup commands](local-setup.md) with the selected checkout and `JOBBER_HOME`. The [Linq guide](../../../docs/linq.md) covers prerequisites, registration and recovery.
 
-## Enroll the intended phone
+## Choose each line and direct chat
 
-1. Confirm the user wants iMessage. Explain that setup reads the selected chat and that startup registers a Linq listener. Explain provider charges before startup.
-2. For shared lines, direct the user to [contact registration](../../../docs/linq.md#prepare-the-line). The user must register their phone with Linq before they send the first text. Never add contacts or purchase lines without approval.
-3. Use `--channel imessage` during setup review. Keep Jobber stopped during enrollment. Ask the user to supply missing credentials in their own terminal. Never read the private environment file or request secrets or phone numbers in chat.
-4. Use the shared `--json --apply` step after review. For `needs-enrollment`, give the user the returned instructions. The user runs `node scripts/linq-setup.mjs` privately to see the verification text and line.
-5. Wait for the user to send that direct iMessage. Repeat the setup step after the user confirms the send. Never infer the owner from the first sender or a contact ID.
-6. After setup reports `prepared`, review the services and costs with the user. Use the shared `--json --start` step after approval.
+1. Explain that every eligible sender, including group participants, can use Jobber’s shared tools, files, memory and schedules. Choosing a direct chat controls updates. Setup checks assigned lines and chat participants. Startup registers a listener per managed line. Review costs and access first.
+2. For shared lines, direct the user to [contact registration](../../../docs/linq.md#prepare-the-line) and explain inbound-first messaging. Never add contacts or purchase lines without approval.
+3. Review `--channel linq` and additional selections such as `--channel linq:work`. Use `--repair linq:work` for an existing selection. Share the reported credential names only. Let the user provide private inputs in their own terminal. Never inspect the private environment file.
+4. Apply reviewed changes with Jobber stopped. Check each connection’s next action even if overall setup is `prepared`. If a private choice is needed, give the user `node scripts/linq-setup.mjs linq:work` with their selected connection name. A manual webhook stays under their control.
+5. Use the shared `--json --start` step after approval. If no chat exists, ask the user to send one ordinary direct text from their chosen phone to that line. If sent while stopped or ambiguous, repeat setup with `--repair`. Never choose an arbitrary sender.
 
-## Start, stop, and restart
+## Start, stop and restart
 
-Use `npm run status` to inspect Jobber and `listener.ready` separately. A connected listener does not prove a visible reply. Ask the user to confirm delivery on their phone.
+Ask the user to check `npm run status` privately. Look for `ready`, a connected listener or configured manual webhook and `bound, unverified` for updates. Have them confirm an actual reply separately.
 
-Run `npm run stop` before a restart. This stops forwarding and verifies registration removal. Wait for a successful stop. Run `npm run start` to reuse enrollment with a new subscription. Never copy a signing secret or start a second listener.
+Run `npm run stop` before restarting. Resolve reported cleanup issues with the original key before replacing a listener. Never copy a signing secret or start a second listener.
 
 ## Diagnose the observed failure
 

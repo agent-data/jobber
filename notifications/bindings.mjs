@@ -71,6 +71,10 @@ export function destinationBindings(pool) {
         WHERE destination_ref=$1 AND owner_id=$2 AND session_id=$3`, [destinationReference(destination),destination.ownerId,destination.sessionId]);
       return rows[0] ?? null;
     },
+    async selectedLinqChat(selectionId) {
+      const { rows } = await pool.query('SELECT owner_id,chat_id FROM jobber_notification.destinations WHERE selection_id=$1', [selectionId]);
+      return rows.length ? { ownerId: rows[0].owner_id, chatId: rows[0].chat_id } : null;
+    },
     async observeLinq({ destination, authority, source, observedAt, messageId, protocol, pendingId }) {
       destination = notificationDestination(destination);
       const selected = linqConnections(authority).find(entry => entry.linq.line === destination.line)?.linq;
