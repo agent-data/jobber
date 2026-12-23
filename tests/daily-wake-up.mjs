@@ -13,7 +13,14 @@ const source=fileURLToPath(new URL('../',import.meta.url));
 const evidence=process.argv[2];
 if(!evidence)throw new Error('Pass a new owned evidence directory.');
 if(!process.env.PG0_EXECUTABLE||!process.env.PG0_INSTALLATION_DIR)throw new Error('Set PG0_EXECUTABLE and PG0_INSTALLATION_DIR to the existing PostgreSQL installation. This test installs nothing.');
-mkdirSync(evidence,{recursive:true});
+const automatic=process.env.TASK_CHECK_SLICE==='automatic';
+if(automatic){
+ assert.ok(!existsSync(evidence),'Use a new private directory for the managed restart check.');
+ assert.ok(process.env.TASK_CHECK_LINQ_MESSAGE&&process.env.TASK_CHECK_SESSION==='1','Use a retained actor and the no-model hook.');
+ assert.ok(!process.env.TASK_CHECK_ORIGINAL&&!process.env.TASK_CHECK_UPGRADE_FROM,'Run the worker on fresh storage without a receiver.');
+ assert.ok(process.env.JOBBER_HINDSIGHT_PYTHON&&process.env.HF_HOME&&process.env.HINDSIGHT_API_URL,'Use an isolated cached managed installation.');
+}
+mkdirSync(evidence,{recursive:true,mode:0o700});
 const current=join(evidence,'app');
 let project=current;
 function copyApp(root,target){
@@ -21,8 +28,12 @@ function copyApp(root,target){
  symlinkSync(join(source,'node_modules'),join(target,'node_modules'),'dir');
 }
 copyApp(source,current);
-const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>! /^(JOBBER_|HINDSIGHT_|OPENAI_|ANTHROPIC_|AI_GATEWAY_|AGENT_DATA_|PG0_|TASK_CHECK_)/.test(key)));
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>! /^(JOBBER_|HINDSIGHT_|OPENAI_|ANTHROPIC_|AI_GATEWAY_|AGENT_DATA_|PG0_|LINQ_|TELEGRAM_|TASK_CHECK_)/.test(key)));
 Object.assign(env,{JOBBER_HINDSIGHT_MODE:'external',JOBBER_HOME:join(evidence,'home'),EVE_TELEMETRY_DISABLED:'1',PG0_EXECUTABLE:process.env.PG0_EXECUTABLE});
+if(automatic)Object.assign(env,{
+ JOBBER_PORT:'0',JOBBER_HINDSIGHT_MODE:'managed',JOBBER_HINDSIGHT_PYTHON:process.env.JOBBER_HINDSIGHT_PYTHON,
+ HINDSIGHT_API_URL:process.env.HINDSIGHT_API_URL,HINDSIGHT_API_LLM_PROVIDER:'none',HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',
+});
 // Replay the real actor projection only in the private qualification copy.
 // Never send a message or read a Linq credential in this fixture.
 let phone;
@@ -38,6 +49,8 @@ if(process.env.TASK_CHECK_LINQ_MESSAGE){
 }
 const run=(file,args)=>{const result=spawnSync(process.execPath,[file,...args],{cwd:project,env,encoding:'utf8'});if(result.error)throw result.error;if(result.status!==0)throw new Error(result.stdout+result.stderr);return result;};
 run(join(project,'scripts/jobber.mjs'),setupArgs);
+const select=edits=>run('--input-type=module',['--eval',`import {setup} from './scripts/settings.mjs';setup(undefined,${JSON.stringify(edits)})`]);
+if(automatic)select({channel:['terminal','linq']});
 const config=JSON.parse(readFileSync(join(env.JOBBER_HOME,'config.json'),'utf8'));
 if(process.env.TASK_CHECK_ORIGINAL)config.notifications.destination=JSON.parse(readFileSync(process.env.TASK_CHECK_ORIGINAL,'utf8')).destination;
 const preferences=join(config.workspace,'notification-preferences.md');
@@ -115,10 +128,23 @@ let child;let serverIdentity;
 let database=false;
 const events=[];
 let url;
-const password=randomBytes(24).toString('base64url');
+let password=randomBytes(24).toString('base64url');
 const otherPassword=randomBytes(24).toString('base64url');
-const auth='Basic '+Buffer.from('jobber-local:'+password).toString('base64');
+let auth='Basic '+Buffer.from('jobber-local:'+password).toString('base64');
+const operate=command=>run(join(project,'scripts/jobber.mjs'),[command]);
+const status=()=>JSON.parse(operate('status').stdout);
 async function start(){
+ if(automatic){
+  env.PROBE_OTHER_PASSWORD=otherPassword;
+  operate('start');
+  const current=status();
+  assert.equal(current.state,'ready');
+  password=JSON.parse(readFileSync(join(env.JOBBER_HOME,'connection.json'),'utf8')).password;
+  auth='Basic '+Buffer.from('jobber-local:'+password).toString('base64');
+  url=current.eve.url;
+  events.push({stage:'managed-start',worker:current.scheduler.lifecycle,connections:current.connections});
+  return current;
+ }
  const {prepareScheduler}=await import(join(project,'scheduling/runtime.mjs'));
  const started=databaseOperation(storage,'start');database=true;events.push({stage:'postgres-start',...started});
  const {uri}=databaseOperation(storage,'connection');await prepareScheduler(uri);
@@ -132,6 +158,18 @@ async function start(){
  events.push({stage:'owned-eve-process',launcher:child.pid,server:serverIdentity});
 }
 async function stop(){
+ if(automatic){
+  operate('stop');
+  const current=status();
+  events.push({stage:'managed-stop',worker:current.scheduler?.lifecycle,remaining:current.scheduler?.connectionsRemaining});
+  assert.equal(current.state,'stopped');
+  if(current.scheduler){
+   assert.equal(current.scheduler.lifecycle.state,'closed');
+   assert.equal(current.scheduler.connectionsRemaining,0);
+   assert.equal(current.postgres.running,false);
+  }
+  return;
+ }
  // Eve's launcher exit is not the server's exit. Observe the actual owned server
  // using the existing native identity check; see NOTIFICATION-POLICY.md.
  const exited=child&&child.exitCode===null&&child.signalCode===null?once(child,'exit'):null;
@@ -148,7 +186,7 @@ async function stop(){
  if(database){const stopped=databaseOperation(storage,'stop');events.push({stage:'postgres-stop',...stopped});assert.equal(stopped.running,false);database=false;}
 }
 try{
- await start();
+ const startup=await start();
  const denied=await fetch(url+'/eve/v1/default-probe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tool:'daily_wake_up',input:{}})});events.push({stage:'unauthenticated',status:denied.status});assert.equal(denied.status,401);
  async function rawCall(tool,input={},other=false){const response=await fetch(url+(other?'/eve/v1/default-probe-other':'/eve/v1/default-probe'),{method:'POST',headers:{'content-type':'application/json',authorization:other?'Basic '+Buffer.from('other-owner:'+otherPassword).toString('base64'):auth},body:JSON.stringify({tool,input,linq:other==='linq'})});const result=await response.json();events.push({stage:'tool',tool,input,other,result});return result;}
  async function call(tool,input={},other=false){const result=await rawCall(tool,input,other);assert.equal(result.outcome,'completed',JSON.stringify(result));return result.output;}
@@ -191,7 +229,19 @@ try{
   }finally{await store.close();}
  }
  const phoneControl=input=>call('default_probe_controls',input,'linq');
- if(upgradeFrom){
+ if(automatic){
+  const {automaticWakeUp}=await import('./automatic-wake-up.mjs');
+  await automaticWakeUp({
+   startup,phone,otherPassword,events,control,phoneControl,daily,other:input=>call('default_probe_controls',input,true),
+   async disconnect(){
+    await stop();
+    select({remove:['linq']});
+    const result=operate('build');
+    writeFileSync(join(evidence,'rebuild.log'),result.stdout+result.stderr);
+    return await start();
+   },
+  });
+ }else if(upgradeFrom){
   const first=await init();
   const name=first.schedule.name;
   const expression={type:'cron',cron:'0 * * * *',timezone:'America/Chicago'};
