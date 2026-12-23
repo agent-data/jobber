@@ -18,8 +18,9 @@ export function buildChannels(root, connections, build) {
   for (const item of connections) {
     if (!item.registration || !['telegram', 'linq'].includes(item.channel)) continue;
     const { name } = channelRegistration(item);
-    if (selected.has(name)) throw new Error('Duplicate channel registration. Repair the affected connections.');
-    selected.set(name + '.ts', declaration(item));
+    const file = name + '.ts';
+    if (selected.has(file)) throw new Error('Duplicate channel registration. Repair the affected connections.');
+    selected.set(file, declaration(item));
   }
   const added = new Map(), removed = new Map();
   // Exclusive creation between concurrent builds. A crash leaves the lock for inspection.
