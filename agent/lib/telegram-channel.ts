@@ -3,7 +3,7 @@ import { telegramChannel, type TelegramChannel, type TelegramChannelEvents, type
 import type { HttpRouteDefinition, RouteHandlerArgs } from 'eve/channels';
 import { z } from 'zod';
 import { channelRegistration } from '../../scripts/channel-registrations.mjs';
-import { runtimeNotifications } from '../../notifications/destination.mjs';
+import { runtimeNotifications, telegramRuntimeKeys } from '../../notifications/destination.mjs';
 import { notificationFollowUpContext } from '../../notifications/follow-up.mjs';
 import { telegramAccess } from '../../scheduling/runtime.mjs';
 import { config, requiredEnvironment } from './config';
@@ -122,12 +122,12 @@ export function jobberTelegram(registration: string): TelegramChannel {
   const { route } = channelRegistration({ channel: 'telegram', registration });
   const entries = config.connections as unknown as Bot[] | undefined;
   const account = entries?.find(item => item.registration === registration && item.telegram);
-  const prefix = 'JOBBER_ACTIVE_TELEGRAM_' + registration + '_';
+  const keys = telegramRuntimeKeys(registration);
   const channel = telegramChannel({
     route, botUsername: account?.telegram.username,
     credentials: {
-      botToken: () => requiredEnvironment(prefix + 'TOKEN'),
-      webhookSecretToken: () => requiredEnvironment(prefix + 'SECRET'),
+      botToken: () => requiredEnvironment(keys.token),
+      webhookSecretToken: () => requiredEnvironment(keys.secret),
     },
     api: { fetch: telegramFetch },
     events: { 'content.completed': telegramText },
@@ -144,8 +144,8 @@ export function jobberTelegram(registration: string): TelegramChannel {
       ...native,
       async handler(request, args) {
         const given = Buffer.from(request.headers.get('X-Telegram-Bot-Api-Secret-Token') ?? '');
-        const secret = Buffer.from(process.env[prefix + 'SECRET'] ?? '');
-        if (!account || !process.env[prefix + 'TOKEN'] || !secret.length || given.length !== secret.length || !timingSafeEqual(given, secret))
+        const secret = Buffer.from(process.env[keys.secret] ?? '');
+        if (!account || !process.env[keys.token] || !secret.length || given.length !== secret.length || !timingSafeEqual(given, secret))
           return new Response('unauthorized', { status: 401 });
         const ready = previous.then(async () => {
           const parsed = updateSchema.safeParse(await request.clone().json().catch(() => null));

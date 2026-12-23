@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Pool } from 'pg';
 import { checkReceiver, TelegramIssue } from '../notifications/telegram-api.mjs';
+import { telegramRuntimeKeys } from '../notifications/destination.mjs';
 import { telegramBindings } from '../notifications/telegram-bindings.mjs';
 import { schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 import { telegramInputs } from './telegram-account.mjs';
@@ -22,16 +23,16 @@ export async function telegramRuntime(receipt, eveEnv) {
     const { id, registration, telegram } = account;
     const { route } = channelRegistration(account);
     const state = { id, registration, mode: telegram.mode, route };
-    const prefix = 'JOBBER_ACTIVE_TELEGRAM_' + registration + '_';
-    eveEnv[prefix + 'TOKEN'] = eveEnv[prefix + 'SECRET'] = '';
+    const keys = telegramRuntimeKeys(registration);
+    eveEnv[keys.token] = eveEnv[keys.secret] = '';
     const inputs = telegramInputs(account);
     try {
       if (inputs.secret && secrets.get(inputs.secret).length > 1)
         throw new TelegramIssue('Use a different private webhook secret for each Telegram account.');
       await checkReceiver(inputs, telegram);
       const secret = inputs.mode === 'poll' ? randomBytes(32).toString('base64url') : inputs.secret;
-      senders[prefix + 'TOKEN'] = eveEnv[prefix + 'TOKEN'] = inputs.token;
-      eveEnv[prefix + 'SECRET'] = secret;
+      senders[keys.token] = eveEnv[keys.token] = inputs.token;
+      eveEnv[keys.secret] = secret;
       if (inputs.mode === 'poll') pending.set(id, { account, token: inputs.token, secret });
       return state;
     } catch (error) {

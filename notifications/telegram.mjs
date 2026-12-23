@@ -1,3 +1,4 @@
+import { telegramRuntimeKeys } from './destination.mjs';
 import { identifyBot, telegramRequest } from './telegram-api.mjs';
 
 // Literal text, no parse mode or turn. Keep even the whitespace at each
@@ -15,7 +16,7 @@ function* messages(text) {
 }
 
 export async function openTelegram(destination, signal, store) {
-  const token = process.env['JOBBER_ACTIVE_TELEGRAM_' + destination.registration + '_TOKEN'];
+  const token = process.env[telegramRuntimeKeys(destination.registration).token];
   const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
   return {
     async boundary() {

@@ -217,6 +217,11 @@ export function linqConnections(authority) {
   return lines;
 }
 
+export function telegramRuntimeKeys(registration) {
+  const prefix = 'JOBBER_ACTIVE_TELEGRAM_' + registration + '_';
+  return { token: prefix + 'TOKEN', secret: prefix + 'SECRET' };
+}
+
 export function linqRuntimeKeys(registration) {
   const suffix = registration ? '_JOBBER_' + registration : '';
   return { key: 'LINQ_API_KEY' + suffix, secret: 'LINQ_WEBHOOK_SECRET' + suffix };
