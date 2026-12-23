@@ -1,3 +1,4 @@
+import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -177,6 +178,7 @@ export async function status() {
       await refreshLinqStatus(schedulerDatabaseUri(uri), notifications, receipt.linqStatus);
     } catch { receipt.linqStatusIssue = 'Could not refresh Linq destination status. Check storage.'; }
   }
+  await telegramStatus(receipt, notifications, state === 'ready');
   const active = connectionStatus({ notifications, linq: notifications?.linq,
     connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
     { ...receipt, state });
@@ -226,7 +228,7 @@ ${alreadyRunning ? 'Jobber is already running.' : 'Jobber is ready.'}
 
 ${current.connections.some(item => item.channel === 'terminal') ? 'Start chatting: npm run connect' : 'Check your selected connections in status.'}
 Diagnostics:    npm run status`);
-  for (const item of current.connections.filter(entry => entry.channel === 'linq'))
+  for (const item of current.connections.filter(entry => entry.channel === 'linq' || entry.channel === 'telegram'))
     console.log(item.id + '  ' + item.conversation + '. Updates ' + item.delivery + '. ' + item.next);
   for (const issue of current.linqCleanup ?? []) console.warn(issue.id + '  ' + issue.next);
   if (current.dailyWakeUp) {
@@ -281,6 +283,7 @@ async function start(appRoot) {
   const url = `http://127.0.0.1:${port}`;
   await startLinqConnections(appRoot, url, schedulerUri, receipt, eveEnv, saveReceipt);
   saveReceipt(receipt);
+  const telegram = await telegramRuntime(receipt, eveEnv);
   receipt.eve = { url, ...await launch(process.execPath,
     [join(appRoot, 'node_modules/eve/bin/eve.js'), 'start', '--host', '127.0.0.1', '--port', String(port)],
     { ...eveEnv, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri,
@@ -297,7 +300,7 @@ async function start(appRoot) {
   const schedulerStartedAt = new Date().toISOString();
   receipt.scheduler = { ...scheduler, startedAt: schedulerStartedAt, ...await launch(process.execPath,
     [join(appRoot, 'scripts', 'scheduler-worker.mjs')],
-    { ...schedulerEnvironment(receipt.notifications, eveEnv), JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
+    { ...schedulerEnvironment(receipt.notifications, eveEnv), ...telegram.senders, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
       JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
       JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'scheduler.log')) };
   receipt.scheduler.receipt = join(home, `scheduler-worker.${receipt.scheduler.process.pid}.json`);
@@ -311,6 +314,7 @@ async function start(appRoot) {
     }
     await delay(250);
   }
+  await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
   reportStart(await status(), false);
 }
@@ -319,9 +323,9 @@ async function stopGroup(service, timeout) {
   if (service.process.group !== service.process.pid) throw new Error(`Recorded service ${service.process.pid} does not own its process group; no signal sent.`);
   process.kill(-service.process.group, 'SIGTERM');
   console.error(`Waiting for owned process group ${service.process.group} to stop; diagnostics: ${service.log}`);
-  const startedAt = Date.now();
+  const started = Date.now();
   while (ownedProcess(service.process)) {
-    if (timeout && Date.now() - startedAt >= timeout) throw new Error('Linq listener did not stop. Check the private receipt before retrying shutdown.');
+    if (timeout && Date.now() - started >= timeout) throw new Error('Receiver did not stop. Inspect its log and repeat npm run stop.');
     await delay(250);
   }
 }
@@ -343,6 +347,8 @@ async function stop() {
     console.log('Jobber is stopped. Linq cleanup verified.');
     return;
   }
+  // Stop long polling before Eve or PostgreSQL. Preserve ownership on timeout.
+  for (const receiver of receipt.telegram ?? []) await stopGroup(receiver, 10000);
   if (receipt.scheduler) {
     await stopGroup(receipt.scheduler);
     const closed = existsSync(receipt.scheduler.receipt) ? readJson(receipt.scheduler.receipt) : null;

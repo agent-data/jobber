@@ -1,7 +1,9 @@
+import { telegramBindings } from './telegram-bindings.mjs';
 import { linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
+  const telegram = telegramBindings(pool);
   // Old manual installs can lack a saved chat. Reuse only an unambiguous
   // existing binding. Never let another inbound message choose one for them.
   function authorizedLinq(entry, row, rows, authority) {
@@ -31,7 +33,9 @@ export function destinationBindings(pool) {
     capabilities: { retained_original: true, provider_receipt: destination.kind === 'linq' ? 'not_yet_qualified' : 'adapter_specific' },
   });
   return {
+    telegram,
     async initialize() {
+      await telegram.initialize();
       await pool.query(`CREATE TABLE IF NOT EXISTS jobber_notification.terminal_sessions (
         destination_ref text PRIMARY KEY, owner_id text NOT NULL, session_id text NOT NULL UNIQUE,
         first_seen timestamptz NOT NULL DEFAULT clock_timestamp(), last_seen timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -117,6 +121,9 @@ export function destinationBindings(pool) {
         if (configured.kind === 'linq' || missingDestinationCredentials(configured).length) continue;
         result.push(describe(configured, { provenance: { source: 'configured_host' }, sender_configuration: 'configured', last_observed_at: null }));
       }
+      for (const { destination, confirmed } of await telegram.list(authority.connections))
+        result.push(describe(destination, { provenance: { source: 'private_pairing' }, confirmed_at: confirmed,
+          thread_id: destination.threadId, sender_configuration: 'paired' }));
       if (authority.terminalOwner) {
         const { rows } = await pool.query(`SELECT session_id,first_seen,last_seen,source FROM jobber_notification.terminal_sessions
           WHERE owner_id=$1 AND NOT ended ORDER BY last_seen DESC,destination_ref`, [authority.terminalOwner]);
@@ -141,6 +148,8 @@ export function destinationBindings(pool) {
       }
       const configured = configuredDestinations(authority).find(item => destinationReference(item) === ref);
       if (configured) return this.validate(configured, authority);
+      const [paired] = await telegram.list(authority.connections, ref);
+      if (paired) return paired.destination;
       const { rows: [row] } = await pool.query('SELECT * FROM jobber_notification.destinations WHERE destination_ref=$1', [ref]);
       if (row) return this.validate({ kind:'linq',ownerId:row.owner_id,line:row.line,chatId:row.chat_id }, authority);
       if (authority.terminalOwner) {
@@ -151,6 +160,12 @@ export function destinationBindings(pool) {
       throw new Error('Original retained but unsent. The requested destination is not established. Inspect list_notification_destinations and select an authorized reference for a new update.');
     },
     async validate(destination, authority) {
+      if (destination?.kind === 'telegram') {
+        const [paired] = await telegram.list(authority.connections, destinationReference(destination));
+        if (!paired || !sameRecipient(destination, paired.destination))
+          throw new Error('This Telegram chat is no longer paired with that bot. The original remains saved.');
+        return paired.destination;
+      }
       if (destination?.kind === 'terminal') {
         const bound = await this.terminal(destination, authority);
         if (!bound || bound.ended) throw new Error('This terminal session has ended or is unavailable. The original remains saved.');

@@ -1,3 +1,4 @@
+import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
 import { configuredDestinations, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
@@ -28,6 +29,7 @@ function selection(value) {
 
 export function selectedConnections(saved, edits = {}) {
   const selected = new Map();
+  const botIds = new Set();
   if (saved.connections !== undefined && !Array.isArray(saved.connections))
     throw new Error('connections must be a list of selected connections.');
   for (const item of saved.connections ?? []) {
@@ -37,10 +39,23 @@ export function selectedConnections(saved, edits = {}) {
       validateLinqConnection(item, [...selected.values()], saved.linq);
       fields.push('linq', 'registration');
     }
+    if (item.channel === 'telegram' && item.telegram) {
+      fields.push('telegram');
+      if (item.registration !== undefined) fields.push('registration');
+      const verified = item.registration !== undefined || item.telegram.botId !== undefined || item.telegram.username !== undefined;
+      if (!['poll', 'webhook'].includes(item.telegram.mode) ||
+          Object.keys(item.telegram).some(key => !['mode', 'botId', 'username'].includes(key)) ||
+          verified && (typeof item.registration !== 'string' || !/^[a-f0-9]{32}$/.test(item.registration) ||
+            typeof item.telegram.botId !== 'string' || typeof item.telegram.username !== 'string' ||
+            !/^[1-9][0-9]*$/.test(item.telegram.botId) || !/^[A-Za-z0-9_]+$/.test(item.telegram.username ?? '') ||
+            botIds.has(item.telegram.botId)))
+        throw new Error('Check the saved Telegram connection and receiving mode. Each bot can have only one receiver.');
+      if (verified) botIds.add(item.telegram.botId);
+    }
     if (entry.channel !== item.channel || entry.id !== item.id || Object.keys(item).some(key => !fields.includes(key)))
       throw new Error('Each connection needs a matching id and channel. Check your saved connections.');
     if (selected.has(entry.id)) throw new Error('Use a distinct ID for each connection.');
-    selected.set(entry.id, item);
+    selected.set(entry.id, { ...item });
   }
   // The original preview enrolled authenticated terminal sessions even with a phone.
   if (!saved.connections && saved.models?.main) selected.set('terminal', selection('terminal'));
@@ -66,6 +81,7 @@ export function selectedConnections(saved, edits = {}) {
 
 export function connectionChanges(saved, edits) {
   const connections = selectedConnections(saved, edits);
+  selectTelegramModes(connections, edits);
   const candidate = { ...saved, connections };
   delete candidate.setupChannel;
   if (!connections.some(entry => entry.id === 'linq')) candidate.linq = null;
@@ -85,7 +101,9 @@ export function connectionChanges(saved, edits) {
 }
 
 export function connectionReview(settings, runtime) {
-  const connections = settings.connections.map(({ id, channel, linq }) => {
+  const connections = settings.connections.map(connection => {
+    const { id, channel, linq } = connection;
+    if (channel === 'telegram') return telegramReview(connection, runtime);
     const choice = choices.find(item => item.channel === channel);
     if (channel === 'linq') {
       const config = linq ?? (id === 'linq' && settings.linq);

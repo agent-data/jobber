@@ -314,3 +314,62 @@ test('each additional Linq line gets a private setup step and can reuse the acco
   assert.ok(!JSON.stringify(second).includes('private account input'));
   assert.equal(existsSync(join(home, 'config.json')), false);
 });
+
+test('Telegram setup distinguishes dedicated polling from an existing webhook without contacting either bot', () => {
+  const { inspect, run, home } = installation();
+  const conflict = run(['setup', '--json', '--channel', 'telegram', '--telegram-poll', 'telegram', '--telegram-webhook', 'telegram']);
+  assert.equal(conflict.status, 1);
+  assert.match(JSON.parse(conflict.stdout).next, /exactly one receiving mode/);
+  const view = inspect(...setupArgs.slice(1), '--channel', 'telegram', '--channel', 'telegram:work',
+    '--telegram-poll', 'telegram', '--telegram-webhook', 'telegram:work');
+  assert.deepEqual(view.connections.map(item => [item.id, item.mode, item.delivery]), [
+    ['telegram', 'poll', 'not established'], ['telegram:work', 'webhook', 'not established'],
+  ]);
+  assert.match(view.connections[0].next, /JOBBER_TELEGRAM_BOT_TOKEN/);
+  assert.match(view.connections[1].next, /JOBBER_TELEGRAM_WORK_WEBHOOK_SECRET/);
+  assert.ok(view.notices.some(item => item.includes('another poller')));
+  assert.equal(existsSync(join(home, 'config.json')), false);
+});
+
+test('saving a Telegram choice leaves other connections usable and pairing out of JSON', { skip: !hasUv }, () => {
+  const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const first = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'telegram:work',
+    '--telegram-webhook', 'telegram:work', '--apply');
+  assert.ok(first.completed.includes('settings'));
+  const entry = inspect('--repair', 'telegram:work', '--apply').connections.find(item => item.id === 'telegram:work');
+  assert.equal(entry.mode, 'webhook');
+  const text = 'private local input';
+  const credential = run(['setup', '--credential', 'JOBBER_TELEGRAM_WORK_WEBHOOK_SECRET', '--stdin'], text);
+  assert.equal(credential.status, 0, credential.stderr);
+  assert.equal(inspect().credentials.JOBBER_TELEGRAM_WORK_WEBHOOK_SECRET, 'file');
+  assert.ok(!JSON.stringify(inspect()).includes(text));
+  const pair = run(['setup', '--json', '--pair', 'telegram:work']);
+  assert.equal(JSON.parse(pair.stdout).status, 'blocked');
+  assert.match(JSON.parse(pair.stdout).next, /private terminal/);
+  assert.deepEqual(inspect('--remove', 'telegram:work', '--apply').connections.map(item => item.id), ['terminal']);
+});
+
+test('an invalid Telegram credential cannot enroll a bot or block the terminal', { skip: !hasUv }, () => {
+  const text = 'incomplete private input';
+  const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input',
+    AGENT_DATA_API_KEY: 'local input', JOBBER_TELEGRAM_BOT_TOKEN: text });
+  const view = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'telegram',
+    '--telegram-poll', 'telegram', '--apply');
+  assert.match(view.connections[1].next, /BotFather/);
+  assert.ok(!JSON.stringify(view).includes(text));
+  const saved = JSON.parse(run(['config']).stdout).requested.connections;
+  assert.equal(saved[0].id, 'terminal');
+  assert.equal(saved[1].registration, undefined);
+});
+
+test('adding Telegram to the host list cannot bypass private pairing', () => {
+  const { run, home } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  assert.equal(run(setupArgs).status, 0);
+  const file = join(home, 'config.json');
+  const settings = JSON.parse(readFileSync(file, 'utf8'));
+  settings.notifications.destinations.push({ kind: 'telegram' });
+  writeFileSync(file, JSON.stringify(settings));
+  const result = run(['setup', '--json']);
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).next, /pair.*Telegram/i);
+});

@@ -21,7 +21,7 @@ process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== u
 // destination during start and dev. See docs/model-controls.md.
 export function eveEnvironment() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(JOBBER_LINQ_|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
+    !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
   // Eve protects even an empty inherited value from project files. The Find
   // client omits an empty base so SDK 0.3.0 supplies its own default.
   // https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/internal/development-environment.ts#L144-L168

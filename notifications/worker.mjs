@@ -1,3 +1,4 @@
+import { openTelegram } from './telegram.mjs';
 import { openOpenCode } from './opencode.mjs';
 import { openCodex } from './codex.mjs';
 import { openOpenClaw } from './openclaw.mjs';
@@ -34,12 +35,11 @@ export async function startNotifications(store, config, event) {
     try {
       const destination = await store.notifications.destinations.validate(original.destination, config);
       // Explicit cases prevent an unimplemented channel from falling through to Codex.
-      const adapters = { terminal: openTerminal, linq: openLinq, openclaw: openOpenClaw, hermes: openHermes, opencode: openOpenCode, codex: openCodex };
+      const adapters = { telegram: openTelegram, terminal: openTerminal, linq: openLinq, openclaw: openOpenClaw, hermes: openHermes, opencode: openOpenCode, codex: openCodex };
       const openAdapter = adapters[destination.kind];
       if (!openAdapter) throw new Error(`The ${destination.kind} notification sender is not installed. The original remains retained.`);
       if (destination.kind === 'hermes') hermesSecret(destination);
-      connection = destination.kind === 'linq' ? await openLinq(destination, job.signal, config)
-        : await openAdapter(destination, job.signal);
+      connection = await openAdapter(destination, job.signal, destination.kind === 'linq' ? config : store.notifications);
       let evidence;
       if (submitting) {
         evidence = await connection.reconcile(original, attempt.id, attempt.boundary);

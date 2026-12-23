@@ -2,7 +2,7 @@
 
 Jobber uses Eve 1.11.0, pg-boss 12.41.0 and PostgreSQL 18. The normal public tools are
 `list_notification_destinations`, `notify_user` and `get_notification`. Discovery
-reads authorized Linq conversations, [interactive terminal sessions](../docs/terminal.md)
+reads [paired Telegram chats](../docs/telegram.md), authorized Linq conversations, [interactive terminal sessions](../docs/terminal.md)
 and every explicitly configured host from local state. It makes no provider query.
 Reachability stays unknown. No model-visible tool can enroll an address.
 

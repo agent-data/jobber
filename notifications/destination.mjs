@@ -12,6 +12,7 @@ export function notificationDestination(destination) {
     return { ...notificationDestination(identity), connectionId };
   }
   const path = 'notifications.destination';
+  if (destination?.kind === 'telegram') throw new Error('Pair the Telegram chat privately through setup. A host setting cannot grant Telegram access.');
   if (destination?.kind === 'linq') {
     const fields = ['kind', 'ownerId', 'line', 'chatId'];
     for (const field of Object.keys(destination)) if (!fields.includes(field))
@@ -94,6 +95,7 @@ function recipientIdentity(value) {
     return identity && [connectionId, identity];
   }
   switch (value?.kind) {
+    case 'telegram': return [value.kind, value.registration, value.botId, value.ownerId, value.chatId, value.threadId ?? null];
     case 'terminal': return [value.kind, value.ownerId, value.sessionId];
     case 'linq': return [value.kind, value.ownerId, value.line, value.chatId];
     case 'openclaw': return [value.kind, value.profile, value.stateDirectory, value.configPath, value.gatewayUrl, value.agentId, value.channel, value.accountId, value.to, value.threadId ?? null, value.sessionKey ?? null];
@@ -110,8 +112,8 @@ export function sameRecipient(saved, selected) {
   return a !== null && b !== null && isDeepStrictEqual(a, b);
 }
 export function destinationReference(destination) {
-  // Terminal identities come exclusively from authenticated enrollment, never config.
-  const identity = recipientIdentity(destination?.kind === 'terminal' ? destination : notificationDestination(destination));
+  // Terminal and Telegram identities come exclusively from authenticated enrollment, never config.
+  const identity = recipientIdentity(['terminal', 'telegram'].includes(destination?.kind) ? destination : notificationDestination(destination));
   if (!identity) throw new Error('An unresolved destination has no recipient reference.');
   return 'destination:' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
