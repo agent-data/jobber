@@ -1,8 +1,7 @@
 import { lstatSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { channelRegistration } from './channel-registrations.mjs';
+import { channelRegistration, managedPhoneRegistration } from './channel-registrations.mjs';
 
-const managed = /^(telegram|linq)-jobber-([a-f0-9]{32})\.ts$/;
 function declaration({ channel, registration }) {
   const factory = channel === 'telegram' ? 'jobberTelegram' : 'jobberLinq';
   return "import { " + factory + " } from '../lib/" + channel + "-channel';\nexport default " + factory + "('" + registration + "');\n";
@@ -28,10 +27,10 @@ export function buildChannels(root, connections, build) {
   writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 });
   try {
     for (const file of readdirSync(directory)) {
-      const match = file.match(managed);
-      if (!match) continue;
+      const managed = file.endsWith('.ts') && managedPhoneRegistration(file.slice(0, -3));
+      if (!managed) continue;
       const path = join(directory, file);
-      const source = declaration({ channel: match[1], registration: match[2] });
+      const source = declaration(managed);
       if (!lstatSync(path).isFile() || readFileSync(path, 'utf8') !== source)
         throw new Error('Preserved edits in ' + path + '. Move the edited channel outside Jobber’s managed filenames before building.');
       if (!selected.has(file)) {
