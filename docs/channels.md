@@ -2,7 +2,7 @@
 
 ## Choose connections
 
-Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Choose all the connections you want. Use the [terminal](terminal.md) alone, add [a Linq line](linq.md), select [Telegram](telegram.md) or connect trusted assistants through [MCP](mcp.md) or A2A. Setup shows prerequisites before you apply. Check each pending connection before relying on it. Keep keys, phone details and addresses in your private terminal.
+Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Choose all the connections you want. Use the [terminal](terminal.md) alone, add [a Linq line](linq.md), select [Telegram](telegram.md) or connect trusted assistants through [MCP or A2A](mcp.md#connect-a-trusted-assistant). Setup shows prerequisites before you apply. Check each pending connection before relying on it. Keep keys, phone details and addresses in your private terminal.
 
 Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Anyone who can ask Jobber to work can ask it to use files and run commands beyond its workspace under your account. Installation alone gives an assistant no ongoing access. A client with the shared owner password can inspect Jobber and use owner controls. Removing a registration leaves any copied password valid.
 
@@ -87,7 +87,8 @@ All 17 items below have no minimum Eve version declared. Their manifests install
 | Vercel Board | `eve add extension/board`, minimum Eve 1.5.0. [Board](https://eve.dev/docs/channels/board) needs its native account/board setup. Hosted watches require a Vercel deployment; bundled local-development guidance uses manual wake. Automatic local watch delivery is not qualified. |
 | Generic Chat SDK / custom channel | [Chat SDK bridge](https://eve.dev/docs/channels/chat-sdk) and [native `defineChannel`](https://eve.dev/docs/channels/custom) remain available authoring interfaces. No replacement adapter was added for the listed upstream failures. |
 | MCP | Jobber authors Eve's full-agent MCP channel with its existing local authentication. Follow [MCP setup and qualification status](mcp.md). |
-| A2A / ACP | Native [A2A](https://eve.dev/docs/channels/a2a) and [ACP](https://eve.dev/docs/protocols/acp) remain available. A2A requires its native authentication. |
+| A2A | One public local [Agent Card](mcp.md#connect-a-trusted-assistant) advertises A2A 1.0 over JSON-RPC and Basic authentication for all trusted callers. A2A push is unavailable. |
+| ACP | Native [ACP](https://eve.dev/docs/protocols/acp) remains available. |
 
 ## Credentials and saved data
 

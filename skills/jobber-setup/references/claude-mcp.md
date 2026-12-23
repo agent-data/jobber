@@ -31,7 +31,7 @@ For a new user-scoped entry, run this command outside a Claude Code session:
 npm run setup:claude
 ```
 
-This command reads only `JOBBER_HOME/runtime.json` and `JOBBER_HOME/connection.json`. It composes the native HTTP entry and sends JSON directly to `claude mcp add-json --scope user jobber -`.
+This command checks the ready record in `JOBBER_HOME/runtime.json`, local origin and live Eve process identity before reading `JOBBER_HOME/connection.json`. It composes the native HTTP entry and sends JSON directly to `claude mcp add-json --scope user jobber -`.
 
 The generated Basic credential travels through stdin. It does not appear in command arguments or normal command output. Claude stores the header in its private configuration. Keep that configuration and its backups private. No credential belongs in chat or a project `.mcp.json`.
 

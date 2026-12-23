@@ -28,6 +28,10 @@ async function start(t, timezone) {
   const current = status();
   assert.equal(current.state, 'ready');
   assert.equal(current.eve.healthy, true);
+  for (const item of current.connections) {
+    if (item.channel === 'mcp') assert.equal(item.url, current.eve.url + '/eve/v1/mcp');
+    if (item.channel === 'a2a') assert.equal(item.url, current.eve.url + '/.well-known/agent-card.json');
+  }
   assert.equal(current.hindsight.healthy, true);
   assert.equal(current.postgres.running, true);
   assert.equal(current.scheduler.lifecycle.state, 'ready');
@@ -46,6 +50,13 @@ async function start(t, timezone) {
 async function checkStopped(current) {
   const stopped = status();
   assert.equal(stopped.state, 'stopped');
+  assert.ok(!stopped.connections.some(item => ['mcp', 'a2a'].includes(item.channel) && item.url));
+  // No host executable is needed to refuse a stale port.
+  const registration = spawnSync(process.execPath, ['scripts/setup-claude.mjs'], {
+    encoding: 'utf8', env: { JOBBER_HOME: home, PATH: join(home, 'no-hosts') },
+  });
+  assert.notEqual(registration.status, 0);
+  assert.match(registration.stderr, /No running local Jobber/);
   assert.equal(stopped.scheduler.lifecycle.state, 'closed');
   assert.equal(stopped.scheduler.connectionsRemaining, 0);
   assert.equal(stopped.shutdownErrors.length, 0);

@@ -9,6 +9,8 @@ Jobber helps the user get hired. It has its own instructions, tools, models, con
 
 For a received or replayed Jobber update, first read [received updates and follow-up](references/received-updates.md). Then use the conversation steps below when the user needs Jobber.
 
+For a connected A2A host, follow [A2A delegation, approvals and recovery](references/a2a.md). The steps below apply to MCP.
+
 ## 1. Discover the connected tools
 
 Find the connected Jobber server through the host's tool discovery. Read its current descriptions and input schemas. Clients can add a prefix to tool names. This guide uses their logical names: `agent_start`, `agent_send`, `agent_get`, `agent_update`, and `agent_cancel`.
@@ -47,9 +49,9 @@ Follow the selected work while its status is `working`. Wait at least the return
 
 If `statusMessage` directs you to current conversation input, read `agent_get` without `deliveryId`. Resolve that input with the question and sign-in rules below. Then resume reads with the original `deliveryId` to establish its outcome.
 
-For `input_required`, relay Jobber's questions and approval choices to the user. Preserve the pending interaction identifiers. Submit the user's complete answer batch through `agent_update`, using the current `responses` schema. Jobber rejects partial batches. Ordinary messages use `agent_send`. Pending answers use `agent_update` so Jobber can resolve the interaction.
+For `input_required`, relay Jobber's questions and approval choices to the user. Preserve the pending interaction identifiers. Keep approval choices with the original requester. Wait for their explicit decision. Submit the user's complete answer batch through `agent_update`, using the current `responses` schema. Jobber rejects partial batches. Ordinary messages use `agent_send`. Pending answers use `agent_update` so Jobber can resolve the interaction.
 
-For a `signIn` interaction, relay the supplied instructions. The user completes that action outside `agent_update`. Then read the original selected delivery again. A waiting result can change when its turn resumes.
+For a `signIn` interaction, relay the supplied instructions privately. The user completes that action outside `agent_update`. Then read the original selected delivery again. A waiting result can change when its turn resumes.
 
 **Continue when:** The selected work has an observed outcome, or Jobber needs an actual user response or recovery action.
 

@@ -1,8 +1,28 @@
-# Use Jobber through MCP
+# Use Jobber through MCP or A2A
 
-Jobber exposes the complete agent through Eve's native Streamable HTTP channel at `/eve/v1/mcp`. The channel reuses the launcher's generated Basic owner credential. Jobber retains its instructions, tools, models, memory, and scheduling configuration.
+Jobber exposes its complete agent to trusted local callers. Each conversation has its own history. All callers use the same personal memory, tools, models and schedule controls.
 
-For the ordered connection procedure, use [Claude Code setup](../skills/jobber-setup/references/claude-mcp.md) or the [Codex setup](../skills/jobber-setup/references/codex-mcp.md). They cover the existing launcher, private registration, and caller-skill loading. The [caller skill](../skills/jobber/SKILL.md) explains how another agent follows the conversation.
+## Connect a trusted assistant
+
+1. In [setup](channels.md#choose-connections), select MCP or A2A. Add a named connection for each additional client. Select an assistant that helped with installation only if you want it to retain access. These names organize setup. Every holder of the shared credential [acts as the same owner](https://eve.dev/docs/channels/mcp#invocation-ownership). They can [inspect the running agent](https://eve.dev/docs/channels/eve), use your local files and commands and act on a known conversation in the same protocol, including approvals.
+2. Start Jobber. Check `npm run status` privately. Find the selected ID under `connections`. When Jobber is ready, its `url` points to the current MCP endpoint or A2A Agent Card. Jobber cannot confirm a host registration from this record. Existing authenticated clients can keep using their registrations even if they predate the setup list.
+3. Use the host’s private configuration on this computer. Keep the launcher on loopback. Only the owner or a trusted local operation should read the generated password from [`JOBBER_HOME/connection.json`](storage.md#paths-and-access). Use HTTP Basic with username `jobber-local`. For a header field, supply `Basic ` followed by Base64 of UTF-8 `jobber-local:<password>`. Protect the entire header like the password. Keep both out of chats, command arguments, logs and shared files.
+4. Verify the connection in the selected host. A card or tool list verifies discovery only. Before submitting work, confirm the user wants the call and understands possible model and search charges.
+
+| Connection | What to check |
+| --- | --- |
+| [MCP](https://eve.dev/docs/channels/mcp#configure-the-channel) | Use Streamable HTTP at `/eve/v1/mcp`. Discover `agent_start`, `agent_send`, `agent_get`, `agent_update` and `agent_cancel`. See the [caller skill](../skills/jobber/SKILL.md) for following a selected message. |
+| [A2A 1.0](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/a2a.mdx#configure-the-channel) | Read `/.well-known/agent-card.json` without credentials. Verify its JSONRPC interface advertises exactly the running local origin plus `/eve/v1/a2a` before sending Basic. The public, cacheable card includes skill descriptions. Keep them free of private details. Use [the A2A procedure](../skills/jobber/references/a2a.md) for tasks, questions and cancellation. |
+
+Follow the MCP guides for [Claude Code](../skills/jobber-setup/references/claude-mcp.md), [Codex](../skills/jobber-setup/references/codex-mcp.md) or [OpenCode](../skills/jobber-setup/references/opencode-notifications.md). Use MCP for [OpenClaw](../skills/jobber-setup/references/openclaw.md) and [Hermes](../skills/jobber-setup/references/hermes-notifications.md) too. The [OpenClaw](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/a2a/src/outbound.ts#L58-L96) and [Hermes](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/plugins/platforms/a2a/tools.py#L49-L66) A2A clients reviewed use Bearer authentication. Other clients need verification of local access, Basic support and the selected protocol.
+
+## Repair or remove one connection
+
+- **After restart**, check status before reconnecting. Port `0` selects an available port. A previous port can belong to another service. Refresh each affected host entry privately, reload its connection and rediscover the card or tools. Reuse the original conversation references with the same installation. Never replay an uncertain MCP submission just because the transport closed.
+- **In setup**, repair or deselect only the intended connection. Review the changes, rebuild and restart. Jobber leaves clients’ private settings alone. To disconnect a host, disable or remove the matching entry in that host’s own scope. Preserve unrelated entries and recheck the remaining clients. Copies of the owner password stay valid.
+- **For updates**, [withdraw the exact receiver separately](../skills/jobber-setup/references/notifications.md). Calling Jobber grants no proactive destination. A2A push is unavailable.
+
+## Follow a message through MCP
 
 ```mermaid
 flowchart LR
@@ -12,7 +32,7 @@ flowchart LR
   E --> C
 ```
 
-This diagram describes the implemented boundary. It does not claim a completed live client conversation. The [maintained MCP patch](../patches/MCP.md) owns the native contracts and installation evidence.
+Eve 1.11.0 supplies start, get, update and cancel. The [maintained MCP patch](../patches/MCP.md) adds ordinary follow-ups and selected reads. Use update for pending answers.
 
 ## Guidance ownership
 
@@ -46,11 +66,17 @@ Claude owns persistence and duplicate-name handling. A duplicate fails without r
 
 Static private headers keep setup to one operation. They duplicate the generated credential into Claude's private configuration and backups. A changed origin or credential requires updating that entry. Claude's supported `headersHelper` could refresh headers on connection, but it adds an executable and per-connection process. The current launcher contract does not require that extra mechanism. Native environment expansion also requires a credential variable in the client's environment, which Jobber's launcher does not export.
 
-The helper uses synchronous file reads and one synchronous child because it is a short registration command, not a server request handler. It passes an argument array without a shell. JSON serialization handles the entry, and native UTF-8/Base64 encoding matches the existing launcher. Malformed JSON errors identify the file without echoing credential text. Native nonzero exits remain failures.
+The helper checks for a ready launcher record, parses its [local origin](https://nodejs.org/download/release/v26.14.0/docs/api/url.html#urlparseinput-base) and verifies [Eve process ownership](storage.md#timezone-independent-process-ownership) before reading the password. This catches a stale record. The service can still stop after the check. It passes an argument array without a shell. JSON serialization handles the entry, and native UTF-8/Base64 encoding matches the existing launcher. Malformed JSON errors identify the file without echoing credential text. Native nonzero exits remain failures.
 
-For R runtime-record bytes, K credential bytes, and C existing client-config bytes, composition takes O(R + K) time and memory. Text, parsed objects, and serialized input overlap briefly. Claude additionally reads and writes its own configuration, with cost dependent on C and native backup behavior. One short child process runs per registration. The helper adds no polling or recurring process. It does not contact Jobber or start a model workload.
+For R runtime-record bytes, K credential bytes, and C existing client-config bytes, composition takes O(R + K) time and memory. Text, parsed objects, and serialized input overlap briefly. Claude additionally reads and writes its own configuration, with cost dependent on C and native backup behavior. One process identity check and one Claude command run per registration. The helper adds no polling or recurring process. It does not contact Jobber or start a model workload.
 
 Contracts: [Claude stdin registration](https://code.claude.com/docs/en/mcp#add-mcp-servers-from-json-configuration), [scopes](https://code.claude.com/docs/en/mcp#mcp-installation-scopes), [dynamic headers](https://code.claude.com/docs/en/mcp#use-dynamic-headers-for-custom-authentication), [Node process creation](https://nodejs.org/download/release/v24.12.0/docs/api/child_process.html#child_processspawnsynccommand-args-options), [file reads](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsreadfilesyncpath-options), and [Buffer encoding](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfromstring-encoding), and [URL resolution](https://nodejs.org/download/release/v24.12.0/docs/api/url.html#new-urlinput-base). The Node APIs used here apply to the package's Node 24-or-later requirement.
+
+## Verify local behavior
+
+In the [isolated contributor checkout](../CONTRIBUTING.md#run-the-local-checks) after building, set `PROBE_DIRECTORY` to a private temporary directory and run `node --test tests/trusted-callers.mjs`. This check starts Eve twice on loopback with schedules and memory off. It uses [two MCP clients](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect) and A2A requests. An [Eve hook](https://eve.dev/docs/guides/hooks#cancel-the-running-turn-from-a-hook) cancels each turn before inference.
+
+The check recovered an earlier selected MCP turn after a follow-up on a new port. Repeating an A2A message with its original ID recovered the same task. A new message continued that context as a second task. These observations cover settled turns. Test live answers, approvals, sign-in and actual host removal separately with permission.
 
 ## Caller skill and limits
 

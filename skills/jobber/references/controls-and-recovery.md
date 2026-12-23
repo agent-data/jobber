@@ -12,7 +12,7 @@ Explain the observed boundary if the user wants all outstanding work to stop. Re
 
 ## Reconnect with retained references
 
-Use the host's native MCP reconnect control after a transport failure. A transport connection and a Jobber conversation have different lifetimes. Disconnecting the client does not cancel accepted work.
+After a restart, verify the current local endpoint through setup before reconnecting. An automatically chosen port can change. Use the host's native MCP reconnect control after a transport failure. A transport connection and a Jobber conversation have different lifetimes. Disconnecting the client does not cancel accepted work.
 
 After reconnecting, read the retained `invocationId` and `deliveryId` with `agent_get`. Continue the same available conversation with `agent_send`. Use the result to explain what happened during the disconnection.
 
