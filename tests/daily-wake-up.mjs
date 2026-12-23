@@ -14,11 +14,28 @@ const evidence=process.argv[2];
 if(!evidence)throw new Error('Pass a new owned evidence directory.');
 if(!process.env.PG0_EXECUTABLE||!process.env.PG0_INSTALLATION_DIR)throw new Error('Set PG0_EXECUTABLE and PG0_INSTALLATION_DIR to the existing PostgreSQL installation. This test installs nothing.');
 mkdirSync(evidence,{recursive:true});
-const project=join(evidence,'app');
-for(const entry of ['agent','scripts','models','scheduling','notifications','patches','package.json','tsconfig.json'])cpSync(join(source,entry),join(project,entry),{recursive:true});
-symlinkSync(join(source,'node_modules'),join(project,'node_modules'),'dir');
-const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>! /^(JOBBER_|HINDSIGHT_|OPENAI_|ANTHROPIC_|AI_GATEWAY_|AGENT_DATA_|PG0_)/.test(key)));
+const current=join(evidence,'app');
+let project=current;
+function copyApp(root,target){
+ for(const entry of ['agent','scripts','models','scheduling','notifications','patches','package.json','tsconfig.json'])cpSync(join(root,entry),join(target,entry),{recursive:true});
+ symlinkSync(join(source,'node_modules'),join(target,'node_modules'),'dir');
+}
+copyApp(source,current);
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>! /^(JOBBER_|HINDSIGHT_|OPENAI_|ANTHROPIC_|AI_GATEWAY_|AGENT_DATA_|PG0_|TASK_CHECK_)/.test(key)));
 Object.assign(env,{JOBBER_HINDSIGHT_MODE:'external',JOBBER_HOME:join(evidence,'home'),EVE_TELEMETRY_DISABLED:'1',PG0_EXECUTABLE:process.env.PG0_EXECUTABLE});
+// Replay the real actor projection only in the private qualification copy.
+// Never send a message or read a Linq credential in this fixture.
+let phone;
+if(process.env.TASK_CHECK_LINQ_MESSAGE){
+ const {createLinqAdapter}=await import('../node_modules/eve/dist/src/compiled/@linqapp/chat-sdk-adapter/index.js');
+ const {defaultLinqAuth}=await import('eve/channels/linq');
+ const adapter=createLinqAdapter({credentials(){throw new Error('This check must run offline.');}});
+ const message=adapter.parseMessage(JSON.parse(readFileSync(process.env.TASK_CHECK_LINQ_MESSAGE,'utf8')));
+ assert.equal(message.author.isMe,false);
+ phone=defaultLinqAuth(message);
+ assert.equal(phone.principalType,'user');
+ env.PROBE_LINQ_AUTH=JSON.stringify(phone);
+}
 const run=(file,args)=>{const result=spawnSync(process.execPath,[file,...args],{cwd:project,env,encoding:'utf8'});if(result.error)throw result.error;if(result.status!==0)throw new Error(result.stdout+result.stderr);return result;};
 run(join(project,'scripts/jobber.mjs'),setupArgs);
 const config=JSON.parse(readFileSync(join(env.JOBBER_HOME,'config.json'),'utf8'));
@@ -38,19 +55,32 @@ export default defineChannel({routes:[GET('/eve/v1/default-probe-process',async 
  const {tool,input}=await request.json();return Response.json(await invokeTool(tool,input,{auth}));
 }),POST('/eve/v1/default-probe-other',async(request,{invokeTool})=>{
  const auth=await routeAuth(request,httpBasic({username:'other-owner',password:process.env.PROBE_OTHER_PASSWORD!}));if(auth instanceof Response)return auth;
- const {tool,input}=await request.json();return Response.json(await invokeTool(tool,input,{auth}));
+ const {tool,input,linq}=await request.json();
+ const actor=linq?JSON.parse(process.env.PROBE_LINQ_AUTH!):auth;
+ return Response.json(await invokeTool(tool,input,{auth:actor}));
 })]});`);
 writeFileSync(join(project,'agent/tools/default_probe_controls.ts'),`import {defineTool} from 'eve/tools';
 import {schedules} from 'eve/schedules';import {z} from 'zod';import tasks from '../schedules/tasks';
 export default defineTool({description:'Code-only public control qualification.',inputSchema:z.object({action:z.string(),name:z.string().optional(),expression:z.any().optional(),payload:z.any().optional()}),
  async execute(input){const c=await schedules(tasks);try{switch(input.action){case 'invoke':await c.invoke(input.name!);return {accepted:true};case 'list':return await c.list({limit:100});case 'get':return await c.get(input.name!);case 'disable':return await c.disable(input.name!);case 'enable':return await c.enable(input.name!);case 'delete':return await c.delete(input.name!);case 'update':return await c.update(input.name!,input.payload===undefined?{expression:input.expression}:{payload:input.payload,...(input.expression===undefined?{}:{expression:input.expression})});case 'create':return await c.create({name:input.name!,expression:input.expression,payload:input.payload});default:throw new Error('Unknown action');}}catch(error){return {rejected:error instanceof Error?error.message:String(error)};}}});`);
 if(process.env.TASK_CHECK_SESSION==='1'){
+ // Sharing a schedule never grants access to the creator's transcript. Only
+ // this private fixture accepts a second authenticated client as that actor.
+ if(phone)writeFileSync(join(project,'agent/channels/eve.ts'),`import {eveChannel} from 'eve/channels/eve';
+ import {httpBasic} from 'eve/channels/auth';
+ import {localAuthentication} from '../lib/local-auth';
+ export default eveChannel({auth:[async (request:Request)=>{
+   const owner=await localAuthentication(request);
+   if(owner)return {...owner,allowAgentInfo:true};
+   const caller=await httpBasic({username:'probe-phone',password:process.env.PROBE_OTHER_PASSWORD!})(request);
+   return caller?JSON.parse(process.env.PROBE_LINQ_AUTH!):null;
+ }]});`);
  // Qualification copies omit external memory entirely; no service is simulated.
  unlinkSync(join(project,'agent/memory/hindsight.ts'));
  mkdirSync(join(project,'agent/hooks'),{recursive:true});
  writeFileSync(join(project,'agent/hooks/routing_probe.ts'),`import {defineHook} from 'eve/hooks';
  export default defineHook({events:{'turn.started'(_event,ctx){
-  ctx.emitData('task-notification-context',JSON.parse(JSON.stringify({channel:ctx.channel,session:{schedule:ctx.session.schedule??null}})));
+  ctx.emitData('task-notification-context',JSON.parse(JSON.stringify({channel:ctx.channel,session:{schedule:ctx.session.schedule??null,caller:ctx.session.auth.current}})));
   ctx.cancel('No-model native task context qualification');
  }}});`);
  writeFileSync(join(project,'agent/tools/routing_policy_probe.ts'),`import {defineTool} from 'eve/tools';import {z} from 'zod';
@@ -67,7 +97,19 @@ if(authoredSlice){
 }
 const build=run(join(project,'scripts/jobber.mjs'),['build']);writeFileSync(join(evidence,'build.log'),build.stdout+build.stderr);
 const {databaseOperation}=await import(join(source,'scripts/postgres.mjs'));
-const {prepareScheduler}=await import(join(source,'scheduling/runtime.mjs'));
+const upgradeFrom=process.env.TASK_CHECK_UPGRADE_FROM;
+if(upgradeFrom){
+ assert.ok(phone&&process.env.TASK_CHECK_SESSION==='1','Upgrade needs a retained actor and isolated session verification.');
+ project=join(evidence,'previous');
+ copyApp(upgradeFrom,project);
+ for(const path of ['agent/channels/default-probe.ts','agent/tools/default_probe_controls.ts'])cpSync(join(current,path),join(project,path));
+ const currentHome=env.JOBBER_HOME;
+ env.JOBBER_HOME=join(evidence,'previous-home');
+ run(join(project,'scripts/jobber.mjs'),setupArgs);
+ const priorBuild=run(join(project,'scripts/jobber.mjs'),['build']);
+ env.JOBBER_HOME=currentHome;
+ writeFileSync(join(evidence,'previous-build.log'),priorBuild.stdout+priorBuild.stderr);
+}
 const storage={pg0Home:config.hindsight.pg0Home,pg0Installation:config.hindsight.pg0Installation,nativeBinary:env.PG0_EXECUTABLE};
 let child;let serverIdentity;
 let database=false;
@@ -77,10 +119,11 @@ const password=randomBytes(24).toString('base64url');
 const otherPassword=randomBytes(24).toString('base64url');
 const auth='Basic '+Buffer.from('jobber-local:'+password).toString('base64');
 async function start(){
+ const {prepareScheduler}=await import(join(project,'scheduling/runtime.mjs'));
  const started=databaseOperation(storage,'start');database=true;events.push({stage:'postgres-start',...started});
  const {uri}=databaseOperation(storage,'connection');await prepareScheduler(uri);
  const server=createServer();await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});const port=server.address().port;await new Promise(resolve=>server.close(resolve));
- Object.assign(env,{JOBBER_SCHEDULER_DATABASE_URL:uri,JOBBER_CONNECTION_PASSWORD:password,PROBE_OTHER_PASSWORD:otherPassword,JOBBER_NOTIFICATIONS_CONFIG:JSON.stringify(config.notifications)});
+ Object.assign(env,{JOBBER_SCHEDULER_DATABASE_URL:uri,JOBBER_CONNECTION_PASSWORD:password,PROBE_OTHER_PASSWORD:otherPassword,JOBBER_NOTIFICATIONS_CONFIG:JSON.stringify({...config.notifications,connections:config.connections})});
  const fd=openSync(join(evidence,'eve.log'),'a',0o600);child=spawn(process.execPath,[join(project,'node_modules/eve/bin/eve.js'),'start','--host','127.0.0.1','--port',String(port)],{cwd:project,env,detached:true,stdio:['ignore',fd,fd]});closeSync(fd);await once(child,'spawn');
  url='http://127.0.0.1:'+port;
  for(;;){if(child.exitCode!==null)throw new Error('Eve exited');let response;try{response=await fetch(url+'/eve/v1/health')}catch(error){if(error.cause?.code!=='ECONNREFUSED')throw error;}if(response?.ok)break;await delay(100);}
@@ -107,30 +150,104 @@ async function stop(){
 try{
  await start();
  const denied=await fetch(url+'/eve/v1/default-probe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tool:'daily_wake_up',input:{}})});events.push({stage:'unauthenticated',status:denied.status});assert.equal(denied.status,401);
- async function rawCall(tool,input={},other=false){const response=await fetch(url+(other?'/eve/v1/default-probe-other':'/eve/v1/default-probe'),{method:'POST',headers:{'content-type':'application/json',authorization:other?'Basic '+Buffer.from('other-owner:'+otherPassword).toString('base64'):auth},body:JSON.stringify({tool,input})});const result=await response.json();events.push({stage:'tool',tool,input,other,result});return result;}
+ async function rawCall(tool,input={},other=false){const response=await fetch(url+(other?'/eve/v1/default-probe-other':'/eve/v1/default-probe'),{method:'POST',headers:{'content-type':'application/json',authorization:other?'Basic '+Buffer.from('other-owner:'+otherPassword).toString('base64'):auth},body:JSON.stringify({tool,input,linq:other==='linq'})});const result=await response.json();events.push({stage:'tool',tool,input,other,result});return result;}
  async function call(tool,input={},other=false){const result=await rawCall(tool,input,other);assert.equal(result.outcome,'completed',JSON.stringify(result));return result.output;}
  async function daily(name){const endpoint=new URL('/eve/v1/schedules/daily-wake-up',url);if(name!==undefined)endpoint.searchParams.set('name',name);
  const response=await fetch(endpoint,{method:name===undefined?'POST':'GET',headers:{authorization:auth}});const result=await response.json();events.push({stage:'product-route',method:name===undefined?'POST':'GET',result});assert.equal(result.outcome,'completed',JSON.stringify(result));return result.output;}
  const init=()=>daily();const control=input=>call('default_probe_controls',input);
- if(authoredSlice){
+ let captured;const admissions=[];
+ async function probeOccurrence(name,expectedMode,asPhone=false,alreadyQueued=false){
+  if(!alreadyQueued)assert.equal((await control({action:'invoke',name})).accepted,true);
+  const {createStorage}=await import(join(source,'scheduling/runtime.mjs'));
+  const store=createStorage(env.JOBBER_SCHEDULER_DATABASE_URL,{applicationName:'task-context-probe',schedule:false,supervise:false,migrate:false});
+  try{
+   await store.boss.start();const [job]=await store.boss.fetch('eve.occurrence');assert.ok(job);
+   const response=await fetch(url+'/eve/v1/schedules/deliver',{method:'POST',headers:{'content-type':'application/json',authorization:auth},body:JSON.stringify({id:job.id})});
+   const dispatched=await response.json();events.push({stage:'native-dispatch',jobId:job.id,result:dispatched});assert.equal(dispatched.status,'dispatched');
+   let admission;
+   for(let i=0;i<100&&!admission;i++){
+    admission=readFileSync(join(evidence,'eve.log'),'utf8').split('\n').filter(line=>line.startsWith('{')).map(line=>{try{return JSON.parse(line)}catch{return null}}).find(item=>item?.event==='schedule.session.admitted'&&item.occurrenceId===job.id);
+    if(!admission)await delay(100);
+   }
+   assert.ok(admission);admissions.push(admission);const {Client}=await import(join(source,'node_modules/eve/dist/src/client/index.js'));
+   const owner=new Client({baseUrl:url,auth:{basic:{username:'jobber-local',password}}});
+   if(asPhone)await assert.rejects(async()=>{
+    for await(const _ of owner.sessions.attach(admission.sessionId).stream({follow:false,reconnect:false}))assert.fail('Unexpected access to another transcript');
+   },{status:404});
+   const client=asPhone?new Client({baseUrl:url,auth:{basic:{username:'probe-phone',password:otherPassword}}}):owner;
+   let stream=[];
+   for(let i=0;i<100;i++){
+    stream=[];for await(const event of client.sessions.attach(admission.sessionId).stream({follow:false}))stream.push(event);
+    if(stream.some(event=>event.type==='turn.settled'))break;await delay(100);
+   }
+   assert.equal(stream.filter(event=>event.type.startsWith('model.')).length,0);
+   const settled=stream.find(event=>event.type==='turn.settled');assert.ok(settled);assert.equal(settled.data.outcome,'cancelled');
+   const data=stream.find(event=>event.type==='data.emitted'&&event.data.kind==='task-notification-context');assert.ok(data);
+   captured=data.data.value;assert.equal(captured.channel.metadata.notification.mode,expectedMode);
+   assert.equal(captured.session.schedule.occurrenceId,job.id);assert.equal(captured.channel.metadata.provenance.instance,name);
+   events.push({stage:'native-context',admission,context:captured,settled,modelCalls:0});
+   writeFileSync(join(evidence,'native-stream-'+job.id+'.json'),JSON.stringify(stream,null,2)+'\n');
+   await store.boss.complete('eve.occurrence',job.id);
+  }finally{await store.close();}
+ }
+ const phoneControl=input=>call('default_probe_controls',input,'linq');
+ if(upgradeFrom){
+  const first=await init();
+  const name=first.schedule.name;
+  const expression={type:'cron',cron:'0 * * * *',timezone:'America/Chicago'};
+  await control({action:'update',name,expression});
+  const paused=await control({action:'disable',name});
+  assert.equal(paused.scheduleId,first.schedule.scheduleId);
+  const create={action:'create',name:'daily-wake-up',expression,payload:{task:'Reassess my saved search.'}};
+  const recurring=await phoneControl(create);
+  const single=await phoneControl({...create,expression:{type:'delay',minutes:120}});
+  const separate=await call('default_probe_controls',create,true);
+  assert.deepEqual((await control({action:'list'})).data,[paused]);
+  assert.equal((await phoneControl({action:'list'})).data.length,2);
+  assert.equal((await phoneControl({action:'invoke',name:recurring.name})).accepted,true);
+  await stop();
+  project=current;
+  await start();
+  const restored=await init();
+  assert.deepEqual(restored.schedule,paused);
+  assert.equal(restored.nextRun,null);
+  const shared=(await control({action:'list'})).data;
+  assert.equal(shared.length,3);
+  assert.deepEqual((await phoneControl({action:'list'})).data,shared);
+  for(const row of [paused,recurring,single])assert.deepEqual(await control({action:'get',name:row.name}),row);
+  assert.deepEqual((await call('default_probe_controls',{action:'list'},true)).data,[separate]);
+  await probeOccurrence(recurring.name,'dynamic',true,true);
+  assert.equal(captured.session.caller.principalId,phone.principalId);
+  assert.deepEqual((await daily(single.name)).task,{...create.payload,notification:{mode:'dynamic'}});
+  assert.equal((await control({action:'disable',name:recurring.name})).state,'inactive');
+  await stop();
+  await start();
+  assert.deepEqual((await init()).schedule,paused);
+  assert.equal((await phoneControl({action:'get',name:recurring.name})).state,'inactive');
+  assert.equal((await control({action:'list'})).data.length,3);
+  events.push({stage:'upgrade-passed',paused,recurring,single});
+ }else if(authoredSlice){
   const fixed=await daily('fixed-search');
   assert.equal(fixed.kind,'authored');assert.equal(fixed.status,'authored');
   assert.equal(fixed.schedule.name,'fixed-search');
   assert.equal(fixed.schedule.cron,'17 9 * * 1');
-  assert.equal(fixed.authored.path,authoredPath);assert.equal(fixed.authored.content,authoredDefinition);
-  assert.match(fixed.authored.guidance,/defineSearchSchedule/);assert.match(fixed.authored.guidance,/rebuild/i);
+  assert.equal(fixed.schedule.hasRun,true);
+  assert.equal('authored' in fixed,false);
+  assert.equal((await call('daily_wake_up',{operation:'get',kind:'task',name:'fixed-search'})).status,'unverified');
   const edited=authoredDefinition.replace("notification:{mode:'dynamic'}",'').replace('17 9 * * 1','18 9 * * 1');
   writeFileSync(authoredPath,edited);
   const current=await call('daily_wake_up',{operation:'get',kind:'authored',name:'fixed-search'});
-  assert.equal(current.authored.content,edited);assert.equal(current.schedule.cron,'17 9 * * 1');
+  assert.equal('authored' in current,false);
+  assert.deepEqual(current.schedule,fixed.schedule);
+  assert.ok(readFileSync(authoredPath,'utf8').includes('18 9 * * 1'));
   unlinkSync(authoredPath);
   const missing=await daily('fixed-search');
-  assert.equal(missing.status,'authored');assert.equal(missing.authored.content,null);assert.equal(missing.authored.error.code,'ENOENT');
+  assert.equal(missing.status,'authored');assert.deepEqual(missing.schedule,fixed.schedule);assert.equal('authored' in missing,false);
   assert.equal((await daily('not-registered')).status,'unverified');
   const saved=await control({action:'create',name:'fixed-search',expression:{type:'cron',cron:'0 12 * * *',timezone:'UTC'},payload:{task:'Reassess the saved search.'}});
   assert.equal((await daily(saved.name)).task.notification.mode,'dynamic');
   assert.equal((await call('daily_wake_up',{operation:'get',kind:'authored',name:'fixed-search'})).status,'authored');
-  events.push({stage:'authored-inspection-passed',nativeName:fixed.name,sourcePath:fixed.authored.path,compiledCron:current.schedule.cron,currentSourceCron:'18 9 * * 1',noModelOrScheduleInvocation:true});
+  events.push({stage:'authored-inspection-passed',nativeName:fixed.name,sourcePath:authoredPath,compiledCron:current.schedule.cron,currentSourceCron:'18 9 * * 1',noModelOrScheduleInvocation:true});
  }else{
 
  const absent=await daily('uninitialized-owned-probe');assert.equal(absent.task,null);assert.equal((await control({action:'list'})).data.length,0);
@@ -159,6 +276,15 @@ try{
  const target={name:first.schedule.name};
  const inspectHeartbeat=(other=false)=>call('daily_wake_up',{operation:'heartbeat'},other);
  assert.equal((await inspectHeartbeat(true)).status,'unverified');
+ if(phone){
+  assert.equal((await call('daily_wake_up',{operation:'initialize'},'linq')).status,'unverified');
+  assert.deepEqual((await phoneControl({action:'list'})).data,[first.schedule]);
+  assert.deepEqual(await phoneControl({action:'get',...target}),first.schedule);
+  assert.deepEqual((await inspectHeartbeat('linq')).schedule,first.schedule);
+  const read=await call('daily_wake_up',{operation:'get',...target},'linq');
+  assert.deepEqual(read.schedule,first.schedule);
+  assert.deepEqual(read.task,first.task);
+ }
  const scoped=await inspectHeartbeat();
  assert.equal('ownerScope' in scoped,false);
  assert.deepEqual(scoped.schedule,first.schedule);assert.equal(scoped.task,null);
@@ -203,37 +329,6 @@ try{
  const expected=readFileSync(join(source,'agent/prompts/daily-wake-up.md'),'utf8');assert.equal(prompt,expected);
  events.push({stage:'retained-payload',application:row.application,collection:row.collection,namespace:row.namespace,principal:row.payload.envelope.principal,promptBytes:Buffer.byteLength(prompt),promptSha256:createHash('sha256').update(prompt).digest('hex')});}
  finally{await inspect.end();}
- let captured;const admissions=[];
- async function probeOccurrence(name,expectedMode){
-  await control({action:'invoke',name});
-  const {createStorage}=await import(join(source,'scheduling/runtime.mjs'));
-  const store=createStorage(env.JOBBER_SCHEDULER_DATABASE_URL,{applicationName:'task-context-probe',schedule:false,supervise:false,migrate:false});
-  try{
-   await store.boss.start();const [job]=await store.boss.fetch('eve.occurrence');assert.ok(job);
-   const response=await fetch(url+'/eve/v1/schedules/deliver',{method:'POST',headers:{'content-type':'application/json',authorization:auth},body:JSON.stringify({id:job.id})});
-   const dispatched=await response.json();events.push({stage:'native-dispatch',jobId:job.id,result:dispatched});assert.equal(dispatched.status,'dispatched');
-   let admission;
-   for(let i=0;i<100&&!admission;i++){
-    admission=readFileSync(join(evidence,'eve.log'),'utf8').split('\n').filter(line=>line.startsWith('{')).map(line=>{try{return JSON.parse(line)}catch{return null}}).find(item=>item?.event==='schedule.session.admitted'&&item.occurrenceId===job.id);
-    if(!admission)await delay(100);
-   }
-   assert.ok(admission);admissions.push(admission);const {Client}=await import(join(source,'node_modules/eve/dist/src/client/index.js'));
-   const client=new Client({baseUrl:url,auth:{basic:{username:'jobber-local',password}}});
-   let stream=[];
-   for(let i=0;i<100;i++){
-    stream=[];for await(const event of client.sessions.attach(admission.sessionId).stream({follow:false}))stream.push(event);
-    if(stream.some(event=>event.type==='turn.settled'))break;await delay(100);
-   }
-   assert.equal(stream.filter(event=>event.type.startsWith('model.')).length,0);
-   const settled=stream.find(event=>event.type==='turn.settled');assert.ok(settled);assert.equal(settled.data.outcome,'cancelled');
-   const data=stream.find(event=>event.type==='data.emitted'&&event.data.kind==='task-notification-context');assert.ok(data);
-   captured=data.data.value;assert.equal(captured.channel.metadata.notification.mode,expectedMode);
-   assert.equal(captured.session.schedule.occurrenceId,job.id);assert.equal(captured.channel.metadata.provenance.instance,name);
-   events.push({stage:'native-context',admission,context:captured,settled,modelCalls:0});
-   writeFileSync(join(evidence,'native-stream-'+expectedMode+'.json'),JSON.stringify(stream,null,2)+'\n');
-   await store.boss.complete('eve.occurrence',job.id);
-  }finally{await store.close();}
- }
  if(process.env.TASK_CHECK_SESSION==='1')await probeOccurrence(first.schedule.name,'dynamic');
  const dynamicInput={action:'create',name:'preference-required',expression:{type:'cron',cron:'0 12 * * *',timezone:'UTC'},payload:{task:'Reassess the saved search.'}};
  for(const state of ['empty','absent']){
@@ -252,28 +347,35 @@ try{
  await control({action:'delete',name:retried.name});
  if(config.notifications.destination){
   const listed=await call('list_notification_destinations');const ref=listed.destinations[0].destination_ref;
-  await control({action:'update',name:first.schedule.name,payload:{task:first.task.task,notification:{mode:'specific',destination_ref:ref}}});
+  await (phone?phoneControl:control)({action:'update',...target,payload:{task:first.task.task,notification:{mode:'specific',destination_ref:ref}}});
+  const specified=await daily(target.name);
+  assert.equal(specified.schedule.scheduleId,first.schedule.scheduleId);
+  assert.deepEqual(specified.task,{task:first.task.task,notification:{mode:'specific',destination_ref:ref}});
+  if(phone)assert.equal((await recurrence()).data.payload.envelope.principal.principalId,phone.principalId);
   writeFileSync(preferences,'');
-  if(captured){await probeOccurrence(first.schedule.name,'specific');assert.equal((await call('routing_policy_probe',{context:captured,proposedRef:'different-unselected-reference'})).destinationRef,ref);}
+  if(captured){await probeOccurrence(first.schedule.name,'specific',!!phone);assert.equal((await call('routing_policy_probe',{context:captured,proposedRef:'different-unselected-reference'})).destinationRef,ref);}
   assert.deepEqual((await init()).task.notification,{mode:'specific',destination_ref:ref});
   const fixed=await control({...dynamicInput,name:'specific-without-preferences',payload:{task:'Check the retained search.',notification:{mode:'specific',destination_ref:ref}}});
   assert.equal((await daily(fixed.name)).task.notification.destination_ref,ref);
   await control({action:'delete',name:fixed.name});
  }
+ const priorTiming=await recurrence();
  await control({action:'update',name:first.schedule.name,expression:{type:'cron',cron:'0 9 * * *',timezone:'America/Chicago'}});
  const savedDaily=await init();assert.equal(savedDaily.schedule.scheduleId,first.schedule.scheduleId);assert.equal(savedDaily.schedule.expression.cron,'0 9 * * *');assert.equal(savedDaily.schedule.expression.timezone,'America/Chicago');
  events.push({stage:'saved-daily-preserved',result:savedDaily});
  const beforeEdit=await recurrence();
- const pause=await control({action:'disable',...target});
+ assert.deepEqual(beforeEdit.data.payload.envelope.principal,priorTiming.data.payload.envelope.principal);
+ const editor=phone?phoneControl:control;
+ const pause=await editor({action:'disable',...target});
  const inactive=await inspectHeartbeat();
  assert.deepEqual(pause,inactive.schedule);assert.equal(inactive.status,'inactive');assert.equal(inactive.nextRun,null);
  assert.equal(await recurrence(),null);
  const expression={type:'cron',cron:'30 11 * * 1-5',timezone:'America/Chicago'};
- const change=await control({action:'update',...target,expression});
+ const change=await editor({action:'update',...target,expression});
  const edited=await inspectHeartbeat();assert.deepEqual(edited.schedule,change);
  assert.equal(edited.status,'inactive');assert.equal(edited.nextRun,null);
  assert.deepEqual(edited.schedule.expression,expression);assert.equal(await recurrence(),null);
- const resume=await control({action:'enable',...target});const resumed=await inspectHeartbeat();
+ const resume=await editor({action:'enable',...target});const resumed=await inspectHeartbeat();
  assert.deepEqual(resumed.schedule,resume);assert.equal(resumed.status,'active');
  assert.equal(resumed.schedule.scheduleId,first.schedule.scheduleId);assert.deepEqual(resumed.schedule.expression,expression);
  assert.ok(new Date(resumed.nextRun)>new Date(resumed.observedAt));
@@ -294,11 +396,27 @@ try{
   events.push({stage:'original-occurrence-after-edit-and-restart',sessionId:admissions[0].sessionId,mode:'dynamic',modelCalls:stream.filter(e=>e.type.startsWith('model.')).length});
  }
  writeFileSync(preferences,initialGuidance);
+ if(phone){
+  const {task}=await daily(target.name);
+  const replacement={...task,task:'Recheck the saved search and report significant changes.'};
+  const edited=await phoneControl({action:'update',...target,payload:replacement});
+  assert.equal(edited.scheduleId,first.schedule.scheduleId);
+  assert.equal(edited.state,'inactive');
+  assert.deepEqual((await daily(target.name)).task,replacement);
+  if(captured){
+   await probeOccurrence(target.name,replacement.notification.mode,true);
+   for(const key of ['principalType','authenticator','issuer','principalId','subject']){
+    assert.equal(captured.session.caller[key],phone[key]);
+   }
+   assert.equal((await inspectHeartbeat('linq')).status,'inactive');
+   assert.equal(await recurrence(),null);
+  }
+ }
  const [again,ordinary]=await Promise.all([init(),control({action:'create',name:'daily-wake-up',expression:{type:'cron',cron:'0 12 * * *',timezone:'America/Chicago'},payload:{task:'User-authored additional check.'}})]);assert.equal(again.schedule.scheduleId,first.schedule.scheduleId);assert.notEqual(ordinary.scheduleId,first.schedule.scheduleId);
  unlinkSync(preferences);
- assert.equal(await control({action:'delete',name:first.schedule.name}),true);const removed=await init();assert.equal(removed.status,'removed');assert.equal(removed.schedule,null);assert.equal((await control({action:'list'})).data.length,1);
+ assert.equal(await editor({action:'delete',...target}),true);const removed=await init();assert.equal(removed.status,'removed');assert.equal(removed.schedule,null);assert.equal((await control({action:'list'})).data.length,1);
  await stop();await start();assert.equal((await init()).status,'removed');
- const confirmed=await inspectHeartbeat();
+ const confirmed=await inspectHeartbeat(phone?'linq':false);
  assert.equal(confirmed.status,'removed');assert.equal(confirmed.removedScheduleId,first.schedule.scheduleId);
  assert.equal(await recurrence(),null);assert.deepEqual((await control({action:'list'})).data,[ordinary]);
  assert.equal(existsSync(preferences),false);
