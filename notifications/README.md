@@ -8,11 +8,18 @@ Hermes direct delivery uses the same original store. See [Hermes](HERMES.md) for
 
 Claude session-scoped delivery uses the same original store. See [Claude Channels](CLAUDE.md) for its distinct confirmation and replay contract.
 
-`notify_user` is the main agent's terminal action for a finished update. It saves the
-authored text, original time, evidence document IDs, native session/turn/call provenance,
-and any selected established recipient. Missing routing retains an unresolved original. `get_notification` reads that original and actual attempt
-evidence. Persistence, host queue acceptance, consumption, display and human reading
-are different facts. A database receipt establishes only persistence.
+The main agent calls `notify_user` to save a finished proactive update. It records
+the original text, time, ordered evidence IDs, requested destination and source
+before routing. `get_notification` shows the selected destination or the reason
+routing stopped, along with any attempts and receipts. A saved record alone
+cannot establish host acceptance, display or reading.
+
+Use [`ctx.to(...).send(...)`](https://eve.dev/docs/tools#start-channel-sessions-ctxto)
+when the agent should continue work on another channel. For finished text the
+existing worker uses the selected provider’s send operation. On terminal it
+[posts a literal reply](https://eve.dev/docs/channels/custom#channel-operations-and-session-handles)
+to the bound session without inference. The [terminal route](../agent/channels/terminal.ts)
+records admission separately from the completed reply.
 
 ```mermaid
 flowchart LR
@@ -30,25 +37,39 @@ current enrollment, custody-first selection and queue compatibility.
 
 ## Capture and identity
 
-This package pins Eve 1.11.0 with its maintained scheduling/MCP extension and pg-boss
-12.41.0. Eve's `defineTool.execute` runs in the application. `endsTurn: true` ends a
-successful main-agent turn after its calls settle; failure leaves the agent able to
-respond. The agent must save evidence and arrange its next check before this action.
-Quiet work uses `no_reply`. No output hook also writes a notification: native hook
-failure is not a durable delivery acknowledgment.
-[Eve terminal tools](https://github.com/vercel/eve/blob/9a8da11a5af975bc8fa35e19e59aa130c838a12c/docs/tools/index.mdx#L296-L342).
+Jobber uses [Eve 1.11’s conditional turn completion](https://eve.dev/docs/tools#end-the-turn-after-a-tool-call).
+The predicate receives only the successful tool result. The original therefore
+keeps the serving channel kind alongside the native session, turn, call and
+schedule. It excludes channel metadata and continuation tokens.
 
-The original's identity is the native session and turn: one finished update for that
-turn. A repeated call with identical content returns the original; changed content
-for the same intent is an explicit conflict. Each persistence call ID is retained.
-A later turn can author a correction. This implements the accepted terminal-action
-contract, not a notification rate limit. Direct public tool calls use new virtual
-turns; their no-model tests do not qualify same-turn model retry or scheduled behavior.
-[Native direct-tool context](https://github.com/vercel/eve/blob/9a8da11a5af975bc8fa35e19e59aa130c838a12c/packages/eve/src/execution/invoke-tool.ts#L240-L255).
+- In a live conversation Jobber can answer where asked, normally using another
+  model step. A [handler schedule](https://eve.dev/docs/schedules#handler-form-run)
+  can also post its reply to an ordinary channel.
+- A save ends unattended work on [Jobber’s private channel](../agent/channels/schedules.ts)
+  or an [Eve schedule without a channel](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/schedule.ts#L241-L258),
+  including when delivery is blocked. We require schedule provenance and match
+  the [serving channel](https://eve.dev/docs/guides/hooks#scope-side-effects-to-a-channel).
+  A missing source leaves the turn open. The destination never controls the reply.
+- An unattended check with nothing to report uses [`no_reply`](https://eve.dev/docs/concepts/built-in-tools#no_reply)
+  and creates no original. [Delegated helpers](https://eve.dev/docs/tools#hide-a-tool-from-delegated-agents)
+  return findings to the main agent, which decides whether to send an update.
+
+Finish evidence saves and schedule changes first. [Eve runs sibling calls](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/tools/_parts/tools/labels-streaming-deferral-ctx-to.mdx#L119-L129)
+but can end the turn before the model sees their results. A failed call cannot
+end the turn on its own. If a save throws, inspect `get_notification` before
+retrying. A lost database acknowledgment can leave admission uncertain.
+
+One session and turn identify one combined update. The same text and ordered
+finding IDs return its latest state even if the proposed destination changes.
+A correction requires a new turn. This follows [Eve’s outbox pattern](https://eve.dev/docs/patterns/durable-cross-channel-notifications)
+and [safe retry guidance](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/).
+[Direct tool calls](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/invoke-tool.ts#L245-L263)
+each create a virtual turn. The [local checks](../tests/notifications/README.md)
+exercise persistence and source decisions separately from live model behavior.
 
 After unresolved custody commits, selected destination and native job commit through one checked-out PostgreSQL client using
-pg-boss's `db.executeSql` adapter. Network effects are outside that transaction.
-This is a transactional outbox, not an exactly-once external send. Queue jobs contain
+the pg-boss 12.41.0 `db.executeSql` adapter. Network effects are outside that transaction.
+The transactional outbox cannot guarantee exactly-once delivery. Queue jobs contain
 only the original ID. Native job deletion never deletes original text or attempts.
 [pg-boss adapters](https://pgboss.io/api/adapters),
 [same-client transactions](https://node-postgres.com/features/transactions),
@@ -140,8 +161,9 @@ and JSON decoding proportional to pending message bytes.
 
 Attempt metadata is separate from the immutable authored content. Before a possible
 external send, the application commits the attempt identity, history boundary and
-uncertain state. The next attempt must reconcile uncertainty; a missing receipt does
-not authorize a resend. Native job attempts and external-effect identity are distinct.
+uncertain state. The next attempt must reconcile uncertainty using the same
+identity. [Linq may retry a failed message under the original key](LINQ.md#sending-and-evidence).
+A missing receipt alone never authorizes a fresh key or a different recipient.
 [Safe retry reasoning](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/).
 
 The delivery handler passes its actual pg-boss `job.signal` to the owned Node subprocess.

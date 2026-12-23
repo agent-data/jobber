@@ -5,6 +5,13 @@ import { notificationSetting } from './task-notification';
 import { config } from './config';
 import { readNotificationPreferences, missingPreferences } from '../../notifications/preferences.mjs';
 
+// A handler schedule can post an ordinary channel reply. Only Jobber’s private
+// channel and Eve’s channel-less schedules have no reply to post. See notifications/README.md.
+export function isUnattendedSchedule(origin: { channel?: string; schedule?: object }) {
+  if (!origin.schedule || !origin.channel) return false;
+  return origin.channel === 'schedule' || isChannel({ kind: origin.channel }, schedulesChannel);
+}
+
 interface RoutingContext {
   channel: HookContext['channel'];
   session: { schedule?: HookContext['session']['schedule'] };

@@ -70,14 +70,14 @@ reference. The public tool accepts only authored text, findings and optional
    blocker remains readable as `custody=persisted` and retained-but-unsent. An exception
    retains its actionable message. An interrupted process remains `routing_incomplete`.
 3. Under the original's row lock, commit concrete destination, stable ref and native
-   job (or Events publication) together. A failed admission transaction leaves the
-   already-committed original unresolved and reports its ID. No external send occurs.
+   job (or Events publication) together. A rollback leaves the earlier original
+   unresolved. After a lost acknowledgment, check the reported ID with `get_notification`.
 
 The old explicit host default is preserved when no ref is supplied. A discovered Linq
 binding does not automatically become a global default. Identical same-turn retries
 return the original; changed content conflicts. Configuration changes do not release
-blocked backlog or change a selected recipient. Successful blocked tool results end
-the terminal action but explicitly describe unsent custody, not delivery success.
+blocked updates or change a selected recipient. A blocked save leaves a live
+conversation open for an answer. See [when a save ends a turn](README.md#capture-and-identity).
 
 The [Eve durable notification pattern](https://eve.dev/docs/patterns/durable-cross-channel-notifications)
 separates authored custody from delivery, and the
