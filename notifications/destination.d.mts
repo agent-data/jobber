@@ -23,12 +23,18 @@ export type NotificationDestination = TerminalDestination | ({ connectionId?: st
   (LinqDestination | EventsDestination | OpenCodeDestination | CodexDestination | ClaudeDestination | HermesDestination | OpenClawDestination));
 export function notificationDestination(value: unknown): NotificationDestination | null;
 export function sameRecipient(saved: NotificationDestination | null | undefined, selected: NotificationDestination | null): boolean;
+export interface LinqLine {
+  line: string; ownerId?: string; chatId?: string; numberId?: string; pendingId?: string; manual?: boolean;
+}
+export interface LinqConnection { id: string; channel: string; registration?: string; linq: LinqLine; }
+export function linqConnections(authority: Partial<NotificationAuthority>): LinqConnection[];
+export function linqRuntimeKeys(registration?: string): {key: string; secret: string};
 export interface NotificationAuthority {
   terminalOwner?: string | null;
   destination: NotificationDestination | null;
   destinations?: NotificationDestination[];
   legacyRef?: string | null;
-  connections?: { id: string; channel: string }[];
+  connections?: { id: string; channel: string; registration?: string; linq?: LinqLine }[];
   linq?: {ownerId: string; line: string} | null;
 }
 export function configuredDestinations(settings: NotificationAuthority): NotificationDestination[];

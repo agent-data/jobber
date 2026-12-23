@@ -1,5 +1,7 @@
 import { configuredDestinations, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
+import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
+
 // Eve discovers routes independently of account setup. Keep review offline.
 // https://eve.dev/docs/channels#where-channels-live and https://eve.dev/docs/install-integrations
 const choices = [
@@ -30,7 +32,12 @@ export function selectedConnections(saved, edits = {}) {
     throw new Error('connections must be a list of selected connections.');
   for (const item of saved.connections ?? []) {
     const entry = selection(item?.id);
-    if (entry.channel !== item.channel || entry.id !== item.id || Object.keys(item).some(key => !['id','channel'].includes(key)))
+    const fields = ['id', 'channel'];
+    if (entry.channel === 'linq' && item.linq) {
+      validateLinqConnection(item, [...selected.values()], saved.linq);
+      fields.push('linq', 'registration');
+    }
+    if (entry.channel !== item.channel || entry.id !== item.id || Object.keys(item).some(key => !fields.includes(key)))
       throw new Error('Each connection needs a matching id and channel. Check your saved connections.');
     if (selected.has(entry.id)) throw new Error('Use a distinct ID for each connection.');
     selected.set(entry.id, item);
@@ -39,9 +46,9 @@ export function selectedConnections(saved, edits = {}) {
   if (!saved.connections && saved.models?.main) selected.set('terminal', selection('terminal'));
   if (saved.setupChannel) {
     const entry = selection(saved.setupChannel);
-    selected.set(entry.id, entry);
+    if (!selected.has(entry.id)) selected.set(entry.id, entry);
   }
-  if (saved.linq) selected.set('linq', selection('linq'));
+  if (saved.linq && !selected.has('linq')) selected.set('linq', selection('linq'));
   const removals = new Set((edits.remove ?? []).map(value => selection(value).id));
   for (const id of removals) {
     if (!selected.delete(id)) throw new Error('Choose a saved connection ID to remove. Review setup again.');
@@ -62,11 +69,13 @@ export function connectionChanges(saved, edits) {
   const candidate = { ...saved, connections };
   delete candidate.setupChannel;
   if (!connections.some(entry => entry.id === 'linq')) candidate.linq = null;
+  const removedLines = new Set(selectedConnections(saved).filter(item => item.channel === 'linq' &&
+    !connections.some(entry => entry.id === item.id)).map(item => item.linq?.line ?? (item.id === 'linq' && saved.linq?.line)));
   const notifications = notificationSettings(saved.notifications);
   const removals = new Set(edits['remove-destination'] ?? []);
   for (const target of configuredDestinations(notifications)) {
     const ref = destinationReference(target);
-    if (!removals.delete(ref) && !(target.kind === 'linq' && saved.linq && !candidate.linq)) continue;
+    if (!removals.delete(ref) && !(target.kind === 'linq' && removedLines.has(target.line))) continue;
     if (target === notifications.destination) notifications.destination = null;
     else notifications.destinations = notifications.destinations.filter(entry => entry !== target);
   }
@@ -76,17 +85,27 @@ export function connectionChanges(saved, edits) {
 }
 
 export function connectionReview(settings, runtime) {
-  const connections = settings.connections.map(({ id, channel }) => {
+  const connections = settings.connections.map(({ id, channel, linq }) => {
     const choice = choices.find(item => item.channel === channel);
-    if (id === 'linq') {
-      const connected = runtime?.state === 'ready' && runtime.listener?.ready;
-      const manual = settings.linq && process.env.LINQ_WEBHOOK_SECRET?.trim();
-      return { id, channel, conversation: connected ? 'listener connected' : runtime?.listenerIssue ? 'unavailable'
-          : manual ? 'manual webhook, unverified' : settings.linq ? 'configured, unverified' : 'setup needed',
-        delivery: runtime?.listener?.destinationRef ? 'bound, unverified' : 'not established',
-        next: runtime?.listenerIssue ?? (connected ? 'Send a direct message to check for a reply.'
-          : manual ? 'Check your manual webhook and message delivery.' : runtime?.listener ? 'Check the private listener log and stop Jobber before restarting.'
-          : settings.linq ? 'Start Jobber and check the listener in status.' : choice.prerequisite) };
+    if (channel === 'linq') {
+      const config = linq ?? (id === 'linq' && settings.linq);
+      const names = linqInputs(id);
+      const status = runtime?.linqStatus?.[id];
+      const listener = status?.listener ?? (id === 'linq' && runtime?.listener);
+      const manual = status?.manual ?? (config && (config.manual ?? Boolean(process.env[names.secret]?.trim())));
+      const issue = status?.issue ?? (id === 'linq' && runtime?.listenerIssue);
+      const connected = runtime?.state === 'ready' && listener?.ready && !issue;
+      const bound = status?.destinationRef || listener?.destinationRef;
+      const pending = config?.pendingId && !bound;
+      const conversation = connected ? 'listener connected' : issue || listener && !listener.ready ? 'unavailable'
+        : manual ? 'manual webhook, unverified' : config ? 'configured, unverified' : 'setup needed';
+      const delivery = bound ? 'bound, unverified' : status?.deliveryIssue ? 'unavailable'
+        : pending ? 'waiting for a direct text' : config?.chatId ? 'selected, unverified' : 'not established';
+      const next = issue || status?.deliveryIssue || (pending ? 'Send one ordinary direct text from the selected phone. If stopped, repeat setup afterwards.'
+        : connected ? 'Send a message to check for a reply.' : manual ? 'Check the manual webhook and message delivery.'
+        : listener ? 'Check the private Linq log. Stop Jobber before restarting.'
+        : config ? 'Start Jobber and check the listener in status.' : choice.prerequisite);
+      return { id, channel, conversation, delivery, next };
     }
     const terminal = channel === 'terminal';
     return { id, channel, conversation: terminal ? (runtime?.state === 'ready' ? 'available' : 'selected') : 'setup needed',

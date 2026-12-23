@@ -1,0 +1,144 @@
+import { hash } from 'node:crypto';
+import { linqConnections, linqRuntimeKeys } from '../notifications/destination.mjs';
+import { createStorage } from '../scheduling/runtime.mjs';
+import { readSettingsFile } from './settings.mjs';
+import { linqInputs } from './linq-settings.mjs';
+import { managedEnrollment } from './linq-setup.mjs';
+import { bindLinqSetup } from './linq-enrollment.mjs';
+import { listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
+
+// Keep private subscription ownership even across removal or a stopped runtime.
+// The preview stored only one listener and kept its line in the authority.
+export function ownedListeners(receipt) {
+  if (receipt?.linqListeners) return receipt.linqListeners;
+  if (!receipt?.listener) return [];
+  return [Object.assign(receipt.listener, { id: 'linq', line: receipt.notifications?.linq?.line })];
+}
+
+export function publicLinqStatus(receipt) {
+  const listeners = ownedListeners(receipt);
+  delete receipt.linqListeners;
+  delete receipt.listener;
+  const cleanup = [];
+  for (const item of listeners) {
+    if (item.removal) continue;
+    if (item.cleanupPending) {
+      cleanup.push({ id: item.id, log: item.log, next: 'Linq removal unverified. Restore the original key and run npm run stop.' });
+      continue;
+    }
+    const status = (receipt.linqStatus ??= {})[item.id] ??= {};
+    try {
+      const { running, ready, state, historyIncomplete, lastEvent, at, httpStatus } = listenerStatus(item);
+      const listener = { log: item.log, running, ready: ready && !status.issue, state, historyIncomplete, lastEvent, at, httpStatus };
+      status.listener = listener;
+      if (item.id === 'linq') receipt.listener = listener;
+    } catch {
+      status.issue = 'Listener status unavailable. Check its private receipt before restarting.';
+    }
+  }
+  if (cleanup.length) receipt.linqCleanup = cleanup;
+}
+
+// Pending first contact can become bound after launch. Query only when status
+// needs a fresh answer, using the same discovery path as Jobber.
+export async function refreshLinqStatus(uri, authority, status) {
+  const store = createStorage(uri, { applicationName: 'jobber-linq-status', schedule: false, supervise: false, migrate: false });
+  try {
+    for (const entry of await store.notifications.destinations.list(authority)) {
+      if (entry.kind === 'linq' && status[entry.connection_id]) status[entry.connection_id].destinationRef = entry.destination_ref;
+    }
+  } finally { await store.close(); }
+}
+
+// Check each account independently. Durable local ownership is mandatory even
+// when listener startup fails. See docs/linq.md for handoff and recovery.
+export async function startLinqConnections(root, url, uri, receipt, env, save) {
+  const authority = receipt.notifications;
+  const saved = readSettingsFile();
+  const listeners = receipt.linqListeners ??= [];
+  const statuses = receipt.linqStatus = {};
+  Object.assign(env, { LINQ_API_KEY: '', LINQ_WEBHOOK_SECRET: '', LINQ_API_V3_CUSTOM_HEADERS: '',
+    LINQ_API_V3_BASE_URL: 'https://api.linqapp.com/api/partner', LINQ_API_V3_LOG: 'off' });
+  const starts = [];
+  for (const { id, registration, linq } of linqConnections(authority)) {
+    const status = statuses[id] = {};
+    const names = linqInputs(id);
+    const keys = linqRuntimeKeys(registration);
+    const token = process.env[names.key];
+    const secret = process.env[names.secret];
+    env[keys.key] = '';
+    env[keys.secret] = '';
+    const privateLine = saved.connections?.find(item => item.id === id)?.linq;
+    let proof;
+    try {
+      if (!token?.trim()) throw new Error('missing_key');
+      if (privateLine) {
+        if (privateLine.keyHash !== hash('sha256', token) || privateLine.numberId !== linq.numberId)
+          throw new Error('account_changed');
+        if (linq.chatId) proof = linq;
+        if (linq.pendingId) env['JOBBER_LINQ_PENDING_' + linq.pendingId] = privateLine.phoneHash;
+        status.manual = linq.manual;
+      } else {
+        proof = managedEnrollment(linq);
+        status.manual = !proof;
+        if (proof) authority.linq = { ...linq, chatId: proof.chatId };
+      }
+    } catch {
+      status.issue = status.deliveryIssue = 'Check the private Linq key and repair ' + id + ' in setup.';
+      authority.connections = authority.connections.map(entry => entry.id === id ? { id, channel: 'linq' } : entry);
+      if (id === 'linq') authority.linq = null;
+      continue;
+    }
+    env[keys.key] = token;
+    if (proof) {
+      try { status.destinationRef = await bindLinqSetup(uri, proof, authority); }
+      catch { status.deliveryIssue = 'Could not bind this direct conversation. Check storage and repair ' + id + '.'; }
+    }
+    if (listeners.some(item => item.line === linq.line && !item.removal)) {
+      status.issue = 'Linq cleanup is pending on this line. Verify the prior subscription and run npm run stop.';
+    } else if (status.manual || secret?.trim()) {
+      if (secret?.trim() && status.manual) env[keys.secret] = secret;
+      else status.issue = 'The saved Linq mode and webhook secret differ. Repair ' + id + ' before connecting.';
+    } else starts.push(async () => {
+      let ownershipFailure;
+      try {
+        env[keys.secret] = await startLinqListener(root, url, linq.line, listener => {
+          listeners.push(listener);
+          try { save(receipt); }
+          catch (error) { ownershipFailure = error; throw error; }
+        }, { id, registration, keyName: names.key });
+      } catch {
+        if (ownershipFailure) throw ownershipFailure;
+        status.issue = 'Listener startup failed. Check the private Linq log and API key. Stop Jobber before restarting.';
+      }
+    });
+  }
+  // Each CLI has its own 90 s startup bound. Wait for all before continuing
+  // or surfacing a failed local checkpoint to the launcher.
+  const results = await Promise.allSettled(starts.map(start => start()));
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+export async function stopLinqConnections(receipt, stopGroup, save, recordError) {
+  let stopped = true;
+  const listeners = ownedListeners(receipt);
+  receipt.linqListeners = listeners;
+  delete receipt.listener;
+  await Promise.all(listeners.filter(item => !item.removal).map(async item => {
+    try {
+      try { await stopGroup(item, 20_000); }
+      catch (error) {
+        stopped = false;
+        listenerStopFailed(item);
+        throw error;
+      }
+      item.cleanupPending = true;
+      item.removal = await verifyListenerRemoval(item);
+      delete item.cleanupPending;
+    } catch (error) { recordError('Linq shutdown ' + item.id, error); }
+    try { save(receipt); }
+    catch (error) { stopped = false; recordError('Linq shutdown receipt', error); }
+  }));
+  return stopped;
+}

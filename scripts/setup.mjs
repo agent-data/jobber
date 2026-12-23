@@ -10,6 +10,7 @@ import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memorySetup } from './managed-memory.mjs';
 import { startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
+import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges } from './connections.mjs';
 
 // https://nodejs.org/api/util.html#utilparseargsconfig
@@ -73,24 +74,24 @@ function inspect(options, privateInputs) {
     services.managed ? 'First startup may download PostgreSQL and model weights. Local memory requires disk space and RAM.' : 'First startup may download PostgreSQL.',
     'Starting resumes background work. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ];
-  const enrollment = connections.some(item => item.id === 'linq') ? inspectLinqSetup() : undefined;
-  const preparingPhone = enrollment && [...(options.channel ?? []), ...(options.repair ?? [])]
-    .some(id => id === 'linq' || id === 'imessage');
-  if (preparingPhone) notices.push('Setup checks your Linq lines and direct message history. Starting registers a listener for replies and updates. Stopping removes its subscription.');
-  if (enrollment && !enrollment.ready && !process.env.LINQ_WEBHOOK_SECRET?.trim()) {
-    const phone = overview.connections.find(item => item.id === 'linq');
-    phone.next = enrollment.missing.length ? 'Enter ' + enrollment.missing.join(', ') + ' privately and repeat setup with --repair linq.' : enrollment.next;
-  }
+  const selected = new Set([...(options.channel ?? []), ...(options.repair ?? [])].map(id => id === 'imessage' ? 'linq' : id));
+  const phones = connections.filter(entry => entry.channel === 'linq').map(({ id }) => {
+    const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id) };
+    if (phone.missing.length) overview.connections.find(entry => entry.id === id).next =
+      'Enter ' + phone.missing.join(', ') + ' privately and repeat setup with --repair ' + id + '.';
+    return phone;
+  });
+  const enrollment = phones.find(item => item.id === 'linq');
+  const preparingPhone = phones.some(item => item.preparing);
+  if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Starting registers a message and reaction listener per line unless you manage its webhook. Shared lines need an eligible contact and an inbound text first.');
 
   const keys = new Set([providerKeys[main.provider], 'AGENT_DATA_API_KEY']);
   if (process.env.HINDSIGHT_API_KEY) keys.add('HINDSIGHT_API_KEY');
   if (memory.credential) keys.add(memory.credential);
   for (const model of [models.quick, models.deep]) if (model) keys.add(providerKeys[model.provider]);
   const required = [...keys];
-  if (enrollment) {
-    keys.add('LINQ_API_KEY');
-    keys.add('JOBBER_LINQ_OWNER_PHONE');
-    if (process.env.JOBBER_LINQ_LINE) keys.add('JOBBER_LINQ_LINE');
+  for (const { id } of phones) {
+    for (const name of Object.values(linqInputs(id))) keys.add(name);
   }
   if (keys.has(undefined)) throw new Error('Choose OpenAI, Anthropic or Gateway. ChatGPT login only works in development.');
   for (const key of required) if (!process.env[key]?.trim()) missing.push(key);
@@ -113,7 +114,7 @@ function inspect(options, privateInputs) {
     : firstKey ? `In your own terminal, run npm run setup -- --credential ${firstKey}. Then review setup again.`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
-  return { ...result, models, quickIssue, credentials, enrollment, preparingPhone, memory, services, notices, endpoints, timezone: values.scheduling.timezone,
+  return { ...result, models, quickIssue, credentials, enrollment, phones, preparingPhone, memory, services, notices, endpoints, timezone: values.scheduling.timezone,
     next: endpoints.length && !missing.length && !services.issue ? `Check ${endpoints.join(', ')} privately. Add --accept-endpoints to --apply and --start to approve these connections.` : next };
 }
 
@@ -124,7 +125,7 @@ function confirmation(review, approved) {
 
 async function prepare(options, privateInputs, completed) {
   let review = inspect(options, privateInputs);
-  const { preparingPhone } = review;
+  const { preparingPhone, phones } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
@@ -137,20 +138,23 @@ async function prepare(options, privateInputs, completed) {
   if (review.services.install.length) {
     if (!options.install) return { ...review, status: 'needs-install',
       next: 'Review the downloads. To approve, run npm run --silent setup -- --json --apply --install' +
-        (preparingPhone ? ' --repair linq' : '') + (review.endpoints.length ? ' --accept-endpoints.' : '.') };
+        phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('') + (review.endpoints.length ? ' --accept-endpoints.' : '.') };
     prepareEnvironment(settings().values.hindsight, review.services, completed);
     review = inspect({}, privateInputs);
     if (review.services.issue || review.services.install.length || review.missing.length) return review;
     setup(undefined, {}, review.memory);
   }
-  if (preparingPhone && !review.enrollment.missing.length && !process.env.LINQ_WEBHOOK_SECRET?.trim()) {
-    const enrollment = await prepareLinqSetup();
-    review.enrollment = enrollment;
-    if (enrollment.ready) {
-      completed.push('iMessage enrollment');
-      review = inspect({}, privateInputs);
+  if (preparingPhone) {
+    const accounts = new Map();
+    const results = new Map();
+    for (const { id, preparing } of phones) if (preparing) {
+      const result = await prepareLinqSetup(id, { accounts, interactive: !options.json });
+      if (result.ready) completed.push(id + ' direct conversation');
+      results.set(id, result);
     }
-    else review.connections.find(item => item.id === 'linq').next = enrollment.next;
+    review = inspect({}, privateInputs);
+    for (const item of review.connections) if (results.has(item.id)) item.next = results.get(item.id).next;
+    for (const item of review.phones) if (results.has(item.id)) Object.assign(item, results.get(item.id));
   }
   const startFlags = review.endpoints.length ? '--start --accept-endpoints' : '--start';
   return { ...review, status: 'prepared', next: `Review the memory model and costs. Run npm run --silent setup -- --json ${startFlags} to build and start.` };

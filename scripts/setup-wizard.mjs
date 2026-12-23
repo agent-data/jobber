@@ -42,8 +42,8 @@ export async function wizard({ inputs, review, prepare, start }) {
   async function key(name, replace = false) {
     if (!replace && process.env[name]?.trim()) return true;
     if (name === 'AGENT_DATA_API_KEY') say('Get your job search key at https://agent-data.motie.dev/.');
-    if (name === 'JOBBER_LINQ_OWNER_PHONE') say('Enter your own iMessage number with + and country code.');
-    if (name === 'JOBBER_LINQ_LINE') say('Enter the assigned Linq number with + and country code.');
+    if (name.startsWith('JOBBER_LINQ_OWNER_PHONE')) say('Enter your own phone number with + and country code.');
+    if (name.startsWith('JOBBER_LINQ_LINE')) say('Enter the assigned Linq number with + and country code.');
     if (!await inputs.collect(name, { replace })) throw cancel;
     return true;
   }
@@ -115,13 +115,15 @@ export async function wizard({ inputs, review, prepare, start }) {
     for (;;) {
       let view = await review(edits);
       if (view.missing.includes('memory-provider')) { await memory(); continue; }
-      if (view.preparingPhone && view.enrollment.missing.length && !edits.skipPhone) {
-        const complete = await ask(confirm({ output, message: 'Enter private Linq details now? You can repair this connection later.' }));
+      const phone = view.phones.find(item => item.preparing && item.missing.length && !edits.skipPhones?.has(item.id));
+      if (phone) {
+        const complete = await ask(confirm({ output, message: 'Enter private details for ' + phone.id + '? You can pick a chat with just the account key or repair later.' }));
         if (complete) {
-          for (const name of view.enrollment.missing) await key(name, Boolean(process.env[name]?.trim()));
+          for (const name of phone.missing) await key(name, Boolean(process.env[name]?.trim()));
           continue;
         }
-        edits.skipPhone = true;
+        (edits.skipPhones ??= new Set()).add(phone.id);
+        continue;
       }
       for (const missing of view.missing) {
         if (!Object.hasOwn(view.credentials, missing)) return view;

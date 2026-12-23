@@ -1,135 +1,161 @@
 import { hash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { LinqAPIV3 } from '@linqapp/sdk';
+import { isDeepStrictEqual } from 'node:util';
+import { isCancel, select } from '@clack/prompts';
 import { updateSettings } from '../models/settings.mjs';
-import { home, configPath } from './settings.mjs';
-import { verifyLinqHistory } from './linq-enrollment.mjs';
+import { configuredDestinations } from '../notifications/destination.mjs';
+import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
+import { home, readSettingsFile } from './settings.mjs';
+import { selectedConnections } from './connections.mjs';
+import { e164, linqInputs } from './linq-settings.mjs';
 
-const path = join(home, 'linq-enrollment.json');
 const runtimePath = join(home, 'runtime.json');
 const read = file => existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
 const blocked = (next, missing = []) => ({ ready: false, missing, next });
 const fingerprint = value => hash('sha256', value);
-const verified = { ready: true, missing: [], next: 'Start Jobber to connect the verified direct conversation.' };
-const privateStep = 'Run node scripts/linq-setup.mjs in your own terminal to see the enrollment text and line. Then repeat setup.';
+const opaqueId = () => randomBytes(16).toString('hex');
+const legacyState = () => read(join(home, 'linq-enrollment.json'));
+const privateStep = id => 'Run node scripts/linq-setup.mjs ' + id + ' in your own terminal to choose privately.';
+const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
 
-function save(state) {
-  const temporary = path + '.' + process.pid;
-  writeFileSync(temporary, JSON.stringify(state) + '\n', { mode: 0o600, flag: 'wx', flush: true });
-  renameSync(temporary, path);
+export function inspectLinqSetup(id = 'linq') {
+  const names = linqInputs(id);
+  const manual = process.env[names.secret]?.trim();
+  const config = readSettingsFile();
+  const prior = config.connections?.find(item => item.id === id)?.linq;
+  const saved = prior ?? (id === 'linq' && config.linq);
+  const missing = [names.key, ...(saved?.ownerId ? [] : [names.phone])].filter(name => !process.env[name]?.trim());
+  if (missing.length) return blocked((manual ? 'Keep your manual listener. ' : '') +
+    'Enter missing Linq settings privately. ' + privateStep(id), missing);
+  const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
+  if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only.', invalid);
+  if (prior && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
+  return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Continue setup to select the direct conversation.');
 }
 
-function instructions({ line, text }) {
-  if (!process.stdout.isTTY || process.argv.includes('--json')) return privateStep;
-  return 'For a shared line, check your contact registration first. See docs/linq.md. ' +
-    'Send “' + text + '” from your selected phone to ' + line + ' as a direct iMessage. Then repeat setup.';
+function matches(prior, names) {
+  return prior.keyHash === fingerprint(process.env[names.key] || '') &&
+    (!process.env[names.line] || process.env[names.line] === prior.line) &&
+    (!process.env[names.phone] || prior.phoneHash === fingerprint(process.env[names.phone]));
+}
+
+async function pick(message, options) {
+  const answer = await select({ message, options, output: process.stderr });
+  return isCancel(answer) ? undefined : answer;
+}
+
+// Valid previous choices are exact conversation references, never the latest
+// chat. No chat creation, contact changes, message reads or test text.
+export async function prepareLinqSetup(id = 'linq', { interactive = false, accounts = new Map() } = {}) {
+  const names = linqInputs(id);
+  const inspection = inspectLinqSetup(id);
+  interactive &&= Boolean(process.stdin.isTTY && process.stderr.isTTY);
+  if (inspection.missing.some(name => name !== names.phone || !interactive || process.env[name])) return inspection;
+  if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') return blocked('Run npm run stop before setting up Linq.');
+  const saved = readSettingsFile();
+  const entry = selectedConnections(saved).find(item => item.channel === 'linq' && item.id === id);
+  if (!entry) return blocked('Choose this Linq connection during setup first.');
+  const prior = entry.linq ?? (id === 'linq' ? saved.linq : null);
+  const phone = process.env[names.phone] || undefined;
+  const key = process.env[names.key];
+  const manual = Boolean(process.env[names.secret]?.trim());
+  if (prior?.manual && !manual) return blocked('Restore your private webhook secret before repairing this manual connection.');
+  let step = 'assigned lines';
+  try {
+    const client = linqClient(key);
+    if (!accounts.has(key)) accounts.set(key, client.phoneNumbers.list());
+    const { phone_numbers: lines } = await accounts.get(key);
+    if (!lines.length) return blocked('No assigned lines found. Check your Linq account and API key.');
+    let line = process.env[names.line] || prior?.line || (lines.length === 1 && lines[0].phone_number);
+    if (!line && interactive) line = await pick('Which Linq line should ' + id + ' use?', lines.map(row =>
+      ({ value: row.phone_number, label: row.phone_number, hint: row.line_status ?? row.reputation?.state })));
+    const numberId = lines.find(item => item.phone_number === line)?.id;
+    if (!numberId || !e164(line) || line === phone) return blocked(
+      'Choose an assigned line different from your phone. ' + privateStep(id), [names.line]);
+    const sameLine = prior?.line === line && (!prior.numberId || numberId === prior.numberId);
+    if (prior && !sameLine) return blocked('Remove the previous Linq connection before selecting a different line.');
+    step = 'direct conversation';
+    const legacy = id === 'linq' && saved.linq && legacyState()?.proof;
+    const explicit = configuredDestinations(saved.notifications).find(target => target.kind === 'linq' &&
+      target.line === line && target.ownerId === prior?.ownerId);
+    const expected = { line, phone, ownerId: prior?.ownerId };
+    const chatId = prior?.chatId ?? explicit?.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
+    let choice;
+    if (chatId) {
+      choice = directChat(await client.chats.retrieve(chatId), expected);
+      if (!choice || choice.chatId !== chatId)
+        return blocked('The saved conversation no longer matches. Check your account or remove and select the connection again.');
+    } else {
+      const chats = await matchingChats(client.chats.listChats({ from: line, ...(phone && { to: phone }) }), expected,
+        { all: interactive, retrieve: chat => client.chats.retrieve(chat) });
+      if (chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
+      else if (chats.length && interactive)
+        choice = await pick('Which direct chat should receive your updates?', chats.map(chat =>
+          ({ value: chat, label: chat.phone, hint: chat.chatId })));
+      if (!choice && (chats.length || !phone || prior?.ownerId))
+        return blocked('Choose your direct chat or enter the intended phone. ' + privateStep(id));
+    }
+    const phoneHash = fingerprint(choice?.phone ?? phone);
+    const linq = { line, numberId, keyHash: fingerprint(key), phoneHash, manual,
+      selectedAt: prior?.chatId === choice?.chatId && prior?.phoneHash === phoneHash ? prior.selectedAt : new Date().toISOString(),
+      ...(choice ? { ownerId: choice.ownerId, chatId: choice.chatId } :
+        { pendingId: prior?.pendingId && prior.phoneHash === phoneHash ? prior.pendingId : opaqueId() }) };
+    const registration = id === 'linq' ? undefined : entry.registration ?? opaqueId();
+    step = 'saved settings';
+    updateSettings(current => {
+      const connections = selectedConnections(current);
+      const existing = connections.find(item => item.id === id);
+      if (!isDeepStrictEqual(existing, entry) || !isDeepStrictEqual(current.linq, saved.linq))
+        throw new Error('Settings changed during Linq setup. Review again.');
+      const replacement = { ...entry, linq, ...(registration && { registration }) };
+      const candidate = { ...current, connections: connections.map(item => item.id === id ? replacement : item) };
+      if (id === 'linq') candidate.linq = null;
+      selectedConnections(candidate);
+      return candidate;
+    });
+    if (interactive) console.error('Selected ' + id + ' on ' + line + '.');
+    if (!choice) return blocked('Send an ordinary direct text from your chosen phone to the selected line. Start Jobber first or repeat setup afterwards.');
+    return selected;
+  } catch (error) {
+    if (step === 'saved settings') return blocked('Cannot save this Linq choice. Check for a duplicate line or concurrent settings change and repeat setup.');
+    return blocked('Linq could not check ' + step + (Number.isInteger(error.status) ? ' (HTTP ' + error.status + ')' : '') +
+      '. Check your connection, key and SDK header settings. Repeat setup.');
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  const pending = read(path);
-  if (!process.stdout.isTTY || !pending?.text) {
-    console.error('Use your own terminal after setup requests a verification text.');
+  if (!process.stdin.isTTY || !process.stderr.isTTY || process.argv.includes('--json')) {
+    console.error('Use your own terminal after selecting a Linq connection.');
     process.exitCode = 1;
-  } else console.log(instructions(pending));
+  } else console.error((await prepareLinqSetup(process.argv[2], { interactive: true })).next);
 }
 
-// Never route saved credentials through inherited SDK debug or API overrides.
-function linqClient() {
-  return new LinqAPIV3({ apiKey: process.env.LINQ_API_KEY, baseURL: 'https://api.linqapp.com/api/partner',
-    logLevel: 'off', webhookSecret: null, fetchOptions: { redirect: 'error' } });
-}
-
-function matches(state) {
-  const { LINQ_API_KEY: key, JOBBER_LINQ_OWNER_PHONE: phone, JOBBER_LINQ_LINE: line } = process.env;
-  return state && key && state.keyHash === fingerprint(key) && (!line || line === state.line)
-    && (!phone || state.phoneHash === fingerprint(phone));
-}
-
-export function inspectLinqSetup() {
-  if (process.env.LINQ_WEBHOOK_SECRET?.trim()) return blocked(
-    'You have a manual listener secret. Keep that listener or stop it and verify subscription removal. Then remove LINQ_WEBHOOK_SECRET before guided enrollment.');
-  const missing = ['LINQ_API_KEY', 'JOBBER_LINQ_OWNER_PHONE'].filter(key => !process.env[key]?.trim());
-  if (missing.length) return blocked('Enter the missing Linq settings in your own terminal.', missing);
-  const invalid = ['JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']
-    .filter(key => process.env[key] && !/^\+[1-9][0-9]{1,14}$/.test(process.env[key]));
-  if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only.', invalid);
-  const state = read(path);
-  if (matches(state)) {
-    const saved = read(configPath)?.linq;
-    if (state.proof && saved?.ownerId === state.proof.ownerId && saved?.line === state.line) return verified;
-    if (state.text) return blocked(instructions(state));
-  }
-  return blocked('Continue setup to verify the direct iMessage conversation.');
-}
-
-export async function prepareLinqSetup() {
-  const inspection = inspectLinqSetup();
-  if (inspection.ready || inspection.missing.length || process.env.LINQ_WEBHOOK_SECRET?.trim()) return inspection;
-  if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') return blocked('Run npm run stop before phone enrollment.');
-  const phone = process.env.JOBBER_LINQ_OWNER_PHONE;
-  const client = linqClient();
-  let state = read(path);
-  let step = 'assigned lines';
-  try {
-    if (!matches(state)) {
-      const { phone_numbers: lines } = await client.phoneNumbers.list();
-      if (!lines.length) return blocked('No lines found. Check your Linq account and API key.');
-      const line = process.env.JOBBER_LINQ_LINE || read(configPath)?.linq?.line || (lines.length === 1 && lines[0].phone_number);
-      const selected = lines.find(row => row.phone_number === line);
-      if (!selected || selected.line_type === 'RCS' || line === phone)
-        return blocked('Choose an assigned iMessage line different from your own phone. Use npm run setup -- --credential JOBBER_LINQ_LINE.', ['JOBBER_LINQ_LINE']);
-      state = { keyHash: fingerprint(process.env.LINQ_API_KEY), phoneHash: fingerprint(phone), line,
-        startedAt: new Date().toISOString(), text: 'Jobber ' + randomBytes(6).toString('hex') };
-      save(state);
-      return blocked(instructions(state));
-    }
-    if (!state.proof) {
-      step = 'direct conversation';
-      const chats = client.chats.listChats({ from: state.line, to: phone });
-      const proof = await verifyLinqHistory(chats, async chatId => {
-        step = 'message history';
-        return (await client.chats.messages.list(chatId, { limit: 10 })).messages;
-      }, { ...state, phone });
-      if (!proof) return blocked('No matching direct iMessage found. ' + instructions(state));
-      state = { keyHash: state.keyHash, phoneHash: state.phoneHash, line: proof.line, proof };
-      save(state);
-    }
-  } catch (error) {
-    if (!(error instanceof LinqAPIV3.APIError)) throw error;
-    return blocked('Linq could not verify ' + step + (error.status ? ' (HTTP ' + error.status + ')' : '') +
-      '. Check your connection and API key. Repeat setup.');
-  }
-  updateSettings(saved => ({ ...saved, linq: { ownerId: state.proof.ownerId, line: state.proof.line } }));
-  return verified;
-}
-
-// A built owner alone never authorizes an external registration. Existing, manually
-// supplied credentials keep their separate lifecycle until the user chooses setup.
+// Preserve the original preview's guided proof and separately managed webhook.
 export function managedEnrollment(enrollment) {
   if (!enrollment) return null;
-  const state = read(path);
+  const state = legacyState();
   if (!state && process.env.LINQ_WEBHOOK_SECRET?.trim()) return null;
-  const saved = read(configPath)?.linq;
-  if (!state?.proof || !matches(state) || process.env.LINQ_WEBHOOK_SECRET?.trim() ||
+  const saved = readSettingsFile().linq;
+  if (!state?.proof || !matches(state, linqInputs()) || process.env.LINQ_WEBHOOK_SECRET?.trim() ||
       saved?.ownerId !== enrollment.ownerId || saved?.line !== enrollment.line ||
       state.proof.ownerId !== enrollment.ownerId || state.proof.line !== enrollment.line)
-    throw new Error('The built iMessage enrollment does not match private setup. Check your Linq credentials and repeat npm run setup.');
+    throw new Error('The built Linq connection does not match private setup. Check your credentials and repeat npm run setup.');
   return state.proof;
 }
 
 export async function linqReadiness() {
-  if (!read(configPath)?.linq) return blocked('Run npm run setup and choose iMessage.');
+  if (!selectedConnections(readSettingsFile()).some(item => item.channel === 'linq')) return blocked('Run npm run setup and choose Linq.');
   const { status } = await import('./runtime.mjs');
   const current = await status();
-  if (current.state !== 'ready' || !current.listener?.ready || !current.listener.destinationRef)
-    return blocked('Check npm run status for the iMessage listener and Jobber services. Run npm run stop before restarting.');
-  return { ready: true, missing: [], next: 'Send a new direct iMessage from your enrolled phone. Check for a reply.' };
+  if (current.state !== 'ready' || !current.connections.some(item => item.channel === 'linq' && item.conversation === 'listener connected'))
+    return blocked('Check npm run status for the Linq listener and Jobber services.');
+  return { ready: true, missing: [], next: 'Send a new direct message. Check for a reply.' };
 }
 
-export function subscriptionClient() {
-  const key = process.env.LINQ_API_KEY;
-  if (!key || read(path)?.keyHash !== fingerprint(key))
-    throw new Error('Restore the original LINQ_API_KEY before verifying removal. Then run npm run stop.');
-  return linqClient().webhookSubscriptions;
+export function subscriptionClient(listener) {
+  const key = process.env[listener?.keyName ?? 'LINQ_API_KEY'];
+  if (!key || (listener?.keyHash ?? legacyState()?.keyHash) !== fingerprint(key))
+    throw new Error('Restore the original Linq key before verifying removal. Then run npm run stop.');
+  return linqClient(key).webhookSubscriptions;
 }

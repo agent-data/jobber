@@ -21,7 +21,7 @@ export function listNotificationDestinations(): Promise<unknown[]>;
 export function observeLinqDestination(input: {
   destination: import('../notifications/destination.mjs').LinqDestination;
   authority: import('../notifications/destination.mjs').NotificationAuthority;
-  source: 'admitted_inbound'; observedAt: string; messageId: string; protocol?: string;
+  source: 'verified_inbound'; pendingId?: string; observedAt: string; messageId: string; protocol?: string;
 }): Promise<string>;
 export function latestAcceptedNotification(input: {destinationRef: string; before: string; authority: import('../notifications/destination.mjs').NotificationAuthority}): Promise<unknown>;
 

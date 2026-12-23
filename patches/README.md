@@ -14,7 +14,7 @@ Jobber pins official Eve 1.11.0. The source base is release commit [`4086132dfef
 
 ## Linq CLI 2.8.0
 
-The [listener patch](linq-cli/@linqapp+cli+2.8.0.patch) changes [Linq’s webhook listener](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/webhooks/listen.ts) in `dist/commands/webhooks/listen.js`. In managed mode, it checks parent ownership before registering, filters inbound events to one line, sends the signing secret over private IPC and tracks the subscription lifecycle. [The manifest](linq-cli-2.8.0.json) identifies the patch and installed file. Recheck both when updating the CLI. See [Linq setup](../docs/linq.md).
+The [listener patch](linq-cli/@linqapp+cli+2.8.0.patch) changes [Linq’s webhook listener](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/webhooks/listen.ts) in `dist/commands/webhooks/listen.js`. In managed mode, it checks parent ownership before registering, checks the selected line and events on creation and reconnect, sends the signing secret over private IPC and tracks the subscription lifecycle. [The manifest](linq-cli-2.8.0.json) identifies the patch and installed file. Recheck both when updating the CLI. See [Linq setup](../docs/linq.md).
 
 ## Attribution
 

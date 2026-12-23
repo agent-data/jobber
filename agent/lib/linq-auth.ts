@@ -1,53 +1,74 @@
+import { hash } from 'node:crypto';
+import type { MessageEventV2 } from '@linqapp/sdk/resources/webhooks';
 import { defaultLinqAuth, type LinqChannelConfig } from 'eve/channels/linq';
-import { config } from './config';
+import { linqRuntimeKeys, runtimeNotifications, type LinqConnection } from '../../notifications/destination.mjs';
+import { linqClient, matchingChats } from '../../notifications/linq-chats.mjs';
 import { observeLinqDestination } from '../../scheduling/runtime.mjs';
 import { notificationFollowUpContext } from '../../notifications/follow-up.mjs';
+import { requiredEnvironment } from './config';
 
-type LinqEnrollment = { ownerId: string; line: string };
-
-// Enrollment follows the existing built-settings lifecycle. See docs/linq.md.
-function enrollment(): LinqEnrollment | null {
-  return config.linq ?? null;
-}
-
-export const authorizeLinqMessage: NonNullable<LinqChannelConfig['onMessage']> = async ({ thread }, message) => {
-  const before = new Date().toISOString();
-  // Eve drops null before session admission. Record the owning decision here once.
-  // Native IDs correlate the rejection without logging the sender or content. See docs/linq.md.
-  const deny = (reason: string) => {
-    console.warn(JSON.stringify({ event: 'linq.message.denied', timestamp: new Date().toISOString(),
-      messageId: message.id, threadId: thread.id, reason }));
-    return null;
+// Eve verifies the webhook and dispatches under its real author. The selected
+// DM scopes proactive updates and their context only. See docs/linq.md.
+export function authorizeLinqMessage(entry?: LinqConnection): NonNullable<LinqChannelConfig['onMessage']> {
+  return async ({ thread }, message) => {
+    const before = new Date().toISOString();
+    const warn = (reason: string, error?: unknown) => {
+      const failure = error as { status?: unknown; code?: unknown } | undefined;
+      console.warn(JSON.stringify({ event: 'linq.message', at: before, connection: entry?.id,
+        messageId: message.id, threadId: thread.id, reason,
+        status: typeof failure?.status === 'number' ? failure.status : undefined,
+        errorName: error instanceof Error ? error.name : undefined,
+        code: typeof failure?.code === 'string' ? failure.code : undefined }));
+    };
+    const raw = message.raw as MessageEventV2;
+    const chatId = raw?.chat?.id;
+    if (!entry || !chatId) { warn('connection_or_chat_missing'); return null; }
+    const { registration, linq } = entry;
+    const { key } = linqRuntimeKeys(registration);
+    const client = () => linqClient(requiredEnvironment(key));
+    const auth = defaultLinqAuth(message);
+    let line = raw.chat.owner_handle?.handle;
+    if (!line) {
+      // Portable webhooks can cover more lines than the owner selected.
+      try {
+        const detail = await client().chats.retrieve(chatId);
+        if (detail.id === chatId) line = detail.handles.find(handle => handle.is_me)?.handle;
+      } catch (error) { warn('receiving_line_lookup_failed', error); }
+    }
+    if (line !== linq.line) {
+      if (!line && linq.manual === false) return { auth }; // Managed subscription has an exact number filter.
+      warn(line ? 'different_receiving_line' : 'receiving_line_unconfirmed');
+      return null;
+    }
+    if (!thread.isDM || raw.chat.is_group === true || message.author.isMe || message.author.isBot) return { auth };
+    const ownerId = message.author.userId;
+    if (!ownerId || ownerId === 'unknown' || linq.ownerId && ownerId !== linq.ownerId ||
+        linq.chatId && linq.chatId !== chatId) return { auth };
+    let stage = 'selection';
+    try {
+      if (linq.pendingId) {
+        const phone = raw.sender_handle?.handle;
+        if (raw.reconciled_at || !phone || hash('sha256', phone) !== process.env['JOBBER_LINQ_PENDING_' + linq.pendingId])
+          return { auth };
+        const api = client();
+        const chats = await matchingChats(api.chats.listChats({ from: line, to: phone }), { line, phone },
+          { retrieve: id => api.chats.retrieve(id) });
+        if (chats.length !== 1 || chats[0].ownerId !== ownerId || chats[0].chatId !== chatId) {
+          warn('direct_chat_selection_required');
+          return { auth };
+        }
+      }
+      const authority = runtimeNotifications();
+      stage = 'binding';
+      const destinationRef = await observeLinqDestination({
+        destination: { kind: 'linq', line, ownerId, chatId }, authority,
+        source: 'verified_inbound', pendingId: linq.pendingId, observedAt: before, messageId: message.id, protocol: raw.service,
+      });
+      stage = 'context';
+      return { auth, context: await notificationFollowUpContext({ destinationRef, before, authority }) };
+    } catch (error) {
+      warn(stage + '_unavailable', error);
+      return { auth };
+    }
   };
-  const owner = enrollment();
-  if (!owner) return deny('enrollment_disabled');
-  if (!thread.isDM) return deny('direct_conversation_unconfirmed');
-  if (message.author.isBot) return deny('bot_sender');
-  if (message.author.isMe) return deny('self_sender');
-  if (message.author.userId !== owner.ownerId) return deny('sender_not_enrolled');
-  // The native adapter retains event.data in raw. Missing line identity fails closed.
-  const raw = message.raw as { chat?: { id?: unknown; owner_handle?: { handle?: unknown } | null } } | null;
-  const line = raw?.chat?.owner_handle?.handle;
-  if (line !== owner.line) return deny(line == null ? 'line_identity_missing' : 'line_not_enrolled');
-  const chatId = raw?.chat?.id;
-  if (typeof chatId !== 'string' || !chatId) return deny('conversation_identity_missing');
-  const auth = defaultLinqAuth(message);
-  const authority = { destination: null, linq: owner };
-  let stage = 'binding';
-  try {
-    const destinationRef = await observeLinqDestination({ destination: { kind: 'linq' as const, ...owner, chatId },
-      authority, source: 'admitted_inbound', observedAt: message.metadata.dateSent.toISOString(), messageId: message.id });
-    stage = 'context';
-    const context = await notificationFollowUpContext({ destinationRef, before, authority });
-    return { auth, context };
-  } catch (error) {
-    // Notification enrichment is not admission authority. Preserve ordinary Eve
-    // conversations during an outbox outage; native quoted/failure context stays native.
-    const failure = error as { name?: unknown; code?: unknown } | null;
-    console.warn(JSON.stringify({ event: 'linq.notification_context.unavailable', timestamp: new Date().toISOString(),
-      messageId: message.id, threadId: thread.id, stage,
-      errorName: typeof failure?.name === 'string' ? failure.name : typeof error,
-      code: typeof failure?.code === 'string' ? failure.code : undefined }));
-    return { auth };
-  }
-};
+}

@@ -38,7 +38,8 @@ export async function startNotifications(store, config, event) {
       const openAdapter = adapters[destination.kind];
       if (!openAdapter) throw new Error(`The ${destination.kind} notification sender is not installed. The original remains retained.`);
       if (destination.kind === 'hermes') hermesSecret(destination);
-      connection = await openAdapter(destination, job.signal);
+      connection = destination.kind === 'linq' ? await openLinq(destination, job.signal, config)
+        : await openAdapter(destination, job.signal);
       let evidence;
       if (submitting) {
         evidence = await connection.reconcile(original, attempt.id, attempt.boundary);

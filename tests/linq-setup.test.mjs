@@ -83,3 +83,20 @@ test('the shared status command can inspect a fresh terminal home without creati
   assert.equal(current.listener, undefined);
   assert.deepEqual(readdirSync(home), []);
 });
+
+test('a manual webhook can select an existing conversation without a verification text', () => {
+  process.env.LINQ_WEBHOOK_SECRET = 'kept private';
+  process.env.LINQ_API_KEY = 'private API input';
+  process.env.JOBBER_LINQ_OWNER_PHONE = '+12025550123';
+  try {
+    const result = inspectLinqSetup();
+    assert.deepEqual(result.missing, []);
+    assert.match(result.next, /manual webhook/);
+    assert.match(result.next, /direct conversation/);
+    assert.deepEqual(readdirSync(home), []);
+  } finally {
+    delete process.env.LINQ_WEBHOOK_SECRET;
+    delete process.env.LINQ_API_KEY;
+    delete process.env.JOBBER_LINQ_OWNER_PHONE;
+  }
+});

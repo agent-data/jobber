@@ -1,3 +1,5 @@
+import { linqConnections, linqRuntimeKeys } from './destination.mjs';
+import { linqClient } from './linq-chats.mjs';
 import { LinqAPIV3 } from '@linqapp/sdk';
 
 function failure(message, nativeEvidence, definitelyUnsent = false) {
@@ -7,11 +9,13 @@ function failure(message, nativeEvidence, definitelyUnsent = false) {
 }
 
 /** Official existing-chat send; custody/recovery stay in the shared worker. See LINQ.md. */
-export async function openLinq(destination, signal) {
-  const apiKey = process.env.LINQ_API_KEY;
-  if (!apiKey) throw new Error('LINQ_API_KEY is missing. Restore the existing Linq credential before notification delivery.');
-  // Match Eve's SDK defaults: no retry/timeout overrides or independent transport.
-  const client = new LinqAPIV3({ apiKey });
+export async function openLinq(destination, signal, authority) {
+  const connection = authority && linqConnections(authority).find(item => item.linq.line === destination.line);
+  if (authority && !connection) throw new Error('The selected Linq line is no longer configured.');
+  const { key } = linqRuntimeKeys(connection?.registration);
+  const apiKey = process.env[key];
+  if (!apiKey) throw new Error(key + ' is missing. Restore the existing Linq credential before notification delivery.');
+  const client = linqClient(apiKey);
   async function send(original) {
     const preAborted = signal.aborted;
     let receipt;

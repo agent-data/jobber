@@ -161,3 +161,18 @@ export function runtimeNotifications() {
 }
 
 export const terminalOwner = 'jobber-local';
+
+// Labels scope configuration, never the immutable Linq recipient. The provider
+// tuple (sender ID, receiving line, chat UUID) already identifies that chat.
+export function linqConnections(authority) {
+  const lines = (authority.connections ?? []).filter(entry => entry.channel === 'linq' && entry.linq);
+  if (authority.linq && !lines.some(item => item.id === 'linq') &&
+      (!authority.connections || authority.connections.some(item => item.id === 'linq')))
+    lines.push({ id: 'linq', channel: 'linq', linq: authority.linq });
+  return lines;
+}
+
+export function linqRuntimeKeys(registration) {
+  const suffix = registration ? '_JOBBER_' + registration : '';
+  return { key: 'LINQ_API_KEY' + suffix, secret: 'LINQ_WEBHOOK_SECRET' + suffix };
+}

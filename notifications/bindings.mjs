@@ -1,9 +1,28 @@
-import { configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
+import { linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
-  const authorizedLinq = (destination, authority) => destination?.kind === 'linq'
-    && authority.linq?.ownerId === destination.ownerId && authority.linq?.line === destination.line;
+  // Old manual installs can lack a saved chat. Reuse only an unambiguous
+  // existing binding. Never let another inbound message choose one for them.
+  function authorizedLinq(entry, row, rows, authority) {
+    const selected = entry.linq;
+    if (row.line !== selected.line || row.number_id && selected.numberId && row.number_id !== selected.numberId) return false;
+    if (selected.pendingId) return row.selection_id === selected.pendingId;
+    if (row.owner_id !== selected.ownerId) return false;
+    if (selected.chatId) return selected.chatId === row.chat_id;
+    const explicit = configuredDestinations(authority).filter(item => item.kind === 'linq' &&
+      item.line === selected.line && item.ownerId === selected.ownerId);
+    if (explicit.length) return explicit.length === 1 && explicit[0].chatId === row.chat_id;
+    return rows.filter(other => other.owner_id === row.owner_id && other.line === row.line).length === 1;
+  }
+  async function authorizedRows(authority) {
+    const lines = new Map(linqConnections(authority).map(entry => [entry.linq.line, entry]));
+    if (!lines.size) return [];
+    const { rows } = await pool.query(`SELECT * FROM jobber_notification.destinations
+      WHERE line=ANY($1::text[]) ORDER BY last_observed_at DESC,destination_ref`, [[...lines.keys()]]);
+    return rows.filter(row => authorizedLinq(lines.get(row.line), row, rows, authority))
+      .map(row => ({ row, id: lines.get(row.line).id }));
+  }
   const describe = (destination, evidence) => ({
     destination_ref: destinationReference(destination), kind: destination.kind,
     ...(destination.connectionId && { connection_id: destination.connectionId }),
@@ -23,7 +42,11 @@ export function destinationBindings(pool) {
         first_verified_at timestamptz NOT NULL, first_evidence jsonb NOT NULL,
         last_observed_at timestamptz NOT NULL, last_evidence jsonb NOT NULL,
         UNIQUE(owner_id,line,chat_id)
-      ); CREATE INDEX IF NOT EXISTS notification_destinations_enrollment ON jobber_notification.destinations(owner_id,line);`);
+      ); CREATE INDEX IF NOT EXISTS notification_destinations_enrollment ON jobber_notification.destinations(owner_id,line);
+      ALTER TABLE jobber_notification.destinations ADD COLUMN IF NOT EXISTS number_id text,
+        ADD COLUMN IF NOT EXISTS selection_id text;
+      CREATE UNIQUE INDEX IF NOT EXISTS notification_linq_selection ON jobber_notification.destinations(selection_id);
+      CREATE INDEX IF NOT EXISTS notification_linq_line ON jobber_notification.destinations(line);`);
     },
     async observeTerminal(destination, source) {
       if (!['created', 'resumed', 'owner_message'].includes(source)) throw new Error('Unknown terminal observation.');
@@ -44,22 +67,42 @@ export function destinationBindings(pool) {
         WHERE destination_ref=$1 AND owner_id=$2 AND session_id=$3`, [destinationReference(destination),destination.ownerId,destination.sessionId]);
       return rows[0] ?? null;
     },
-    async observeLinq({ destination, authority, source, observedAt, messageId, protocol }) {
+    async observeLinq({ destination, authority, source, observedAt, messageId, protocol, pendingId }) {
       destination = notificationDestination(destination);
-      if (!authorizedLinq(destination, authority)) throw new Error('Verified conversation does not match the current built Linq enrollment.');
-      if (!['verified_setup','admitted_inbound'].includes(source) || !messageId || !Number.isFinite(Date.parse(observedAt)))
-        throw new Error('A verified setup or admitted inbound message and its observation time are required.');
+      const selected = linqConnections(authority).find(entry => entry.linq.line === destination.line)?.linq;
+      const exact = selected?.ownerId === destination.ownerId && selected.chatId === destination.chatId;
+      const legacy = selected && !selected.numberId && !selected.chatId && selected.ownerId === destination.ownerId;
+      const claim = pendingId && selected?.pendingId === pendingId && source === 'verified_inbound';
+      if (destination.kind !== 'linq' || !(exact || claim || legacy && source === 'verified_setup')) {
+        if (!legacy || source !== 'verified_inbound')
+          throw new Error('Conversation does not match the selected Linq chat.');
+        await this.validate(destination, authority);
+      }
+      if (!['verified_setup','verified_inbound','selected_chat'].includes(source) ||
+          (source === 'selected_chat' ? !exact || !selected.numberId : !messageId) || !Number.isFinite(Date.parse(observedAt)))
+        throw new Error('Use the selected chat or verified inbound evidence and its observation time.');
       const ref = destinationReference(destination);
-      const evidence = { source, message_id: messageId, ...(protocol ? { observed_protocol: protocol } : {}) };
-      await pool.query(`INSERT INTO jobber_notification.destinations
-        (destination_ref,owner_id,line,chat_id,first_verified_at,first_evidence,last_observed_at,last_evidence)
-        VALUES ($1,$2,$3,$4,$5,$6::jsonb,$5,$6::jsonb) ON CONFLICT(destination_ref) DO UPDATE
-        SET last_observed_at=EXCLUDED.last_observed_at,last_evidence=EXCLUDED.last_evidence
-        WHERE EXCLUDED.last_observed_at>=jobber_notification.destinations.last_observed_at`,
-        [ref,destination.ownerId,destination.line,destination.chatId,observedAt,JSON.stringify(evidence)]);
+      const evidence = { source, ...(messageId && { message_id: messageId }), ...(protocol && { observed_protocol: protocol }) };
+      // A unique non-null selection ID atomically prevents two distinct chats
+      // claiming one pending choice. Preserve legacy references and first proof.
+      const { rowCount } = await pool.query(`INSERT INTO jobber_notification.destinations AS d
+        (destination_ref,owner_id,line,chat_id,first_verified_at,first_evidence,last_observed_at,last_evidence,number_id,selection_id)
+        VALUES ($1,$2,$3,$4,$5,$6::jsonb,$5,$6::jsonb,$7,$8) ON CONFLICT(destination_ref) DO UPDATE
+        SET last_observed_at=GREATEST(d.last_observed_at, EXCLUDED.last_observed_at),
+            last_evidence=CASE WHEN EXCLUDED.last_observed_at>=d.last_observed_at THEN EXCLUDED.last_evidence ELSE d.last_evidence END,
+            number_id=COALESCE(d.number_id, EXCLUDED.number_id), selection_id=COALESCE(EXCLUDED.selection_id,d.selection_id)
+        WHERE d.number_id IS NULL OR EXCLUDED.number_id IS NULL OR d.number_id=EXCLUDED.number_id`,
+        [ref,destination.ownerId,destination.line,destination.chatId,observedAt,JSON.stringify(evidence),selected.numberId,pendingId]);
+      if (!rowCount) throw new Error('The assigned Linq number changed. Check the selected account before continuing.');
       return ref;
     },
     async recordLinqSetup(proof, authority) {
+      if (proof.numberId && proof.selectedAt) {
+        const current = linqConnections(authority).find(entry => entry.linq.numberId === proof.numberId)?.linq;
+        if (!current || proof.selectedAt !== current.selectedAt) throw new Error('The saved Linq selection changed.');
+        return this.observeLinq({ destination: { kind: 'linq', ownerId: proof.ownerId, line: proof.line, chatId: proof.chatId },
+          authority, source: 'selected_chat', observedAt: proof.selectedAt });
+      }
       const inbound = proof.inboundMessages?.find(message => message.chatId === proof.chatId
         && message.senderHandleId === proof.ownerId && message.isFromMe === false && message.senderIsMe === false);
       if (proof.isGroup !== false || proof.ownerPhoneMatches !== true || proof.ownerIsMe !== false
@@ -82,15 +125,12 @@ export function destinationBindings(pool) {
           last_observed_at: row.last_seen.toISOString(), last_observation: { source: row.source }, sender_configuration: 'enrolled',
         }));
       }
-      if (authority.linq) {
-        const { rows } = await pool.query(`SELECT * FROM jobber_notification.destinations
-          WHERE owner_id=$1 AND line=$2 ORDER BY last_observed_at DESC,destination_ref`, [authority.linq.ownerId,authority.linq.line]);
-        for (const row of rows) result.push(describe({kind:'linq',ownerId:row.owner_id,line:row.line,chatId:row.chat_id}, {
-          provenance: row.first_evidence, first_verified_at: row.first_verified_at.toISOString(),
+      for (const { row, id } of await authorizedRows(authority))
+        result.push(describe({ kind: 'linq', ownerId: row.owner_id, line: row.line, chatId: row.chat_id }, {
+          connection_id: id, provenance: row.first_evidence, first_verified_at: row.first_verified_at.toISOString(),
           last_observed_at: row.last_observed_at.toISOString(), last_observation: row.last_evidence,
           sender_configuration: 'enrolled',
         }));
-      }
       return result;
     },
     async resolve(ref, authority) {
@@ -123,9 +163,9 @@ export function destinationBindings(pool) {
           throw new Error('The selected receiver needs credentials. Review setup in your private terminal before retrying.');
         return current;
       }
-      if (!authorizedLinq(destination, authority)) throw new Error('The selected Linq recipient is no longer enrolled. Its original remains retained and will not be retargeted.');
-      const { rows } = await pool.query('SELECT destination_ref FROM jobber_notification.destinations WHERE destination_ref=$1', [destinationReference(destination)]);
-      if (!rows.length) throw new Error('No verified conversation binding exists for the selected Linq destination.');
+      const ref = destinationReference(destination);
+      if (!(await authorizedRows(authority)).some(({ row }) => row.destination_ref === ref))
+        throw new Error('The selected Linq conversation is unavailable. Its original remains retained and will not be retargeted.');
       return destination;
     },
   };

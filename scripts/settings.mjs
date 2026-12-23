@@ -21,7 +21,7 @@ process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== u
 // destination during start and dev. See docs/model-controls.md.
 export function eveEnvironment() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(JOBBER_LINQ_|LINQ_TOKEN$|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
+    !/^(JOBBER_LINQ_|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
   // Eve protects even an empty inherited value from project files. The Find
   // client omits an empty base so SDK 0.3.0 supplies its own default.
   // https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/internal/development-environment.ts#L144-L168
@@ -163,7 +163,12 @@ export function settings(saved = readSettingsFile()) {
   values.workspace = resolve(home, values.workspace);
   values.runtime.workflowData = resolve(home, values.runtime.workflowData);
   for (const field of ['python', 'cache', 'pg0Home', 'pg0Installation']) values.hindsight[field] = resolve(home, values.hindsight[field]);
-  values.connections = selectedConnections(saved);
+  // Keep credential and private phone fingerprints out of config, build and Eve.
+  values.connections = selectedConnections(saved).map(entry => {
+    if (!entry.linq) return entry;
+    const { keyHash, phoneHash, ...linq } = entry.linq;
+    return { ...entry, linq };
+  });
   Object.assign(values.notifications, notificationSettings(saved.notifications));
   sources['notifications.destination'] = saved.notifications?.destination === undefined ? 'default' : configPath;
   values.linq = saved.linq ?? null;

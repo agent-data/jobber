@@ -24,6 +24,6 @@ See patches/licenses/linq-adapter/LICENSE.
 Copyright 2025 Linq
 Package author Josh Flayhart
 https://github.com/linq-team/linq-cli/tree/v2.8.0
-Jobber changed the webhook listener for line filtering, private signing
-secret handoff and subscription lifecycle tracking.
+Jobber changed the webhook listener for line and event checks, private
+signing secret handoff and subscription lifecycle tracking.
 See patches/licenses/linq-cli/LICENSE.

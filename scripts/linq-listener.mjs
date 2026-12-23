@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { verifyLinqPatch } from './check-linq-patch.mjs';
 import { processIdentity, ownedProcess } from './process-identity.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 import { subscriptionClient } from './linq-setup.mjs';
+import { channelRegistration } from './channel-registrations.mjs';
 import { home } from './settings.mjs';
 
 const history = join(home, 'logs', 'linq.log');
@@ -38,18 +39,20 @@ export function listenerStatus(listener) {
 
 // Do not use CLI output, a profile, or inherited SDK settings. Keep registration
 // behind a process-ownership checkpoint. See docs/linq.md for the IPC contract.
-export async function startLinqListener(appRoot, url, line, record) {
+export async function startLinqListener(appRoot, url, line, record, { registration, keyName = 'LINQ_API_KEY', id = 'linq' } = {}) {
   verifyLinqPatch(appRoot);
   const directory = join(home, 'linq-listener');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(history), { recursive: true, mode: 0o700 });
   const log = join(directory, randomUUID() + '.json');
-  const target = url + '/eve/v1/linq';
+  const target = url + (registration ? channelRegistration({ channel: 'linq', registration }).route : '/eve/v1/linq');
+  const events = ['message.received', 'reaction.added', 'reaction.removed'];
+  const token = process.env[keyName];
   const env = { ...platformEnvironment(), HOME: directory, XDG_CONFIG_HOME: directory, XDG_CACHE_HOME: directory,
     XDG_DATA_HOME: directory, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1',
-    JOBBER_LINQ_STATUS: log, JOBBER_LINQ_HISTORY: history, LINQ_TOKEN: process.env.LINQ_API_KEY };
+    JOBBER_LINQ_STATUS: log, JOBBER_LINQ_HISTORY: history, LINQ_TOKEN: token };
   const child = spawn(process.execPath, [join(appRoot, 'node_modules/@linqapp/cli/bin/run.js'),
-    'webhooks', 'listen', '--events', 'message.received', '--forward-to', target],
+    'webhooks', 'listen', '--events', events.join(','), '--forward-to', target],
     { cwd: directory, env, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let timer;
   try {
@@ -65,7 +68,7 @@ export async function startLinqListener(appRoot, url, line, record) {
           if (!listener && data === 'waiting') {
             const identity = processIdentity(child.pid);
             if (!identity || identity.group !== child.pid) return failure();
-            listener = { process: identity, log, target };
+            listener = { process: identity, log, target, id, line, events, keyName, ...(token && { keyHash: hash('sha256', token) }) };
             record(listener);
             child.send(line);
             return;
@@ -73,6 +76,8 @@ export async function startLinqListener(appRoot, url, line, record) {
           const current = listener && lifecycle(listener);
           if (current?.state !== 'connected' || !current.subscription?.id || current.subscription.id !== data?.id ||
               !Number.isFinite(Date.parse(current.subscription.createdAt)) ||
+              current.subscription.line !== line || !sameEvents(current.subscription.events, events) ||
+              !current.subscription.target?.startsWith('https://webhook.linqapp.com/relay/') ||
               typeof data.secret !== 'string' || !data.secret.trim()) return failure();
           resolve(data.secret);
         } catch (error) { reject(error); }
@@ -106,7 +111,11 @@ export async function verifyListenerRemoval(listener, line) {
   }
 }
 
-async function checkRemoval(listener, line) {
+function sameEvents(actual, expected) {
+  return actual?.length === expected.length && expected.every(event => actual.includes(event));
+}
+
+async function checkRemoval(listener, line = listener.line) {
   if (ownedProcess(listener.process, listener.log)) throw new Error('Stop the owned Linq listener before checking its subscription.');
   const record = lifecycle(listener);
   if (['waiting', 'connecting', 'rejected'].includes(record?.state)) return 'not_registered';
@@ -114,7 +123,10 @@ async function checkRemoval(listener, line) {
   if (!saved?.target?.startsWith('https://webhook.linqapp.com/relay/') ||
       (record.state !== 'creating' && (!saved.id || !Number.isFinite(Date.parse(saved.createdAt)))))
     throw new Error('Linq ownership is uncertain. Check the private listener receipt and Linq registration before restarting.');
-  const subscriptions = subscriptionClient();
+  const events = listener.events ?? ['message.received']; // Preview receipts predate reaction support.
+  if (listener.events && (saved.line !== line || !sameEvents(saved.events, events)))
+    throw new Error('The Linq listener receipt does not match the selected line or event filters.');
+  const subscriptions = subscriptionClient(listener);
   const options = { maxRetries: 0, timeout: 15_000 };
   // Before the provider returns an ID, the private relay target is the only
   // correlation. Linq exposes one account list, no by-target GET. Never delete by URL.
@@ -132,7 +144,7 @@ async function checkRemoval(listener, line) {
   async function retrieve() {
     try { return await subscriptions.retrieve(saved.id, options); }
     catch (error) {
-      if (error.status === 404) return null;
+      if (error.status === 404 && (error.code === 2010 || error.code === undefined)) return null;
       recordEvent(listener.log, listener.process.pid, 'retrieve_failed', error.status);
       throw new Error('Cannot verify Linq removal' + (error.status ? ' (HTTP ' + error.status + ')' : '') +
         '. Check the connection and run npm run stop again.');
@@ -141,7 +153,7 @@ async function checkRemoval(listener, line) {
   const current = await retrieve();
   if (!current) return 'removed';
   if (current.id !== saved.id || current.created_at !== saved.createdAt || current.target_url !== saved.target ||
-      current.subscribed_events?.join() !== 'message.received' || current.phone_numbers?.length !== 1 || current.phone_numbers[0] !== line)
+      !sameEvents(current.subscribed_events, events) || current.phone_numbers?.length !== 1 || current.phone_numbers[0] !== line)
     throw new Error('The Linq subscription changed. Check its owner and target. Jobber did not request further removal.');
   let failure;
   try { await subscriptions.delete(saved.id, options); }

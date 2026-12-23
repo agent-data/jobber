@@ -1,7 +1,7 @@
 {
   "version": "2.8.0",
   "patch": "patches/linq-cli/@linqapp+cli+2.8.0.patch",
-  "patchSha256": "35af32c345c26727790d6aec6e4db5b13dbbac8f902379e152f88f630667c0ad",
+  "patchSha256": "3692ff37ada116c460e452cd8656f1a2c8a4db7af30c2b0f8e56ce28afb2db54",
   "file": "node_modules/@linqapp/cli/dist/commands/webhooks/listen.js",
-  "sha256": "31a6fa55a2591a4984365c3b19f6910f52105804cc58f08153ffbe705480214d"
+  "sha256": "dc9a2dda253e57aedf983f41b7c9a103a85b8f10aedb2dbd54fb560b0f0ec944"
 }

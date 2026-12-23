@@ -105,3 +105,56 @@ test('private listener history keeps earlier failures after removal verification
   for (const value of [line, '127.0.0.1', 'manual secret', 'unused input from a different application'])
     assert.ok(!history.includes(value));
 });
+
+test('a disconnected Linq account cannot leak its environment to an Eve launch', async () => {
+  const { eveEnvironment } = await import('../scripts/settings.mjs');
+  const keys = ['LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET', 'LINQ_API_KEY_work', 'LINQ_WEBHOOK_SECRET_work',
+    'LINQ_API_V3_API_KEY', 'LINQ_API_V3_CUSTOM_HEADERS', 'JOBBER_LINQ_OWNER_PHONE_work'];
+  for (const name of keys) process.env[name] = 'private local input';
+  try {
+    const environment = eveEnvironment();
+    for (const name of keys) assert.ok(!environment[name], name);
+  } finally {
+    for (const name of keys) delete process.env[name];
+  }
+});
+
+test('two selected lines have independent startup receipts and native event filters before registration', async () => {
+  const { randomBytes } = await import('node:crypto');
+  const { startLinqListener, verifyListenerRemoval } = await import('../scripts/linq-listener.mjs');
+  delete process.env.LINQ_API_KEY;
+  const ids = [randomBytes(16).toString('hex'), randomBytes(16).toString('hex')];
+  const listeners = await Promise.all(ids.map(async (registration, index) => {
+    let owned;
+    const line = ['+12025550101', '+12025550102'][index];
+    await assert.rejects(startLinqListener(import.meta.dirname + '/..', 'http://127.0.0.1:3000',
+      line, receipt => { owned = receipt; }, { registration }), /listener/);
+    assert.equal(await verifyListenerRemoval(owned), 'not_registered');
+    return owned;
+  }));
+  assert.notEqual(listeners[0].process.pid, listeners[1].process.pid);
+  assert.notEqual(listeners[0].log, listeners[1].log);
+  for (const [index, item] of listeners.entries()) {
+    assert.equal(item.target, 'http://127.0.0.1:3000/eve/v1/linq/' + ids[index]);
+    assert.deepEqual(item.events, ['message.received', 'reaction.added', 'reaction.removed']);
+  }
+});
+
+test('credentials for other configured receivers stay separate when Linq is unavailable', async () => {
+  const { schedulerEnvironment } = await import('../scripts/service-environment.mjs');
+  const { notificationSettings } = await import('../notifications/destination.mjs');
+  const notifications = notificationSettings({ destinations: [{
+    kind: 'opencode', directory: suiteHome, sessionId: 'selected', baseUrl: 'http://127.0.0.1:3000',
+    passwordEnv: 'PRIVATE_RECEIVER_KEY',
+  }] });
+  process.env.PRIVATE_RECEIVER_KEY = 'local input';
+  process.env.LINQ_API_KEY = 'unselected account';
+  try {
+    const shared = schedulerEnvironment(notifications, {});
+    assert.equal(shared.PRIVATE_RECEIVER_KEY, process.env.PRIVATE_RECEIVER_KEY);
+    assert.equal(shared.LINQ_API_KEY, undefined);
+  } finally {
+    delete process.env.PRIVATE_RECEIVER_KEY;
+    delete process.env.LINQ_API_KEY;
+  }
+});

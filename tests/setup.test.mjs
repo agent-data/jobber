@@ -55,7 +55,7 @@ test('iMessage review requires private owner details before enrollment', () => {
   const result = inspect(...setupArgs.slice(1), '--channel', 'imessage');
   assert.deepEqual(result.missing, ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY']);
   assert.deepEqual(result.enrollment.missing, ['LINQ_API_KEY', 'JOBBER_LINQ_OWNER_PHONE']);
-  assert.ok(result.notices.some(line => line.includes('direct message history')));
+  assert.ok(result.notices.some(line => line.includes('direct chat participants')));
   assert.equal(existsSync(join(home, 'linq-enrollment.json')), false);
 });
 
@@ -296,4 +296,21 @@ test('a pending phone connection does not block saving or reviewing a second cha
   assert.deepEqual(inspect().connections.map(item => item.id), ['terminal', 'linq', 'mcp:work']);
   assert.match(inspect().connections.find(item => item.id === 'linq').next, /LINQ_API_KEY/);
   assert.equal(existsSync(join(home, 'linq-enrollment.json')), false);
+});
+
+test('each additional Linq line gets a private setup step and can reuse the account key', () => {
+  const { inspect, run, home } = installation({ LINQ_API_KEY: 'private account input' });
+  const args = [...setupArgs.slice(1), '--channel', 'linq', '--channel', 'linq:work'];
+  const first = inspect(...args);
+  assert.deepEqual(first.phones.map(item => item.id), ['linq', 'linq:work']);
+  assert.deepEqual(first.phones.map(item => item.missing), [['JOBBER_LINQ_OWNER_PHONE'], ['JOBBER_LINQ_OWNER_PHONE_work']]);
+  assert.ok(!first.notices.join(' ').includes('direct message history'));
+  assert.ok(first.notices.some(item => item.includes('reaction')));
+  const phone = '+12025550123';
+  assert.equal(run(['setup', '--credential', 'JOBBER_LINQ_OWNER_PHONE_work', '--stdin'], phone).status, 0);
+  const second = inspect(...args);
+  assert.deepEqual(second.phones[1].missing, []);
+  assert.ok(!JSON.stringify(second).includes(phone));
+  assert.ok(!JSON.stringify(second).includes('private account input'));
+  assert.equal(existsSync(join(home, 'config.json')), false);
 });

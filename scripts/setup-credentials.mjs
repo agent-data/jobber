@@ -5,6 +5,8 @@ import { isCancel, password } from '@clack/prompts';
 import { envPath, home, fromShell, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
+import { linqCredential } from './linq-settings.mjs';
+
 export const providerKeys = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gateway: 'AI_GATEWAY_API_KEY' };
 const fields = new Set([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
   'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']);
@@ -74,7 +76,7 @@ export function privateInputs() {
     async collect(name, { stdin = false, replace = false } = {}) {
       // Only named inputs from a selected receiver may extend the private prompt.
       // https://nodejs.org/api/environment_variables.html#variable-names
-      if (!fields.has(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
+      if (!fields.has(name) && !linqCredential(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
           !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
         throw new Error('Choose a credential name reported by setup.');
       if (fromShell(name)) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);

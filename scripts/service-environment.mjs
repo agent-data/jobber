@@ -1,4 +1,4 @@
-import { configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
+import { linqConnections, linqRuntimeKeys, configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,8 +16,13 @@ export function uvExecutable() {
   return existsSync(local) ? local : 'uv';
 }
 
-export function schedulerEnvironment(config) {
-  return senderEnvironment(configuredDestinations(config.notifications), config.linq);
+export function schedulerEnvironment(config, eveEnv = process.env) {
+  const env = senderEnvironment(configuredDestinations(config).filter(target => target.kind !== 'linq'));
+  for (const { registration } of linqConnections(config)) {
+    const { key } = linqRuntimeKeys(registration);
+    if (eveEnv[key]) env[key] = eveEnv[key];
+  }
+  return env;
 }
 
 // Each host subprocess receives only its adapter's environment. The worker
@@ -26,10 +31,9 @@ export function channelEnvironment(target) {
   return senderEnvironment([target]);
 }
 
-function senderEnvironment(targets, linq) {
+function senderEnvironment(targets) {
   const names = new Set(targets.flatMap(destinationCredentials));
   const kinds = new Set(targets.map(target => target.kind));
-  if (linq) names.add('LINQ_API_KEY');
   return { ...platformEnvironment(), ...Object.fromEntries(Object.entries(process.env)
     .filter(([name]) => names.has(name) || (kinds.has('codex') && name.startsWith('CODEX_')) ||
       (kinds.has('openclaw') && name.startsWith('OPENCLAW_')))) };
