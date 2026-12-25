@@ -19,6 +19,10 @@ export function pickFeatures(initialValues, required) {
     options: featureChoices.map(item => ({ value: item.id, label: item.label })) }));
 }
 
+export function connectionSummary(item) {
+  return item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.';
+}
+
 export function showSoftware(review) {
   for (const tool of review.software) {
     say((tool.ready ? 'Reuse ' : 'Download ') + tool.label + '  ' + tool.features.map(item => item.label).join(', '));

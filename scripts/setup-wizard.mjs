@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
 import { confirm, multiselect, password, text } from '@clack/prompts';
-import { approveDownloads, ask, cancel, choose, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
+import { approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { login } from './chatgpt-login.mjs';
@@ -51,8 +51,7 @@ async function showReview(review) {
 
   say('\nConnections and updates');
   if (!review.connections.length) say('No conversations selected.');
-  for (const item of review.connections)
-    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '. ' + item.next);
+  for (const item of review.connections) say(connectionSummary(item) + ' ' + item.next);
   for (const item of review.destinations)
     say([item.connectionId, item.kind, item.destination_ref, item.delivery, item.next].filter(Boolean).join('  '));
   if (review.removing.length) say('Remove on save  ' + review.removing.join(', '));
@@ -100,8 +99,7 @@ async function finishRunning(result, check) {
   if (live.pendingBuild) say('The running build has pending changes. Stop Jobber before rebuilding.');
   showModelReadiness(modelReadiness);
   say('Memory generation, conversation replies and visible updates remain unverified.');
-  for (const item of result.connections)
-    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.');
+  for (const item of result.connections) say(connectionSummary(item));
   if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
   try { result = await guideConnections(result, check); }

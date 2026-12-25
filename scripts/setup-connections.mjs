@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
 import { home } from './settings.mjs';
-import { choose, say } from './setup-prompts.mjs';
+import { choose, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 
 // Multiple named clients can use one endpoint. Discovery and private
@@ -112,7 +112,7 @@ export async function guideConnections(result, check) {
       id = undefined;
       continue;
     }
-    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.');
+    say(connectionSummary(item));
     let registration;
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
     else if (item.channel === 'linq') linqGuide(id, result.live);

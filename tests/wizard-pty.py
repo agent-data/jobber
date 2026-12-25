@@ -98,6 +98,8 @@ if sys.argv[1:] == ["running"]:
         details = [(menu, down * index + b"\r"), (b"Next for " + name, down + b"\r"),
                    (b"Next for " + name, b"\r")]
         _, pending = wizard(check + details + later, exit_code=0)
+        summary = f"{item['id']}  Conversation · {item['conversation']}. Updates · {item['delivery']}.".encode()
+        assert summary in result and pending.count(summary) >= 2
         assert b"Repair a saved connection" in pending and b"Check live status again" in pending
         assert b"Jobber session " not in pending and b"https://t.me/" not in pending
         if item["channel"] == "telegram":
@@ -165,7 +167,8 @@ if sys.argv[1:] == ["deferred-linq"]:
         _, result = wizard(visit + [(b"Review your choices", b"\r"),
                                     (b"Build and start Jobber", b"n")], exit_code=0)
         assert b"Prepared" in result and b"Startup deferred" in result
-        assert b"terminal  Conversation" in result and b"linq  Conversation" in result
+        assert b"terminal  Conversation" in result
+        assert "linq  Conversation · setup needed. Updates · not established.".encode() in result
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
     review = cancel_at(returning + [(b"Review your choices", down * 5 + b"\r"),
                                     (b"Which connections need setup again?", down + b" \r"),
