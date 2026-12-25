@@ -197,3 +197,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                           (("Continue",), "y\r"), *cancel], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
+
+    output = terminal(owner, command, [(("Continue",), "n\r")],
+                      JOBBER_HOME="different", **rewrite)
+    assert str(owner / ".jobber") in output and str(owner / "different") in output
+    assert not (owner / "different").exists()
+    print("Conflicting private homes are shown together before any switch.")

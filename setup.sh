@@ -80,6 +80,10 @@ for dir in "$home" "$base"; do
   [[ $dir != "$app" && $dir != "$app/"* ]] || stop 'Keep the private home outside the application directory.'
 done
 
+if [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]]; then
+  printf 'Remembered application   %s\nRemembered private home  %s\n' "$previous" "$saved" >&2
+  echo 'Continuing will remember the new selection. It will not move your files.' >&2
+fi
 printf 'Application   %s\nPrivate home  %s\n' "$app" "$home" >&2
 printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
 [[ -t 0 && -t 2 ]] || stop 'Run this command in a private terminal.' "$retry"
