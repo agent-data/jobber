@@ -4,6 +4,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { inspectSoftware, linqExecutable, openCodeClientFactory, prepareSoftware } from '../scripts/optional-software.mjs';
 
 const checkout = join(import.meta.dirname, '..');
@@ -173,4 +174,27 @@ test('ordinary setup approves both tools once, then reuses them on return', { sk
   assert.equal(again.status, 'prepared');
   assert.deepEqual(again.completed, ['settings']);
   assert.deepEqual(JSON.parse(run(setup).stdout).software, []);
+});
+
+test('OpenCode delivery ignores a preview client and recognizes a restored installation', async t => {
+  const root = installation(t);
+  for (const name of ['notifications', 'scripts'])
+    cpSync(join(checkout, name), join(root, name), { recursive: true });
+  await prepareSoftware('opencode', root);
+  const current = join(root, 'optional/opencode/current');
+  // Leave a genuine SDK reachable by bare import while the selected copy is unavailable.
+  symlinkSync(realpathSync(join(current, 'node_modules')), join(root, 'notifications/node_modules'));
+  renameSync(current, join(root, 'saved'));
+  const { openOpenCode } = await import(pathToFileURL(join(root, 'notifications/opencode.mjs')));
+  const destination = { kind: 'opencode', baseUrl: 'http://127.0.0.1:4096', directory: root,
+    sessionId: 'selected-session', passwordEnv: 'JOBBER_TEST_MISSING_OPENCODE_PASSWORD' };
+  // Stop at credential lookup even if a regression tries to use the preview SDK.
+  assert.equal(process.env[destination.passwordEnv], undefined);
+  await assert.rejects(openOpenCode(destination, new AbortController().signal), /OpenCode delivery client.*setup/);
+  renameSync(join(root, 'saved'), current);
+  const controller = new AbortController();
+  const opening = openOpenCode(destination, controller.signal);
+  controller.abort(new Error('Cancelled while loading the client'));
+  await assert.rejects(opening, error => error === controller.signal.reason);
+  await assert.rejects(openOpenCode(destination, new AbortController().signal), /credential environment variable/);
 });

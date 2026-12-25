@@ -1,8 +1,16 @@
 # OpenCode native notification contract
 
-The adapter targets installed OpenCode **1.18.18** and pins `@opencode-ai/sdk` to that version.
-It imports the client-only `/v2/client` export and uses ordinary `client.session` methods.
-That export ships in V1. It is not the OpenCode 2.x server API.
+The [optional project](../optional/opencode/package.json) pins `@opencode-ai/sdk` to OpenCode **1.18.18**.
+Its client-only `/v2/client` export ships in V1 and exposes the ordinary `client.session` methods.
+[Eve MCP callers](https://eve.dev/docs/channels/mcp#invoke-the-agent) and worker startup need no delivery client.
+
+As in [ESLint’s optional loader](https://github.com/eslint/eslint/blob/v9.39.1/lib/config/config-loader.js#L125-L166),
+load the dependency when the feature is used. For a private session check or selected delivery,
+`openOpenCode(destination, signal)` resolves the [verified local copy](../optional/README.md#how-preparation-works)
+on every open. This costs a local check but picks up repairs without restarting the worker.
+The opener checks [cancellation](https://nodejs.org/download/release/v26.14.0/docs/api/globals.html#abortsignalthrowifaborted)
+before and after loading, then verifies ownership with `session.get`. For a private check, close the
+returned handle without submitting anything. A missing client blocks that operation before host access.
 
 ## Ingress, owner, and selection
 
