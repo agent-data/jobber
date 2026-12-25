@@ -1,3 +1,4 @@
+import { featureChoices, softwareOnly } from './setup-software.mjs';
 import { parseArgs } from 'node:util';
 
 // Settings-free, shared by the setup command, model controls and help.
@@ -7,7 +8,7 @@ const repeated = { ...string, multiple: true };
 const flag = { type: 'boolean' };
 export const modelOptions = { provider: string, model: string, reasoning: string, speed: string, 'context-window': string };
 const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOptions,
-  channel: repeated, remove: repeated, repair: repeated, 'remove-destination': repeated,
+  channel: repeated, feature: repeated, 'software-only': flag, remove: repeated, repair: repeated, 'remove-destination': repeated,
   'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
   memory: string, 'memory-url': string, 'memory-provider': string, 'memory-login': flag, timezone: string,
   credential: string, stdin: flag, replace: flag, apply: flag, install: flag, start: flag, 'accept-endpoints': flag };
@@ -21,6 +22,8 @@ const descriptions = {
   reasoning: 'Reasoning effort for this selection.',
   'context-window': 'Verified context limit in tokens for this selection.',
   channel: 'Add terminal, linq, telegram, mcp or a2a. Name additional accounts like mcp:work.',
+  feature: 'Prepare software for ' + featureChoices.map(item => item.id).join(', ') + '.',
+  'software-only': 'Check only the requested features before connecting accounts. Add --install to approve downloads.',
   remove: 'Remove a saved connection by ID.',
   repair: 'Repeat setup for one retained connection ID.',
   'remove-destination': 'Withdraw updates by destination reference.',
@@ -36,7 +39,7 @@ const descriptions = {
   stdin: 'Read --credential from private single-line redirected input.',
   replace: 'Approve replacing the named --credential.',
   apply: 'Save reviewed settings and credentials. May check Telegram or Linq accounts.',
-  install: 'With --apply, approve required software downloads and installation.',
+  install: 'With --apply or --software-only, approve required software downloads and installation.',
   start: 'Build and start saved settings separately. Listeners, scheduled work and deliveries can resume and cost money.',
   'accept-endpoints': 'Approve reviewed custom destinations for this apply or start only.',
 };
@@ -45,9 +48,11 @@ export const reviewCommand = 'npm run --silent setup -- --json';
 const helpCommand = 'npm run --silent setup -- --help';
 
 function showHelp(json) {
-  const examples = ['npm run setup', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work'];
+  const examples = ['npm run setup', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
+    reviewCommand + ' --software-only --feature linq-contacts'];
   const notes = [
-    'Use the wizard in your own terminal or add choices to the JSON review. Repeat them with --apply to save.',
+    'Use the wizard in your own terminal or add choices to the JSON review. Repeat ordinary choices with --apply to save.',
+    'For a private check, --software-only leaves settings and running services alone. Preparing software grants no access.',
     'Resume in the same checkout and JOBBER_HOME. Register clients separately and verify replies and updates in each chat.',
     'For a contributor build, --provider and --model alone save config.json and create missing .env and notification-preferences.md files. Use external or prepared memory.',
   ];
@@ -87,6 +92,13 @@ function action(values) {
     if (values.model && values.provider && only(...Object.keys(modelOptions))) return 'configure';
     throw new Error('Add --json to review choices or request an action. A contributor save requires both --provider and --model.');
   }
+  if (values.feature?.some(id => !featureChoices.some(item => item.id === id)))
+    throw new Error('Choose a listed --feature.');
+  if (values['software-only']) {
+    if (!values.feature || !only('json', 'software-only', 'feature', 'install'))
+      throw new Error('Use --json --software-only with at least one --feature and optional --install.');
+    return 'software-only';
+  }
   if (values.start && !only('start', 'json', 'accept-endpoints'))
     throw new Error('Use --json --start separately after reviewing and applying your setup.');
   if (values.install && !values.apply) throw new Error('Review downloads before approving them with --apply --install.');
@@ -106,16 +118,33 @@ export async function setupCommand(args) {
   try {
     const { values } = parseArgs({ args, options: setupOptions });
     operation = action(values);
-    const { runSetup } = await import('./setup.mjs');
-    await runSetup(operation, values, completed);
+    if (operation === 'software-only') {
+      const result = await softwareOnly(values, completed, reviewCommand);
+      console.log(JSON.stringify({ ...result, completed }));
+      return;
+    }
+    let result;
+    if (operation === 'wizard') {
+      const { beginWizard } = await import('./setup-prompts.mjs');
+      result = await beginWizard(completed, reviewCommand);
+    }
+    if (!result) {
+      const { runSetup } = await import('./setup.mjs');
+      result = await runSetup(operation, values, completed);
+    }
+    if (operation === 'wizard') {
+      if (completed.length) console.log('Completed steps  ' + completed.join(', '));
+      console.log(result.next);
+      if (['cancelled', 'needs-memory-login'].includes(result.status)) process.exitCode = 1;
+    }
   } catch (error) {
     const message = error.code?.startsWith('ERR_PARSE_ARGS') ? 'Check setup option names and required values.'
       : error.code === 'ERR_MODULE_NOT_FOUND' ? 'Check installed dependencies. Follow the installation instructions in README.md.'
       : error instanceof SyntaxError ? 'Check the private settings and runtime JSON files before retrying.'
       : error.message;
     const command = operation === 'usage' && args.length ? helpCommand : reviewCommand;
-    const next = message + '\n' + command;
-    if (json) console.log(JSON.stringify({ status: 'blocked', operation, completed, modelReadiness: error.modelReadiness, next }));
+    const next = message + '\n' + (error.resume ?? command);
+    if (json) console.log(JSON.stringify({ status: 'blocked', operation, completed, software: error.software, modelReadiness: error.modelReadiness, next }));
     else {
       if (error.modelReadiness) (await import('./model-readiness.mjs')).showModelReadiness(error.modelReadiness);
       if (completed.length) console.error('Completed steps  ' + completed.join(', '));

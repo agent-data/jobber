@@ -38,16 +38,21 @@ def cancel_at(steps):
     finally:
         os.close(slave)
         os.close(master)
+        if child.poll() is None:
+            child.terminate()
         child.wait(timeout=10)
 
 
 down = b"\x1b[B"
-exact = [(b"Provider connection", down + b"\r"),
+setup = [(b"Set up Jobber", b"\r")]
+cancel_at([(b"Set up Jobber", down + b"\r"),
+           (b"Which features", b"\x1b")])
+exact = setup + [(b"Provider connection", down + b"\r"),
          (b"Model ID (type to search)", b"\r"),
          (b"Exact model ID", b"gpt-4.1\r"),
          (b"Reasoning (Eve setting)", b"\r")]
 cancel_at(exact + [(b"Choose all connections", b"\x1b")])
-cancel_at([(b"Provider connection", down * 2 + b"\r"),
+cancel_at(setup + [(b"Provider connection", down * 2 + b"\r"),
            (b"Model ID (type to search)", down + b"\r"),
            (b"ANTHROPIC_API_KEY", b"\x1b")])
 
@@ -55,6 +60,17 @@ cancel_at([(b"Provider connection", down * 2 + b"\r"),
 os.environ["JOBBER_HINDSIGHT_MODE"] = "external"
 typed = b"local input\r"
 up = b"\x1b[A"
+review = cancel_at(exact + [
+    (b"Choose all connections", b" \r"),
+    (b"OPENAI_API_KEY", typed),
+    (b"AGENT_DATA_API_KEY", typed),
+    (b"Review your choices", down * 4 + b"\r"),
+    (b"Which features", b" " + down * 2 + b" \r"),
+    (b"Review your choices", b"\x1b"),
+])
+assert b"Linq CLI" in review and b"OpenCode delivery client" in review
+assert b"shared-line contacts" in review and b"existing session" in review
+
 webhook = [(b"JOBBER_TELEGRAM_WEBHOOK_SECRET", typed), (b"JOBBER_TELEGRAM_WEBHOOK_URL", typed)]
 for mode, extra in [(up, webhook), (up * 2, [])]:
     review = cancel_at(exact + [

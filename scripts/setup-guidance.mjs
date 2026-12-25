@@ -5,7 +5,7 @@ import { home } from './settings.mjs';
 // OS machine type and Node's target can differ. npm's user agent is optional.
 // https://nodejs.org/api/os.html#osmachine · https://nodejs.org/api/process.html#processarch
 // https://docs.npmjs.com/cli/v11/using-npm/config/#user-agent
-export function setupGuidance(values, services) {
+export function setupGuidance(values, services, downloads) {
   const host = { name: hostname(), platform: process.platform, release: release(), machine: machine(),
     node: process.version, nodeArchitecture: process.arch,
     npm: process.env.npm_config_user_agent?.match(/^npm\/([0-9.]+)/)?.[1],
@@ -33,7 +33,7 @@ export function setupGuidance(values, services) {
     services.managed ? 'Managed Hindsight runs locally. Choose ChatGPT with separate plan permission, a provider such as OpenAI or Anthropic with its own API billing, or an external Hindsight service.'
       : 'External Hindsight is selected. Its operator controls storage, model access and billing.',
     ...services.guidance,
-    ...(services.install.length ? ['Software to install  ' + services.install.join(', ')] : []),
+    ...(downloads.length ? ['Software to install  ' + downloads.join(', ')] : []),
     ...(services.issue ? [services.issue] : []),
     // Timing and charge evidence: ../docs/heartbeat-costs.md
     `A new heartbeat runs every four hours in ${values.scheduling.timezone || 'the time zone you choose'}. Saved timing, pauses and removal are preserved.`,

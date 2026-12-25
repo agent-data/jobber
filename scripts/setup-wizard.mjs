@@ -1,5 +1,6 @@
 import { showModelReadiness } from './model-readiness.mjs';
-import { confirm, isCancel, multiselect, select, text } from '@clack/prompts';
+import { confirm, multiselect, text } from '@clack/prompts';
+import { approveDownloads, ask, cancel, choose, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
@@ -8,17 +9,6 @@ import { accessNotices, connectionReview, selectedConnections } from './connecti
 import { providerKeys } from './setup-credentials.mjs';
 import { defaults, readSettingsFile, settings } from './settings.mjs';
 
-const output = process.stderr;
-const say = line => output.write(line + '\n');
-const cancel = Symbol('cancel');
-async function ask(promise) {
-  const value = await promise;
-  if (isCancel(value) || value === null) throw cancel;
-  return value;
-}
-function choose(message, choices, initialValue) {
-  return ask(select({ output, message, initialValue, options: choices.map(([value, label]) => ({ value, label })) }));
-}
 function showReview(review) {
   const model = choice => choice ? `${choice.provider} / ${choice.model} (${choice.reasoning})` : 'Unavailable';
   say(`\nConversation and scheduled work  ${model(review.models.main)}`);
@@ -36,7 +26,7 @@ function showReview(review) {
   say('Credentials  ' + Object.entries(review.credentials).map(([name, source]) => name + ' (' + source + ')').join(', '));
   for (const line of review.notices) say(line);
   for (const line of review.services.guidance) say(line);
-  if (review.services.install.length) say('Software to install  ' + review.services.install.join(', '));
+  showSoftware(review);
   if (review.services.issue) say(review.services.issue);
 }
 
@@ -200,8 +190,9 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (view.missing.length) view = await review(edits);
       showReview(view);
       const action = await choose('Review your choices', [
-        ...(view.services.issue ? [] : [['apply', view.services.install.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']]),
+        ...(view.services.issue ? [] : [['apply', view.downloads.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']]),
         ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change connections'],
+        ['features', 'Choose additional software for Linq or OpenCode'],
         ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'], ['timezone', 'Change time zone'], ['cancel', 'Cancel setup'],
@@ -209,6 +200,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action === 'cancel') throw cancel;
       if (action === 'model') await pickModel();
       if (action === 'channel') await pickChannel();
+      if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
         edits.skipPhones?.clear();
         const retained = view.connections.filter(item => !edits.channel.includes(item.id));
@@ -233,11 +225,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       }
       if (action !== 'apply') continue;
       if (view.endpoints.length && !await confirmEndpoints(view)) continue;
-      const result = await prepare({ ...edits, 'accept-endpoints': true }, saved => {
-        say('Settings saved. Software to install  ' + saved.services.install.join(', '));
-        for (const line of saved.services.guidance) say(line);
-        return ask(confirm({ output, message: 'Install the listed software now?', initialValue: false }));
-      });
+      const result = await prepare({ ...edits, 'accept-endpoints': true }, approveDownloads);
       if (result.status !== 'prepared') return result;
       say(result.memory.message);
       for (const item of result.connections) say(item.id + '  ' + item.next);

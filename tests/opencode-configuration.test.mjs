@@ -24,6 +24,13 @@ test('normal configuration retains an explicitly selected OpenCode session', () 
   const result = run('config');
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).requested.notifications.destination, destination);
+  const review = run('setup', '--json');
+  assert.doesNotMatch(review.stdout + review.stderr, /selected-session|127\.0\.0\.1:4096/);
+  const saved = JSON.parse(review.stdout);
+  assert.deepEqual(saved.software.map(item => item.id), ['opencode']);
+  assert.match(saved.software[0].features[0].next, /session/);
+  const withdrawn = run('setup', '--json', '--remove-destination', saved.destinations[0].destination_ref);
+  assert.deepEqual(JSON.parse(withdrawn.stdout).software, []);
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).notifications.destination, destination);
 });
 

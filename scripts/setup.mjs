@@ -7,6 +7,7 @@ import { modelSettingsReport, validateModelSettings } from '../models/settings.m
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { chatGptSetup } from '../models/chatgpt.mjs';
 import { reviewCommand } from './setup-options.mjs';
+import { downloadConsent, featureFlags, installSoftware, softwareReview } from './setup-software.mjs';
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys, requirePrivateHome } from './setup-credentials.mjs';
@@ -19,11 +20,14 @@ import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges, selectedConnections } from './connections.mjs';
 
-function resumeInstallation(endpoints, phones = []) {
-  const repairs = phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('');
+function pendingChoices(phones, feature = []) {
+  return phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('') + featureFlags(feature);
+}
+
+function resumeInstallation(endpoints, phones = [], feature) {
   const approval = endpoints.length ? ' --accept-endpoints' : '';
   return 'Settings saved. Check the downloads' + (endpoints.length ? ' and ' + endpoints.join(', ') : '') +
-    ' before approving installation.\n' + reviewCommand + ' --apply --install' + repairs + approval;
+    ' before approving installation.\n' + reviewCommand + ' --apply --install' + pendingChoices(phones, feature) + approval;
 }
 
 async function inspect(options, privateInputs) {
@@ -68,9 +72,10 @@ async function inspect(options, privateInputs) {
   const services = servicePlan(values.hindsight);
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
+  const plan = await softwareReview({ feature: options.feature, connections, destinations: overview.destinations, install: services.install });
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
-    ...setupGuidance(values, services), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
+    ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
     if (options.provider === 'chatgpt') result.notices.push(chatGptSetup);
     const key = providerKeys[options.provider];
@@ -173,7 +178,7 @@ async function inspect(options, privateInputs) {
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
   if (!missing.length && !services.issue) {
-    if (services.install.length && runtime === 'stopped' && Object.keys(options).every(name => name === 'json'))
+    if (plan.downloads.length && runtime === 'stopped' && Object.keys(options).every(name => name === 'json'))
       next = resumeInstallation(endpoints);
     else if (memory.chatgpt && saved.hindsight?.model && Object.keys(options).every(name => name === 'json'))
       next = signInSteps(models);
@@ -198,7 +203,12 @@ async function prepare(options, privateInputs, completed, approveInstall) {
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   completed.push(...privateInputs.save([...privateNames]));
-  setup(review.models.main, options, review.memory, completed);
+  try {
+    setup(review.models.main, options, review.memory, completed);
+  } catch (error) {
+    if (completed.includes('settings')) error.resume = reviewCommand + pendingChoices(phones, options.feature);
+    throw error;
+  }
   const issues = await prepareTelegram(options, completed);
   function telegramStatus(value) {
     for (const item of value.connections) if (issues.has(item.id)) {
@@ -209,14 +219,26 @@ async function prepare(options, privateInputs, completed, approveInstall) {
   }
   // Re-read the saved state so an interrupted install never needs to replay
   // a removal or a completed registration.
-  review = telegramStatus(await inspect({}, privateInputs));
-  if (review.services.install.length) {
-    if (!options.install && !await approveInstall?.(review)) return { ...review, status: 'needs-install',
-      next: resumeInstallation(review.endpoints, phones) };
-    prepareEnvironment(settings().values.hindsight, review.services, completed, { interactive: !options.json });
-    review = await inspect({}, privateInputs);
-    if (review.services.issue || review.services.install.length || review.missing.length) return review;
-    setup(undefined, {}, review.memory);
+  const remaining = options.feature ? { feature: options.feature } : {};
+  review = telegramStatus(await inspect(remaining, privateInputs));
+  if (review.downloads.length) {
+    const resume = resumeInstallation(review.endpoints, phones, options.feature);
+    const pending = await downloadConsent(review, options.install, approveInstall, resume);
+    if (pending) return pending;
+    const services = review.services;
+    if (services.install.length) {
+      try {
+        prepareEnvironment(settings().values.hindsight, services, completed, { interactive: !options.json });
+      } catch (error) {
+        error.resume = resume;
+        throw error;
+      }
+    }
+    await installSoftware(review.software, completed, resume);
+    review = telegramStatus(await inspect(remaining, privateInputs));
+    if (review.services.issue || review.missing.length) return review;
+    if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
+    if (services.install.length) setup(undefined, {}, review.memory);
   }
   if (preparingPhone) {
     const accounts = new Map();
@@ -226,7 +248,7 @@ async function prepare(options, privateInputs, completed, approveInstall) {
       if (result.ready) completed.push(id + ' direct conversation');
       results.set(id, result);
     }
-    review = await inspect({}, privateInputs);
+    review = await inspect(remaining, privateInputs);
     for (const item of review.connections) if (results.has(item.id)) item.next = results.get(item.id).next;
     for (const item of review.phones) if (results.has(item.id)) Object.assign(item, results.get(item.id));
   }
@@ -297,11 +319,8 @@ export async function runSetup(operation, values, completed) {
     const { wizard } = await import('./setup-wizard.mjs');
     const result = await wizard({ inputs: privateInputs, review: options => inspect(options, privateInputs),
       prepare: (options, approveInstall) => prepare(options, privateInputs, completed, approveInstall), start });
-    if (completed.length) console.log('Completed steps  ' + completed.join(', '));
     if (completed.includes('build')) showModelReadiness(result.modelReadiness);
-    console.log(result.next);
-    if (['cancelled', 'needs-memory-login'].includes(result.status)) process.exitCode = 1;
-    return;
+    return result;
   }
   const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : await inspect(values, privateInputs);
   console.log(JSON.stringify({ ...report, completed }, null, 2));

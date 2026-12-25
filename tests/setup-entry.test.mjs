@@ -68,7 +68,10 @@ test('closed setup points to one read-only review, even after a partial save', (
 test('usage errors and broken settings have one safe result without echoing input', () => {
   const { setup } = installation({ JOBBER_HOME: '' });
   for (const flags of [['--unknown=private-input'], ['--apply', '--start'], ['--install'], ['--replace'],
-    ['--credential', 'OPENAI_API_KEY', '--apply'], ['--provider']]) {
+    ['--credential', 'OPENAI_API_KEY', '--apply'], ['--provider'], ['--feature', 'private-input'],
+    ['--software-only'], ['--software-only', '--feature', 'linq-contacts', '--apply'],
+    ['--software-only', '--feature', 'linq-listener', '--channel', 'linq'],
+    ['--software-only', '--feature', 'opencode-updates', '--start']]) {
     const invalid = setup('--json', ...flags);
     assert.equal(invalid.status, 1);
     assert.doesNotMatch(invalid.stderr + invalid.stdout, /private-input|JOBBER_HOME|file:\/\//);
@@ -207,4 +210,42 @@ test('before Hindsight installation review explains separate plan consent and le
   assert.equal(closed.stdout, '');
   assert.equal(JSON.parse(setup('--json', '--memory-login').stdout).operation, 'usage');
   assert.equal(existsSync(home), false);
+});
+
+test('a local listener needs one tool across lines, while manual forwarding and OpenCode callers need none', () => {
+  const { home, setup } = installation({ LINQ_WEBHOOK_SECRET: 'local input' });
+  const review = (...args) => JSON.parse(setup('--json', '--channel', 'linq', '--channel', 'mcp:opencode', ...args).stdout);
+  const manual = review();
+  assert.equal(manual.choices.length, 5);
+  assert.deepEqual(manual.software, []);
+  assert.deepEqual(manual.downloads, manual.services.install);
+  const local = review('--channel', 'linq:work', '--channel', 'linq:home');
+  assert.deepEqual(local.missing, ['provider', 'model']);
+  assert.deepEqual(local.software.map(tool => tool.id), ['linq']);
+  const [tool] = local.software;
+  assert.equal(tool.features[0].id, 'linq-listener');
+  assert.match(tool.features[0].next, /private/i);
+  assert.equal(local.downloads.includes('Linq CLI'), !tool.ready);
+  assert.ok(!local.services.install.includes('Linq CLI'));
+  assert.equal(existsSync(home), false);
+});
+
+test('a private check can review selected features alone before any settings, model or credential', () => {
+  const { setup } = installation({ JOBBER_HOME: '' });
+  const args = ['--json', '--software-only', '--feature', 'opencode-updates', '--feature', 'linq-contacts',
+    '--feature', 'linq-listener', '--feature', 'linq-contacts'];
+  const result = setup(...args);
+  assert.equal(result.status, 0, result.stdout);
+  const review = JSON.parse(result.stdout);
+  assert.deepEqual(review.software.map(item => item.id), ['opencode', 'linq']);
+  assert.deepEqual(review.software[1].features.map(item => item.id), ['linq-contacts', 'linq-listener']);
+  assert.match(review.software[0].features[0].next, /session/i);
+  assert.match(review.software[1].features[0].next, /contact/i);
+  assert.equal(review.credentials, undefined);
+  assert.equal(review.services, undefined);
+  assert.deepEqual(review.completed, []);
+  if (review.downloads.length) assert.match(review.next, /--software-only .*--install$/);
+  const help = JSON.parse(setup('--json', '--help').stdout);
+  for (const feature of review.featureChoices) assert.ok(help.options['--feature'].includes(feature.id));
+  assert.ok(help.options['--software-only']);
 });

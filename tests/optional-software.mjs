@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -89,4 +89,88 @@ test('an offline repair failure preserves a working copy and allows retry', asyn
   assert.equal((await prepareSoftware('opencode', root)).reused, false);
   assert.equal((await inspectSoftware('opencode', root)).ready, true);
   assert.notEqual(realpathSync(active), prior);
+});
+
+// Exercise the actual npm command in a private copy so it cannot prepare tools
+// in the contributor's checkout. https://nodejs.org/api/fs.html#fscpsyncsrc-dest-options
+function setupInstallation(t) {
+  const root = installation(t);
+  cpSync(join(checkout, 'scripts'), join(root, 'scripts'), { recursive: true });
+  for (const name of ['models', 'agent', 'notifications', 'scheduling', 'package.json'])
+    symlinkSync(join(checkout, name), join(root, name));
+  const home = mkdtempSync(join(tmpdir(), 'jobber-owner-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // Preserve only the cache setting across the change of HOME.
+  // https://docs.npmjs.com/cli/v11/commands/npm-config/#get
+  const cache = spawnSync('npm', ['config', 'get', 'cache'], { encoding: 'utf8' });
+  assert.equal(cache.status, 0, cache.stderr);
+  const env = { HOME: home, JOBBER_HOME: join(home, 'state'), PATH: process.env.PATH, TMPDIR: tmpdir(),
+    npm_config_offline: 'true', npm_config_cache: cache.stdout.trim(), EVE_TELEMETRY_DISABLED: '1' };
+  const run = command => spawnSync('npm', command.split(' ').slice(1), { cwd: root, env, encoding: 'utf8' });
+  return { env, run };
+}
+
+test('approve only a private check, recover offline and reuse without activating anything', t => {
+  const { env, run } = setupInstallation(t);
+  const review = 'npm run --silent setup -- --json --software-only --feature opencode-updates';
+  const before = JSON.parse(run(review).stdout);
+  assert.equal(before.status, 'needs-install');
+  assert.deepEqual(before.downloads, ['OpenCode delivery client']);
+  const cache = env.npm_config_cache;
+  env.npm_config_cache = join(env.HOME, 'empty');
+  const failure = run(before.next.split('\n').at(-1));
+  assert.equal(failure.status, 1, failure.stdout);
+  const blocked = JSON.parse(failure.stdout);
+  assert.match(blocked.next, /OpenCode.*npm ci/);
+  assert.doesNotMatch(failure.stderr + failure.stdout, /ENOTCACHED|https:|file:|_logs/);
+  env.npm_config_cache = cache;
+  const retry = run(blocked.next.split('\n').at(-1));
+  assert.equal(retry.status, 0, retry.stdout);
+  const ready = JSON.parse(retry.stdout);
+  assert.equal(ready.status, 'software-ready');
+  assert.deepEqual(ready.completed, ['OpenCode delivery client']);
+  assert.match(ready.next, /privately/);
+  env.npm_config_cache = join(env.HOME, 'empty');
+  const again = JSON.parse(run(review + ' --install').stdout);
+  assert.equal(again.software[0].ready, true);
+  assert.deepEqual(again.downloads, []);
+  assert.deepEqual(again.completed, []);
+  assert.equal(existsSync(env.JOBBER_HOME), false);
+});
+
+test('ordinary setup approves both tools once, then reuses them on return', { skip: !process.env.PG0_EXECUTABLE }, t => {
+  const { env, run } = setupInstallation(t);
+  Object.assign(env, { PG0_EXECUTABLE: process.env.PG0_EXECUTABLE, JOBBER_HINDSIGHT_MODE: 'external',
+    OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const setup = 'npm run --silent setup -- --json';
+  const flags = ' --feature linq-contacts --feature opencode-updates';
+  const result = run(setup + ' --provider openai --model gpt-4.1 --channel terminal' + flags + ' --apply');
+  assert.equal(result.status, 0, result.stdout);
+  const saved = JSON.parse(result.stdout);
+  assert.equal(saved.status, 'needs-install');
+  assert.deepEqual(saved.completed, ['settings']);
+  assert.deepEqual(saved.downloads, ['Linq CLI', 'OpenCode delivery client']);
+  const approved = saved.next.split('\n').at(-1);
+  const cache = env.npm_config_cache;
+  env.npm_config_cache = join(env.HOME, 'empty');
+  const failure = run(approved);
+  assert.equal(failure.status, 1, failure.stdout);
+  const blocked = JSON.parse(failure.stdout);
+  assert.deepEqual(blocked.completed, ['settings']);
+  assert.match(blocked.next, /Linq CLI.*npm ci/);
+  assert.doesNotMatch(failure.stdout + failure.stderr, /local input|ENOTCACHED|_logs/);
+  env.npm_config_cache = cache;
+  const prepared = JSON.parse(run(blocked.next.split('\n').at(-1)).stdout);
+  assert.equal(prepared.status, 'prepared');
+  assert.deepEqual(prepared.completed, ['settings', 'Linq CLI', 'OpenCode delivery client']);
+  assert.deepEqual(prepared.downloads, []);
+  assert.deepEqual(prepared.destinations, []);
+  assert.equal(prepared.runtime, 'stopped');
+  assert.equal(prepared.software.length, 2);
+  assert.ok(prepared.software.every(item => item.ready));
+  env.npm_config_cache = join(env.HOME, 'empty');
+  const again = JSON.parse(run(setup + flags + ' --apply').stdout);
+  assert.equal(again.status, 'prepared');
+  assert.deepEqual(again.completed, ['settings']);
+  assert.deepEqual(JSON.parse(run(setup).stdout).software, []);
 });

@@ -697,12 +697,13 @@ test('an interrupted workspace write identifies the saved settings and resumes f
   const workspace = join(root, 'occupied');
   writeFileSync(workspace, 'keep this file');
   const { home, run } = installation({ JOBBER_WORKDIR: workspace, OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
-  const attempt = run(['setup', '--json', ...setupArgs.slice(1), '--channel', 'terminal', '--apply']);
+  const attempt = run(['setup', '--json', ...setupArgs.slice(1), '--channel', 'terminal', '--feature', 'opencode-updates', '--apply']);
   assert.equal(attempt.status, 1);
   const failure = JSON.parse(attempt.stdout);
   assert.equal(failure.operation, 'apply');
   assert.deepEqual(failure.completed, ['settings']);
   assert.match(failure.next, /workspace/i);
+  assert.equal(failure.next.split('\n').at(-1), 'npm run --silent setup -- --json --feature opencode-updates');
   assert.equal(readFileSync(workspace, 'utf8'), 'keep this file');
   const { inspect } = installation({ JOBBER_HOME: home, OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
   assert.deepEqual(inspect().models.main, main);
@@ -718,4 +719,18 @@ test('a saved line still explains registration, uncertain outcomes and how to ve
   assert.match(review.notices.join(' '), /subscription/);
   assert.match(review.notices.join(' '), /receipt/);
   assert.match(review.next, /npm run --silent setup -- --json --apply --install$/);
+});
+
+test('one approval covers service and feature downloads and resumes only pending choices', { skip: !hasUv }, () => {
+  const { inspect, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'mcp:work', '--apply');
+  const result = inspect('--remove', 'mcp:work', '--channel', 'linq:home', '--feature', 'opencode-updates', '--apply');
+  assert.equal(result.status, 'needs-install');
+  assert.ok(result.downloads.includes('pg0-embedded==0.18.1'));
+  assert.deepEqual(result.software.map(item => item.id), ['opencode', 'linq']);
+  assert.match(result.next, /--apply --install --repair linq:home --feature opencode-updates$/);
+  assert.doesNotMatch(result.next, /--remove|--channel/);
+  assert.deepEqual(inspect().software.map(item => item.id), ['linq']);
+  assert.deepEqual(inspect('--remove', 'linq:home').software, []);
+  assert.doesNotMatch(readFileSync(join(home, 'config.json'), 'utf8'), /opencode-updates/);
 });
