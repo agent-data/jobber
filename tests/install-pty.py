@@ -58,7 +58,7 @@ def terminal(home, command, steps, **options):
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     output = result.decode().replace("\r", "")
     assert not prompt, (prompt[0], output[-500:])
-    assert status == 1, (status, output[-500:])
+    assert status != 0, (status, output[-500:])
     return output
 
 
@@ -134,3 +134,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert git(app, "rev-parse", "HEAD").decode() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     print("Piped installer reaches the checkout wizard at the selected preview commit.")
+
+    owner = root / "second user"
+    owner.mkdir()
+    drive = root / "external drive"
+    drive.mkdir()
+    app = drive / "Jobber checkout"
+    destination = [(("Application folder",), str(app) + "\r"), (("Download",), "y\r")]
+    # Bound the actual disposable Git transfer below its pack size.
+    output = terminal(owner, "ulimit -f 64; " + command, destination, **rewrite)
+    assert not list(drive.iterdir()), output
+    assert "retry" in output.lower() and str(app) in output, output
+    print("An interrupted Git transfer leaves no partial checkout and gives a retry command.")
+    retry = output.strip().splitlines()[-1]
+    retry = retry.replace((root / "codex/apt584-preview/install.sh").as_uri(), bootstrap.as_uri())
+    output = terminal(owner, retry, [(("Download",), "y\r"), *cancel], **rewrite)
+    assert str(app) in output and git(app, "rev-parse", "HEAD").decode() == revision
+    print("Retry installs to the chosen external folder and opens the same wizard.")

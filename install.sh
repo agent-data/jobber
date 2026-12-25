@@ -3,9 +3,11 @@
 # installer and the application from the same commit (docs/storage.md).
 {
   set -e
+  retry_download='(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)'
+  export retry_download
   if [[ ! -t 2 ]] || ! { exec </dev/tty; } 2>/dev/null; then
     echo 'Open a private terminal and run' >&2
-    echo '(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)' >&2
+    echo "$retry_download" >&2
     exit 1
   fi
   ref=refs/heads/codex/apt584-preview

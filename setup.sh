@@ -32,7 +32,7 @@ is_jobber() {
 
 install() (
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX")
-  trap 'rm -rf -- "$stage"' EXIT
+  trap 'rm -rf -- "$stage"; printf "Download unfinished. Retry in a private terminal with\\n%s\\n" "$retry_download" >&2' EXIT
   git init -q "$stage"
   git -C "$stage" fetch -q --depth=1 --no-tags https://github.com/agent-data/jobber.git "$commit"
   git -C "$stage" checkout -q --detach "$commit"
@@ -43,12 +43,22 @@ install() (
   trap - EXIT
 )
 
+# Persist the target before the transfer. Only an unfinished download
+# can be retried into a missing folder. A lost drive is a different case.
+remember() (
+  temp=$(mktemp "$base/.installation.XXXXXXXX")
+  trap 'rm -f -- "$temp"' EXIT
+  printf '%s\n%s\n%s\n' "$app" "$home" "$1" > "$temp"
+  mv "$temp" "$record"
+  trap - EXIT
+)
+
 base=$(folder "$HOME/.jobber")
 record="$base/installation"
 if [[ -e $record || -L $record ]]; then
   [[ -f $record && -O $record && ! -L $record ]] &&
-    { IFS= read -r previous && IFS= read -r saved; } < "$record" &&
-    [[ $previous == /* && $saved == /* ]] ||
+    { IFS= read -r previous && IFS= read -r saved && IFS= read -r state; } < "$record" &&
+    [[ $previous == /* && $saved == /* && ( $state == installed || $state == downloading ) ]] ||
     stop "Check the installation paths in $record before retrying."
 fi
 home=${JOBBER_HOME-"${saved:-$base}"}
@@ -73,7 +83,7 @@ done
 printf 'Application   %s\nPrivate home  %s\n' "$app" "$home" >&2
 printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
 [[ -t 0 && -t 2 ]] || stop 'Run this command in a private terminal.' "$retry"
-if [[ -n $commit && ! -e $app && ! -L $app && -z $previous ]]; then
+if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downloading ) ]]; then
   confirm "Download Jobber $commit into this folder?"
   download=yes
 elif ! is_jobber "$app"; then
@@ -83,11 +93,10 @@ elif [[ -n $previous || -n $commit ]]; then
 fi
 mkdir -p "$base" "$home"
 if [[ $download == yes ]]; then
+  remember downloading
   install
 fi
-temp=$(mktemp "$base/.installation.XXXXXXXX")
-printf '%s\n%s\n' "$app" "$home" > "$temp"
-mv "$temp" "$record"
+remember installed
 cd -- "$app"
 export JOBBER_HOME="$home"
 exec bash scripts/setup-host.sh
