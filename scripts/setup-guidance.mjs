@@ -2,6 +2,26 @@ import { hostname, machine, release } from 'node:os';
 import { resolve } from 'node:path';
 import { home } from './settings.mjs';
 
+// Offer the same account routes in structured review and beside masked input.
+// @agent-data/sdk 0.3.0 README, line 15, and https://docs.agent-data.dev/usage/
+export const credentialHelp = {
+  OPENAI_API_KEY: 'OpenAI API billing is separate from ChatGPT. Get a key at https://platform.openai.com/api-keys',
+  ANTHROPIC_API_KEY: 'Anthropic API usage is billed separately. Get a key at https://platform.claude.com/docs/en/get-api-key',
+  AI_GATEWAY_API_KEY: 'Vercel AI Gateway uses credits. Get a key at https://vercel.com/docs/ai-gateway/authentication-and-byok#set-up-an-api-key',
+  AGENT_DATA_API_KEY: 'Searches send criteria to agent-data and can incur charges. Get your search key at https://agent-data.motie.dev/',
+};
+export const privateEntry = 'Enter keys only in your own private terminal. Jobber saves them as plaintext in .env. Shell values take precedence.';
+
+// Authenticated startup initializes the heartbeat. Live status verifies the saved schedule.
+// See ../scheduling/DAILY-WAKE-UP.md and ../docs/heartbeat-costs.md.
+export function heartbeatGuidance(timezone) {
+  return [
+    'A new heartbeat runs every four hours in ' + (timezone || 'the time zone you choose') +
+      '. Saved timing, pauses and removal are preserved. Check actual status after startup.',
+    'Quiet checks can cost money. Ask Jobber to pause the heartbeat or stop Jobber to prevent future starts.',
+  ];
+}
+
 // OS machine type and Node's target can differ. npm's user agent is optional.
 // https://nodejs.org/api/os.html#osmachine · https://nodejs.org/api/process.html#processarch
 // https://docs.npmjs.com/cli/v11/using-npm/config/#user-agent
@@ -21,23 +41,21 @@ export function setupGuidance(values, services, downloads) {
     'Verify a conversation and a visible update separately after startup. Each can work without the other.',
     'Your model receives prompts and tool context. ChatGPT plan usage and API billing are separate. Gateway uses credits.',
     'ChatGPT  Sign in on this computer with npm run models -- login in your private terminal.',
-    'OpenAI  https://platform.openai.com/api-keys',
-    'Anthropic  https://platform.claude.com/docs/en/get-api-key',
-    'Vercel AI Gateway  https://vercel.com/docs/ai-gateway/authentication-and-byok#set-up-an-api-key',
-    'Preparing a personal installation requires a separate AGENT_DATA_API_KEY from https://agent-data.motie.dev/',
-    'Search criteria go to agent-data. Search and messaging can incur charges. Phone services process contacts and messages.',
+    credentialHelp.OPENAI_API_KEY,
+    credentialHelp.ANTHROPIC_API_KEY,
+    credentialHelp.AI_GATEWAY_API_KEY,
+    'A separate AGENT_DATA_API_KEY is required. ' + credentialHelp.AGENT_DATA_API_KEY,
+    'Phone services process contacts and messages. Messaging can incur charges.',
     'Linq  https://docs.linqapp.com/channel/imessage/getting-started/authentication/',
     'Telegram  https://core.telegram.org/bots/tutorial#obtain-your-bot-token',
-    'Enter keys only in your own private terminal. Jobber saves them as plaintext in .env. Shell values take precedence.',
+    privateEntry,
     'Required Hindsight receives conversation content and saved job evidence. Local retrieval can still use paid memory generation.',
     services.managed ? 'Managed Hindsight runs locally. Choose ChatGPT with separate plan permission, a provider such as OpenAI or Anthropic with its own API billing, or an external Hindsight service.'
       : 'External Hindsight is selected. Its operator controls storage, model access and billing.',
     ...services.guidance,
     ...(downloads.length ? ['Software to install  ' + downloads.join(', ')] : []),
     ...(services.issue ? [services.issue] : []),
-    // Timing and charge evidence: ../docs/heartbeat-costs.md
-    `A new heartbeat runs every four hours in ${values.scheduling.timezone || 'the time zone you choose'}. Saved timing, pauses and removal are preserved.`,
-    'Quiet checks can cost money. Ask Jobber to pause the heartbeat or stop Jobber to prevent future starts. See docs/heartbeat-costs.md.',
+    ...heartbeatGuidance(values.scheduling.timezone),
   ];
   return { host, guidance };
 }

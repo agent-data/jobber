@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -32,12 +32,37 @@ test('help precedes settings and actions in both output formats', () => {
   assert.equal(existsSync(home), false);
 });
 
-test('the setup wizard handles exact IDs, discovery credentials and Telegram deselection', t => {
-  const { home, env } = installation({ TERM: 'xterm-256color' });
-  const result = spawnSync('python3', ['tests/wizard-pty.py'], { env, encoding: 'utf8' });
+function walkthrough(t, env, ...args) {
+  const result = spawnSync('python3', ['tests/wizard-pty.py', ...args], { env, encoding: 'utf8' });
   if (result.error?.code === 'ENOENT') return t.skip('Python 3 required for terminal input');
   assert.equal(result.status, 0, result.stderr);
+}
+
+test('the setup wizard handles provider choice, discovery, memory and connection edits', t => {
+  const { home, env } = installation({ TERM: 'xterm-256color' });
+  walkthrough(t, env);
   assert.equal(existsSync(home), false);
+});
+
+test('returning to setup keeps named accounts, explicit removals and blank guidance', t => {
+  if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
+  const { home, setup, env } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  function apply(...args) {
+    const result = setup('--json', ...args, '--apply');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).connections.map(item => item.id);
+  }
+  assert.deepEqual(apply('--provider', 'openai', '--model', 'gpt-4.1', '--memory', 'external',
+    '--channel', 'mcp:work', '--channel', 'a2a:home'), ['mcp:work', 'a2a:home']);
+  const config = join(home, 'config.json');
+  const saved = readFileSync(config);
+  walkthrough(t, env, 'saved');
+  assert.deepEqual(readFileSync(config), saved);
+  const guidance = join(home, 'workspace', 'notification-preferences.md');
+  writeFileSync(guidance, '');
+  assert.deepEqual(apply('--remove', 'mcp:work', '--remove', 'a2a:home'), []);
+  walkthrough(t, env, 'empty');
+  assert.equal(readFileSync(guidance, 'utf8'), '');
 });
 
 test('closed setup points to one read-only review, even after a partial save', () => {

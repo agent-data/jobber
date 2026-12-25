@@ -7,15 +7,15 @@ import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 // https://eve.dev/docs/channels#where-channels-live and https://eve.dev/docs/install-integrations
 const choices = [
   { channel: 'terminal', label: 'Terminal', prerequisite: 'Use a shell on this computer. Start or resume a session to receive updates.' },
-  { channel: 'linq', label: 'iMessage or SMS via Linq', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
+  { channel: 'linq', label: 'Linq (iMessage, RCS or SMS as available)', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
   { channel: 'telegram', label: 'Telegram', prerequisite: 'Get a bot token from BotFather and pair your private chat.' },
   { channel: 'mcp', label: 'Trusted assistant via MCP', prerequisite: 'Use a local Streamable HTTP client with Basic authentication.' },
   { channel: 'a2a', label: 'Trusted assistant via A2A', prerequisite: 'Use a local A2A 1.0 client with JSON-RPC and Basic authentication.' },
 ];
 
-export const accessNotices = [
-  // https://eve.dev/docs/sandbox/host
-  'Only connect trusted senders. Anyone who can ask Jobber to work can run commands and use files available to your account outside the workspace.',
+// https://eve.dev/docs/sandbox/host
+export const callerAccess = 'Only connect trusted senders. Anyone who can ask Jobber to work can run commands and use files available to your account outside the workspace.';
+export const assistantNotices = [
   'An assistant helping install Jobber gets no ongoing access from setup. A shared owner password grants inspection, owner controls and access to known conversations, including approvals. Remove a registration in its host. Copied passwords remain valid.',
   'Assistant updates need a separate receiver. MCP Events needs a compatible subscriber. Claude, Codex, OpenClaw and Hermes need their own delivery setup. Assistant processing can use a model and tools.',
 ];
@@ -198,5 +198,5 @@ export function connectionReview(settings, runtime, retained) {
     const targets = byConnection.get(entry.id);
     if (targets) entry.delivery = targets.map(item => item.delivery).join(', ');
   }
-  return { choices, connections, destinations, notices: accessNotices };
+  return { choices, connections, destinations, notices: [callerAccess, ...assistantNotices] };
 }

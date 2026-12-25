@@ -1,41 +1,85 @@
+import { existsSync } from 'node:fs';
+import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
-import { confirm, multiselect, text } from '@clack/prompts';
+import { confirm, multiselect, password, text } from '@clack/prompts';
 import { approveDownloads, ask, cancel, choose, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
-import { privateInput } from '../models/direct-endpoints.mjs';
+import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
+import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { pickSelection } from './model-picker.mjs';
-import { accessNotices, connectionReview, selectedConnections } from './connections.mjs';
+import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { providerKeys } from './setup-credentials.mjs';
-import { defaults, readSettingsFile, settings } from './settings.mjs';
+import { defaults, hindsightAddressIssue, readSettingsFile, settings } from './settings.mjs';
 
-function showReview(review) {
-  const model = choice => choice ? `${choice.provider} / ${choice.model} (${choice.reasoning})` : 'Unavailable';
-  say(`\nConversation and scheduled work  ${model(review.models.main)}`);
-  say('Quick review  ' + model(review.models.quick));
-  say('Deep review  ' + model(review.models.deep));
+// Review the draft in one place and return here after an edit. Keep private
+// guidance out of the transcript. See docs/channels.md and docs/model-controls.md.
+async function showReview(review) {
+  const { main, quick, deep } = review.models;
+  function model(choice) {
+    if (!choice) return 'Unavailable';
+    const details = [choice.reasoning, choice.speed, choice.modelContextWindowTokens && choice.modelContextWindowTokens + ' tokens'];
+    return choice.provider + ' / ' + choice.model + ' (' + details.filter(Boolean).join(', ') + ')';
+  }
+  say('\nUnsaved review · ' + review.host.home);
+  say('Conversation and scheduled work  ' + model(main));
+  say('Quick review  ' + (quick === main ? 'Follows main' : model(quick)));
+  say('Deep review  ' + (deep === main ? 'Follows main' : model(deep)));
   showModelReadiness(review.modelReadiness);
   say('Memory  ' + review.memory.message + ' ' + review.memory.origin);
-  for (const item of review.connections)
-    say(`${item.id}  Conversation ${item.conversation}. Updates ${item.delivery}. ${item.next}`);
-  for (const item of review.destinations)
-    say(`${item.connectionId ?? ''} ${item.kind}  ${item.destination_ref}  ${item.delivery}. ${item.next}`);
-  if (review.removing.length) say('Remove  ' + review.removing.join(', '));
-  if (review.repairing.length) say('Repair  ' + review.repairing.join(', '));
-  say('Local time zone  ' + review.timezone);
   say('Credentials  ' + Object.entries(review.credentials).map(([name, source]) => name + ' (' + source + ')').join(', '));
-  for (const line of review.notices) say(line);
+  const overrides = ['JOBBER_TIMEZONE', 'JOBBER_HINDSIGHT_MODE', 'HINDSIGHT_API_URL', 'HINDSIGHT_API_LLM_PROVIDER']
+    .filter(name => process.env[name]);
+  if (overrides.length) say('To change these overrides, update the shell or private .env and rerun setup  ' + overrides.join(', '));
+
+  say('\nLocal time zone  ' + review.timezone);
+  for (const line of heartbeatGuidance(review.timezone)) say(line);
+  // Saving creates only a missing file. Distinguish it from intentionally
+  // blank guidance without writing during review. https://nodejs.org/api/fs.html#fsexistssyncpath
+  const preferences = await readNotificationPreferences(review.host.workspace);
+  say('Notification preferences  ' + preferences.path);
+  if (preferences.available) say('Keep your existing guidance. Edit this file to change it.');
+  else if (existsSync(preferences.path)) say('This file is blank. Setup keeps it blank. Add guidance before creating a heartbeat.');
+  else say('Saving adds a preference for direct mobile messages, adjusted for your instructions, urgency and conversation context.');
+
+  say('\nConnections and updates');
+  if (!review.connections.length) say('No conversations selected.');
+  for (const item of review.connections)
+    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '. ' + item.next);
+  for (const item of review.destinations)
+    say([item.connectionId, item.kind, item.destination_ref, item.delivery, item.next].filter(Boolean).join('  '));
+  if (review.removing.length) say('Remove on save  ' + review.removing.join(', '));
+  if (review.repairing.length) say('Repair  ' + review.repairing.join(', '));
+  const channels = new Set(review.connections.map(item => item.channel));
+  for (const line of review.notices) {
+    if (assistantNotices.includes(line) && !channels.has('mcp') && !channels.has('a2a')) continue;
+    say(line);
+  }
+  say('Models receive prompts and tool context. Hindsight receives conversations and job evidence. Search criteria go to agent-data.');
+  if (channels.has('linq') || channels.has('telegram')) say('Messaging services handle contacts and messages.');
+
+  say('\nPreparation');
   for (const line of review.services.guidance) say(line);
   showSoftware(review);
   if (review.services.issue) say(review.services.issue);
+  say('Saving updates config.json and writes keys for selected services to .env in plaintext. Downloads and startup need separate approval.');
 }
 
 export async function wizard({ inputs, review, prepare, start }) {
   const saved = readSettingsFile();
   const edits = {};
   let main = saved.models?.main;
+  let explainedKeys = false;
   async function key(name, replace = false) {
     if (!replace && privateInput(name)?.trim()) return true;
+    if (!explainedKeys) {
+      say(privateEntry);
+      explainedKeys = true;
+    }
+    const direct = ['openai', 'anthropic'].find(provider => providerKeys[provider] === name);
+    if (direct && !publicBase(direct, privateInput(direct.toUpperCase() + '_BASE_URL')))
+      say('Use the key for your configured endpoint. Check the destination privately.');
+    else if (Object.hasOwn(credentialHelp, name)) say(credentialHelp[name]);
     if (name.startsWith('JOBBER_LINQ_OWNER_PHONE')) say('Enter your own phone number with + and country code.');
     if (name.startsWith('JOBBER_LINQ_LINE')) say('Enter the assigned Linq number with + and country code.');
     if (!await inputs.collect(name, { replace })) throw cancel;
@@ -46,7 +90,7 @@ export async function wizard({ inputs, review, prepare, start }) {
     return ask(confirm({ output, initialValue: false, message: 'Approve these destinations for this step?' }));
   }
   async function pickModel() {
-    say('Choose a provider. Use an exact ID before entering a key, or use a provider key to refresh the list. For ChatGPT, choose sign-in, refresh or an exact ID. No test prompt is sent.');
+    say('Choose AI access for Jobber. Escape cancels setup.');
     main = await ask(pickSelection(main, { beforeList: provider => key(providerKeys[provider]) }));
     delete edits.speed;
     Object.assign(edits, main);
@@ -58,18 +102,20 @@ export async function wizard({ inputs, review, prepare, start }) {
     const { choices } = connectionReview({ ...saved, connections });
     const savedIds = connections.map(item => item.id);
     const current = selectedConnections(saved, edits).map(item => item.id);
-    for (const line of accessNotices) say(line);
+    say(callerAccess);
     // Clack keeps saved selections visible. Removing one requires a deliberate toggle.
     // https://bomb.sh/docs/clack/packages/prompts/#multiselect
-    let selected = current;
+    // An empty saved set is a choice too. Seed once, before any draft edits.
+    const fresh = !savedIds.length && saved.connections === undefined;
+    let selected = fresh && !edits.channel ? ['terminal'] : current;
     for (;;) {
       const options = choices.map(item => ({ value: item.channel, label: item.label, hint: item.prerequisite }));
       for (const value of new Set([...savedIds, ...selected])) {
         if (value.includes(':')) options.push({ value, label: value });
       }
       options.push({ value: 'add', label: 'Add a named account or assistant' });
-      const result = await ask(multiselect({ output, options, initialValues: selected, required: !savedIds.length,
-        message: 'Choose all connections. Uncheck a saved one to remove it.' }));
+      const result = await ask(multiselect({ output, options, initialValues: selected, required: fresh,
+        message: 'Choose all connections. Space toggles a check. Uncheck a saved one to remove it.' }));
       selected = result.filter(id => id !== 'add');
       if (!result.includes('add')) break;
       const channel = await choose('Name a connection for', choices.filter(item => item.channel !== 'terminal')
@@ -118,55 +164,81 @@ export async function wizard({ inputs, review, prepare, start }) {
   }
   async function memory() {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
-    const mode = process.env.JOBBER_HINDSIGHT_MODE ?? saved.hindsight?.mode;
-    edits.memory = await choose('Memory service', [['managed', 'Run Hindsight locally'], ['external', 'Use my Hindsight API']],
-      edits.memory ?? mode);
+    const mode = process.env.JOBBER_HINDSIGHT_MODE;
+    const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
+    const proposed = edits['memory-provider'] ?? configured ?? main.provider;
+    const current = proposed === 'gateway' ? undefined : proposed;
+    const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' : current;
+    say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
+    const service = await choose('Memory service', [
+      ...(mode === 'external' ? [] : [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']]),
+      ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
+      ...(mode !== 'external' && current && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
+    ], initial);
+    edits.memory = service === 'change' ? 'managed' : service;
     if (edits.memory === 'external') {
       delete edits['memory-provider'];
-      edits['memory-url'] = await ask(text({ output, message: 'Hindsight API URL without credentials',
-        initialValue: edits['memory-url'] ?? process.env.HINDSIGHT_API_URL ?? saved.hindsight?.url ?? defaults().hindsight.url }));
+      if (process.env.HINDSIGHT_API_URL) {
+        say('Using HINDSIGHT_API_URL. Change this setting at its source to use another service.');
+        return;
+      }
+      const previous = edits['memory-url'] ?? saved.hindsight?.url ?? defaults().hindsight.url;
+      // The path may be private. Show only the origin in review.
+      // https://bomb.sh/docs/clack/packages/prompts/#password-input
+      // https://nodejs.org/api/url.html#urlparseinput-base
+      edits['memory-url'] = await ask(password({ output, clearOnError: true,
+        message: 'Hindsight API URL without credentials (masked). Enter keeps ' + new URL(previous).origin + ' and its current path.',
+        validate: value => hindsightAddressIssue(URL.parse(value || previous)),
+      })) || previous;
       return;
     }
     delete edits['memory-url'];
-    const current = edits['memory-provider'] ?? configured ?? (main.provider === 'gateway' ? undefined : main.provider);
+    // Keep the accepted proposal independent of later main model edits.
+    // Hindsight resolves its own installed model. See docs/managed-memory.md.
+    if (current && service === 'managed') {
+      if (!configured) edits['memory-provider'] = current;
+      return;
+    }
     const choices = [['openai', 'OpenAI API'], ['anthropic', 'Anthropic API'],
       ['chatgpt', 'ChatGPT (separate sign-in and plan permission)']];
     if (current && !choices.some(([name]) => name === current)) choices.push([current, current + ' (configured)']);
     if (!current) {
       say('Gateway requires a separate memory provider. API usage can cost extra.');
-      choices.unshift(['cancel', 'Cancel without choosing a provider']);
+      choices.unshift(['back', 'Back to memory services']);
     }
     choices.push(['other', 'Enter another Hindsight provider name']);
     let provider = await choose('Provider for memory generation', choices, current);
-    if (provider === 'cancel') throw cancel;
+    if (provider === 'back') return;
     if (provider === 'other') provider = (await ask(text({ output, message: 'Exact Hindsight provider name',
       validate: value => value?.trim() ? undefined : 'Enter a provider name.' }))).trim();
     if (provider === configured) delete edits['memory-provider'];
     else edits['memory-provider'] = provider;
   }
   try {
-    const initial = await review(edits);
-    for (const line of initial.guidance) say(line);
-    for (const choice of initial.choices) say(choice.label + '  ' + choice.prerequisite);
-    showModelReadiness(initial.modelReadiness);
-    if (initial.connections.length) say('Already selected  ' + initial.connections.map(item => item.id).join(', '));
-    say('Choose multiple connections or name additional accounts. Escape cancels setup.');
-    if (!initial.timezone) await timeZone();
     if (!main) await pickModel();
+    if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     await pickChannel();
-    if (!saved.hindsight && !process.env.JOBBER_HINDSIGHT_MODE && !process.env.HINDSIGHT_API_LLM_PROVIDER)
+    if (!saved.hindsight && !process.env.JOBBER_HINDSIGHT_MODE)
       await memory();
     let chooseTelegram = true;
     for (;;) {
       let view = await review(edits);
-      if (view.missing.includes('memory-provider')) { await memory(); continue; }
-      if (view.manualInputs.length) return view;
-      if (chooseTelegram) {
+      // A blocked service or same-source requirement can be repaired before
+      // collecting any private inputs. Keep the draft editable in the meantime.
+      const collect = !view.services.issue && !view.manualInputs.length;
+      const needsMemoryAccess = view.services.managed && view.missing.some(name =>
+        name === view.memory.credential || name.startsWith('HINDSIGHT_API_'));
+      if ((!edits.memory && needsMemoryAccess && !process.env.JOBBER_HINDSIGHT_MODE) ||
+          (collect && view.missing.includes('memory-provider') && process.env.HINDSIGHT_API_LLM_PROVIDER !== 'gateway')) {
+        await memory();
+        continue;
+      }
+      if (collect && chooseTelegram) {
         await telegramChoices();
         chooseTelegram = false;
         if (edits['telegram-poll'].length || edits['telegram-webhook'].length) view = await review(edits);
       }
-      const phone = view.phones.find(item => item.preparing && item.missing.length && !edits.skipPhones?.has(item.id));
+      const phone = collect && view.phones.find(item => item.preparing && item.missing.length && !edits.skipPhones?.has(item.id));
       if (phone) {
         const complete = await ask(confirm({ output, message: 'Enter private details for ' + phone.id + '? You can pick a chat with just the account key or repair later.' }));
         if (complete) {
@@ -183,20 +255,25 @@ export async function wizard({ inputs, review, prepare, start }) {
         (edits.skipPhones ??= new Set()).add(phone.id);
         continue;
       }
-      for (const missing of view.missing) {
-        if (!Object.hasOwn(view.credentials, missing)) return view;
-        await key(missing, Boolean(privateInput(missing)?.trim()));
+      if (collect && view.missing.length) {
+        for (const missing of view.missing) {
+          if (Object.hasOwn(view.credentials, missing)) await key(missing, Boolean(privateInput(missing)?.trim()));
+        }
+        view = await review(edits);
       }
-      if (view.missing.length) view = await review(edits);
-      showReview(view);
+      const canSave = !view.services.issue && !view.missing.length;
+      await showReview(view);
+      if (view.missing.length && view.next !== view.services.issue) say(view.next);
       const action = await choose('Review your choices', [
-        ...(view.services.issue ? [] : [['apply', view.downloads.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']]),
+        ...(canSave ? [['apply', view.downloads.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']] : []),
         ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change connections'],
         ['features', 'Choose additional software for Linq'],
         ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
-        ['memory', 'Change memory service'], ['timezone', 'Change time zone'], ['cancel', 'Cancel setup'],
-      ], view.services.issue ? 'cancel' : 'apply');
+        ['memory', 'Change memory service'],
+        ...(process.env.JOBBER_TIMEZONE ? [] : [['timezone', 'Change time zone']]),
+        ['cancel', 'Cancel setup'],
+      ]);
       if (action === 'cancel') throw cancel;
       if (action === 'model') await pickModel();
       if (action === 'channel') await pickChannel();
@@ -220,8 +297,9 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action === 'memory') await memory();
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
-        const name = await choose('Which value do you want to replace?', [...names].map(name => [name, name]));
-        await key(name, true);
+        const options = [...names].filter(name => inputs.source(name) !== 'environment' && !view.manualInputs.includes(name));
+        const name = await choose('Which value do you want to replace?', [...options.map(name => [name, name]), ['', 'Back to review']]);
+        if (name) await key(name, true);
       }
       if (action !== 'apply') continue;
       if (view.endpoints.length && !await confirmEndpoints(view)) continue;

@@ -1,6 +1,5 @@
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { chatGptSetup } from '../models/chatgpt.mjs';
 import { accountProgress, login } from './chatgpt-login.mjs';
 import { ModelDiscoveryError, discoverModels, languageModels } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
@@ -30,21 +29,31 @@ export async function modelPicker({ input = process.stdin, output = process.stde
 }
 
 // Collect a complete choice before setup creates any files. Clack highlights
-// the first row on Enter, so only a saved selection can start on a model row.
+// the first enabled row. Keep a neutral row until the first deliberate choice.
+// https://github.com/bombshell-dev/clack/blob/50c8ea04ac165df77a874af54ec8ff0cdc135453/packages/core/src/prompts/select.ts#L24-L46
 export async function pickSelection(current, { input = process.stdin, output = process.stderr, signal, beforeList } = {}) {
   const io = { input, output, signal };
-  if (current) output.write(`Saved: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
+  if (current) output.write(`Current choice: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
   while (true) {
     const provider = await select({ ...io, message: 'Provider connection', initialValue: current?.provider, options: [
-      ...(!current ? [{ value: 'cancel', label: 'Cancel setup without saving' }] : []),
+      ...(!current ? [{ value: 'choose', label: 'Use the arrow keys to choose a provider' }] : []),
       { value: 'openai', label: 'OpenAI (direct API)' }, { value: 'anthropic', label: 'Anthropic (direct API)' },
-      { value: 'gateway', label: 'Vercel AI Gateway' },
+      { value: 'gateway', label: 'Vercel AI Gateway (credits)' },
       { value: 'chatgpt', label: 'ChatGPT (eligible plan, separate from API billing)' },
     ] });
-    if (isCancel(provider) || provider === 'cancel') return null;
+    if (isCancel(provider)) return null;
+    if (provider === 'choose') continue;
     const plan = provider === 'chatgpt';
-    if (plan) output.write(chatGptSetup + '\n');
-    let refresh = !plan;
+    const direct = !plan && provider !== 'gateway';
+    const base = provider.toUpperCase() + '_BASE_URL';
+    const custom = direct && !publicBase(provider, privateInput(base));
+    if (plan) output.write('Listing can renew your login. A completed sign-in survives cancellation. Hindsight signs in separately.\n');
+    if (custom) output.write('Custom ' + base + ' configured. Use an exact model ID. Public discovery is disabled.\n');
+    // The picker can open with a key already present. A list request must be
+    // deliberate even then, and must never describe a custom endpoint.
+    const listSource = plan ? 'account models (may renew login)' : direct
+      ? 'models with ' + provider.toUpperCase() + '_API_KEY' : 'models from the public Gateway catalog';
+    let refresh = false;
     const sameProvider = provider === current?.provider;
     let inventory;
     let model;
@@ -74,7 +83,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
       const picked = await autocomplete({ ...io, message: 'Model ID (type to search)', initialValue: sameProvider ? currentChoice : undefined,
         filter: (query, option) => Boolean(option.value.action) || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase()),
         options: [{ value: { action: 'exact' }, label: 'Enter exact model ID' }, ...choices,
-          { value: { action: 'refresh' }, label: plan ? 'Refresh account models (may renew login)' : 'Refresh provider list' },
+          ...(custom ? [] : [{ value: { action: 'refresh' }, label: (inventory ? 'Refresh ' : 'List ') + listSource }]),
           ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),
           { value: { action: 'back' }, label: 'Back to providers' }],
       });
@@ -82,8 +91,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
       if (picked.action === 'refresh') {
         // Exact entry needs no account call. Ask for a missing direct key
         // only on explicit public discovery. See docs/model-controls.md.
-        if (!plan && provider !== 'gateway' && publicBase(provider, privateInput(provider.toUpperCase() + '_BASE_URL')))
-          await beforeList?.(provider);
+        if (direct) await beforeList?.(provider);
         refresh = true;
         continue;
       }
