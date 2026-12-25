@@ -1,6 +1,6 @@
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { accountProgress, login } from './chatgpt-login.mjs';
+import { accountProgress, login, loginStep } from './chatgpt-login.mjs';
 import { ModelDiscoveryError, discoverModels, languageModels } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
 
@@ -66,7 +66,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
         } catch (error) {
           if (signal?.aborted) return null;
           if (!(error instanceof ModelDiscoveryError)) throw error;
-          output.write(`${error.message}\n`);
+          output.write(error.message + (plan ? ' ' + loginStep : '') + '\n');
           if (inventory) output.write(`Using the retained list from ${inventory.observedAt}.\n`);
         }
       }

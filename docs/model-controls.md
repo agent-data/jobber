@@ -2,6 +2,8 @@
 
 Use [guided setup](../README.md#get-started) to choose a connection, an exact model ID and optional reasoning effort. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
 
+Use the [installed command or its full path](terminal.md#return-from-any-folder) from any folder. The [npm commands](https://docs.npmjs.com/cli/v11/configuring-npm/folders/#more-information) below require the selected checkout, Node 24+, npm and the same `JOBBER_HOME`.
+
 For automation, follow [JSON review, preparation, and startup](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Without `--json`, `npm run setup -- --provider "$PROVIDER" --model "$MODEL_ID"` only saves configuration. It does not complete the guided installation.
 
 Use the arrow keys to choose your first provider. Enter on the opening instruction keeps the question open. Select **Back to providers** from the model list to change the connection. Escape cancels the draft.
@@ -13,9 +15,11 @@ An initial choice uses eve’s `provider-default` reasoning unless you select an
 Choose **ChatGPT** in the picker. Select **Sign in to ChatGPT privately and list account models**, or use these commands in your own terminal on the computer that will run Jobber.
 
 ```sh
-npm run models -- login
-npm run models -- list --provider chatgpt
+jobber models login
+jobber models list --provider chatgpt
 ```
+
+From the checkout, the equivalents are `npm run models -- login` and `npm run models -- list --provider chatgpt`.
 
 Keep login links and codes private. Use the same OS account and login session when you start Jobber. [Eve’s local login](https://eve.dev/docs/reference/typescript-api#chatgpt-subscription-models) uses Codex if it is on your PATH. If Codex fails, repair its ChatGPT login. You can also use Jobber without installing Codex.
 

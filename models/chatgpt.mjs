@@ -1,7 +1,3 @@
-export const chatGptSetup = 'ChatGPT uses your eligible plan. Access is unchecked. Sign in privately with npm run models -- login. ' +
-  'Codex handles sign-in if installed. Otherwise Eve needs an unlocked login Keychain on macOS or /usr/bin/secret-tool, session D-Bus and an unlocked Secret Service keyring on Linux. ' +
-  'Run npm run models -- list --provider chatgpt to refresh account models. This may renew your session.';
-
 // Never return raw login errors or provider responses to a conversation.
 // These classifications follow Eve's credential owners in docs/model-controls.md.
 export function chatGptRecovery(error) {
@@ -18,5 +14,5 @@ export function chatGptRecovery(error) {
     reason = 'Check the installed Codex CLI and sign in to ChatGPT with Codex.';
   else if (error.message?.includes('device code authorization'))
     reason = 'Enable device code authorization in ChatGPT Settings under Security or ask your workspace administrator.';
-  return 'ChatGPT connection unavailable. ' + reason + ' In your private terminal, run npm run models -- login and retry.';
+  return 'ChatGPT connection unavailable. ' + reason + ' Sign in again in your private terminal.';
 }

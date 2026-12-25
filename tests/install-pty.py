@@ -145,6 +145,18 @@ def check_launcher(checkout):
         assert "jobber usage --session" in help_text and "npm run" not in help_text
         options = shell(owner, "jobber setup --json --help", path=fresh_path)
         assert "--repair" in json.loads(options.stdout)["options"] and "npm run" not in options.stdout
+        # A passive ChatGPT review can run away from the checkout. Closed
+        # input refuses sign-in before Eve starts any account operation.
+        for entry, path, expected in [("jobber", fresh_path, "jobber"),
+                                      (shlex.quote(str(full)), "/usr/bin:/bin", "'" + str(full) + "'")]:
+            for extra in ["", " --model gpt-4.1 --channel terminal"]:
+                review = shell(owner, entry + " setup --json --provider chatgpt --memory external" + extra, path=path)
+                notices = " ".join(json.loads(review.stdout)["notices"])
+                assert expected + " models login" in notices and "npm run" not in notices
+                assert expected + " models list --provider chatgpt" in notices
+            closed = shell(owner, expected + " models login", path=path, code=1)
+            assert not closed.stdout and "private terminal" in closed.stderr and expected + " models login" in closed.stderr
+        assert not (owner / "private data/config.json").exists()
         repair = terminal(owner, "jobber setup --software-only", [(("Which features",), "\x1b")], PATH=fresh_path)
         assert repair.strip().endswith("jobber setup --software-only")
         print("One-shot and resume help plus optional software repair use the same entry.")

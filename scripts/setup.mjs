@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { chatGptSetup } from '../models/chatgpt.mjs';
+import { chatGptSetup } from './chatgpt-login.mjs';
 import { command, featureFlags, reviewCommand } from './setup-commands.mjs';
 import { downloadConsent, installSoftware, softwareReview } from './setup-software.mjs';
 import { setupGuidance } from './setup-guidance.mjs';

@@ -2,6 +2,14 @@ import { command } from './setup-commands.mjs';
 import { spinner } from '@clack/prompts';
 import { chatGptRecovery } from '../models/chatgpt.mjs';
 
+// Only terminal output includes the selected launcher's local path. The
+// shared model discovery result also reaches an Eve conversation.
+export const loginStep = `Run ${command('models', 'login')}.`;
+
+export const chatGptSetup = `ChatGPT uses your eligible plan. Access is unchecked. Sign in privately with ${command('models', 'login')}. ` +
+  'Codex handles sign-in if installed. Otherwise Eve needs an unlocked login Keychain on macOS or /usr/bin/secret-tool, session D-Bus and an unlocked Secret Service keyring on Linux. ' +
+  `Run ${command('models', 'list --provider chatgpt')} to refresh account models. This may renew your session.`;
+
 // Eve unrefs Codex and its streams. Keep the CLI's progress task running
 // through the account operation, even for piped JSON. Use plain stderr lines
 // so progress cannot erase a login URL. See docs/model-controls.md.
@@ -34,7 +42,7 @@ export async function login() {
       return { status: 'signed-in', next: `Run ${command('models', 'list --provider chatgpt')}. Model access and inference are unverified.` };
     } catch (error) {
       signal.throwIfAborted();
-      throw new Error(chatGptRecovery(error));
+      throw new Error(chatGptRecovery(error) + ' ' + loginStep);
     }
   });
 }

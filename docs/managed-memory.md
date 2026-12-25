@@ -36,11 +36,11 @@ Read `memoryReadiness` in `npm run status`. It describes current settings while 
 
 [Hindsight](https://hindsight.ai/oss/developer/models#chatgpt-setup-sign-in-with-chatgpt) needs its own permission to use your plan. Memory generation can send conversation content to OpenAI and use plan allowance or credits in the background. [Manage usage](https://chatgpt.com/settings/usage). Any [additional providers you configured](https://hindsight.ai/oss/developer/configuration#per-operation-llm-configuration) may receive data and charge separately.
 
-1. Prepare the installation. Review the installed memory model and any overrides. If conversation or either review uses ChatGPT, finish [Eve sign-in](model-controls.md) first with `npm run models -- login`. Let it finish before starting Hindsight sign-in. Both browser flows normally use port 1455.
-2. Accept the wizard’s separate Hindsight prompt or run the following command in your own private terminal from the same checkout. Use the same OS account, `JOBBER_HOME` and environment as Jobber.
+1. Prepare the installation. Review the installed memory model and any overrides. If conversation or either review uses ChatGPT, finish [Eve sign-in](model-controls.md) first with `jobber models login`. Let it finish before starting Hindsight sign-in. Both browser flows normally use port 1455.
+2. Accept the wizard’s separate Hindsight prompt or run the following command in your own private terminal with the [installed command or its full path](terminal.md#return-from-any-folder). Use the same OS account, `JOBBER_HOME` and environment as Jobber.
 
    ```sh
-   npm run setup -- --memory-login
+   jobber setup --memory-login
    ```
 
 3. If prompted, sign in through the browser on this computer and allow plan usage. Wait for the terminal to confirm **both** sign-in and permission. Keep browser links and account details private. For headless hosts or an occupied callback port, follow [Hindsight’s login instructions](https://hindsight.ai/oss/developer/models#chatgpt-setup-sign-in-with-chatgpt) privately, then run the command again.

@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { listModels } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, updateModelSettings } from '../models/settings.mjs';
 
+import { accountProgress, login, loginStep } from './chatgpt-login.mjs';
 import { modelOptions } from './setup-options.mjs';
 
 export function selection(values, current) {
@@ -18,18 +19,14 @@ export function selection(values, current) {
 // https://clig.dev/#interactivity
 export async function modelCommand(args) {
   const [operation, ...rest] = args;
-  if (operation === 'login' && rest.length === 0) {
-    const { login } = await import('./chatgpt-login.mjs');
-    return login();
-  }
+  if (operation === 'login' && rest.length === 0) return login();
   if (operation === 'list') {
     const { values } = parseArgs({ args: rest, options: { provider: modelOptions.provider, search: { type: 'string' } } });
     if (!values.provider) throw new Error('Use models list --provider PROVIDER [--search TEXT].');
     const list = signal => listModels(values.provider, values.search, signal);
-    const result = values.provider === 'chatgpt'
-      ? await (await import('./chatgpt-login.mjs')).accountProgress('Reading ChatGPT account models', list)
-      : await list();
-    if (result.status === 'unavailable') throw new Error(result.next);
+    const plan = values.provider === 'chatgpt';
+    const result = plan ? await accountProgress('Reading ChatGPT account models', list) : await list();
+    if (result.status === 'unavailable') throw new Error(plan ? result.next + ' ' + loginStep : result.next);
     return result;
   }
   if (operation === 'show' && rest.length === 0) return modelSettingsReport(readModelSettings());
