@@ -66,7 +66,8 @@ with tempfile.TemporaryDirectory() as tmp:
     owner = Path(tmp).resolve()
     manual = "bash " + shlex.quote(str(checkout / "setup.sh"))
     cancel = [(wizard, "\x1b")]
-    output = terminal(owner, manual, cancel, JOBBER_HOME="private data")
+    output = terminal(owner, f"cd {shlex.quote(str(checkout))} && bash setup.sh", cancel,
+                      JOBBER_HOME=str(owner / "private data"))
     assert str(checkout) in output and str(owner / "private data") in output
     assert "Setup cancelled" in output
     print("Checkout opens the wizard in place with the selected private home.")
@@ -191,14 +192,12 @@ with tempfile.TemporaryDirectory() as tmp:
     unavailable.rename(drive)
     print("A missing drive never creates a second application.")
 
-    # Earlier releases have no setup.sh or install record. Create actual
-    # saved settings through the CLI and select their existing folder.
+    # A previous CLI-only setup has no install record. Use its saved settings
+    # and direct the installer to the existing checkout.
     old_owner = root / "before installer"
     old_owner.mkdir()
     legacy = root / "original checkout"
     git(root, "clone", "-q", "--no-local", "-b", "codex/apt584-preview", str(source), str(legacy))
-    (legacy / "setup.sh").unlink()
-    (legacy / "scripts/setup-host.sh").unlink()
     subprocess.run(["node", "scripts/jobber.mjs", "setup", "--provider", "openai", "--model", "gpt-4.1"],
                    cwd=legacy, check=True, capture_output=True,
                    env=dict(local, HOME=str(old_owner), EVE_TELEMETRY_DISABLED="1",

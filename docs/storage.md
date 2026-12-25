@@ -37,6 +37,22 @@ The local connection uses a generated HTTP Basic credential. Use `npm run remote
 
 [Automatic recall](automatic-memory.md) and [deliberate memory](deliberate-memory.md) share a configured personal scope with [opportunity history](find-jobs.md#retained-opportunity-history). Keep `HINDSIGHT_BANK_ID` unset to preserve native bank separation. Local files alone cannot restore records that an external Hindsight service holds.
 
+### Installation
+
+Run `bash setup.sh` in your Jobber checkout. The [installer](../setup.sh) opens that copy’s wizard. Keep the folder and the [private home](#paths-and-access) it shows. To use a different private home, set `JOBBER_HOME` before setup. Choose a directory outside the checkout that only your account can access.
+
+**Without a checkout**, the preview command needs Bash, Git and curl. It runs the [bootstrap](../install.sh) from GitHub and requires a private terminal. Check that your preview includes both scripts before using it.
+
+```sh
+(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)
+```
+
+Press Enter for `~/.jobber/app` (or `app` under your selected home). To use another drive, enter a new folder under an existing directory, or enter the path to your existing Jobber checkout. Confirm both paths before downloading. Removing the parent folder can erase your personal data.
+
+**On return**, use the printed command in any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. Retry a failed download with the same command. A completed download stays in place through later setup failures. Running setup again keeps the installed version and local edits.
+
+If a saved location is missing, reconnect the drive or run `bash setup.sh` in the correct checkout with the original `JOBBER_HOME`. Check both paths before accepting the new selection. This does not migrate files. For a preview without `setup.sh`, run `npm run setup` in its existing folder.
+
 ### Review and resume setup
 
 Return to the same checkout and private home. From that folder, run either command without changing personal settings.
@@ -96,6 +112,11 @@ The [launcher](../scripts/postgres.mjs) uses the following contracts.
 For the [storage integration check](../tests/postgres.mjs), use private disposable `HOME` and `TMPDIR` directories, an absolute `PG0_EXECUTABLE` and a disposable copy of the PostgreSQL installation at `PG0_INSTALLATION_DIR`. Run `node --test tests/postgres.mjs`. It starts and stops real local clusters and leaves test files under `TMPDIR`.
 
 ## Contracts and implementation choices
+
+- The [bootstrap](../install.sh) resolves the [preview ref](https://github.com/git/git/blob/v2.39.5/Documentation/git-ls-remote.txt#L45-L54) once. It checks [curl’s exit status](https://curl.se/docs/manpage.html#--fail) before running the installer at that commit. The installer [fetches the full commit ID](https://github.com/git/git/blob/v2.39.5/Documentation/pull-fetch-param.txt#L23-L36) and [checks it out detached](https://github.com/git/git/blob/v2.39.5/Documentation/git-checkout.txt#L59-L70). This avoids a moving branch between requests. Like [Hermes](https://github.com/NousResearch/hermes-agent/blob/1261676a9f96ed9251117f53439177242f39067b/scripts/install.sh#L979-L1064), Jobber stages beside the destination and checks the checkout before moving it into place. Run one installer at a time.
+- Bash reads the piped [command group](https://github.com/apple-oss-distributions/bash/blob/main/bash-3.2/doc/bash.1#L613-L624) before reopening [the controlling terminal](https://github.com/NousResearch/hermes-agent/blob/1261676a9f96ed9251117f53439177242f39067b/scripts/install.sh#L1251-L1269). Setup needs interactive input and stderr, even with redirected stdout. [Quoted commands](https://github.com/apple-oss-distributions/bash/blob/main/bash-3.2/doc/bash.1#L7295-L7301) keep paths containing spaces usable.
+- The [location file](../setup.sh) holds three lines of data, the absolute application path, absolute private home and either `downloading` or `installed`. The last field describes only the source checkout. Setup replaces the file through a private sibling and checks owner permissions ([macOS](https://github.com/apple-oss-distributions/file_cmds/blob/main/stat/stat.1#L360-L378), [Linux](https://github.com/coreutils/coreutils/blob/v9.5/src/stat.c#L1713-L1716)). Retaining both paths protects [local workflow state](#upgrading-eve). Jobber already has an agent, so [Eve project creation](https://eve.dev/docs/getting-started#create-a-project) would target the wrong operation.
+- Run `python3 tests/install-pty.py` from a prepared, committed Git checkout to exercise both commands. The [terminal test](../tests/install-pty.py) substitutes local Git and file URLs for the public transports. It tests setup entry and recovery with installed dependencies. It cannot verify GitHub availability, a new host or live service behavior.
 
 - [Hindsight 1.3.1](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/memory_engine.py#L3167-L3184) uses the supplied PostgreSQL URI and skips its own embedded launcher. The [official external PostgreSQL mode](https://hindsight.ai/oss/developer/installation#run-with-external-postgresql) requires an existing database and pgvector. Hindsight retains its own migrations and CPU configuration; existing `HINDSIGHT_API_SKIP_LLM_VERIFICATION=true` avoids its startup inference probe.
 - Native [pg0 0.18.1 start](https://github.com/hindsightai/pg0/blob/b9a5e3ad46b8beb8c66f8a30cd3e5bff78b4a96b/src/main.rs#L790-L960) preserves data, checks a running instance and writes metadata. Jobber carries the existing custom data directory into that command and reads actual assigned port/process afterward. It never adopts a separately running instance. Native start's warning-only provisioning is followed by real database/extension operations; exit zero alone is not readiness.
