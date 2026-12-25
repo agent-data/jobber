@@ -2,32 +2,21 @@ import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
-const tools = {
-  linq: {
-    label: 'Linq CLI', files: linqFiles, verify: linq,
-    repair: 'The Linq CLI is missing or needs repair. Review setup before starting the local listener.\n' +
-      softwareCommand(['linq-listener']),
-  },
-  opencode: {
-    label: 'OpenCode delivery client', files: openCodeFiles, verify: openCode,
-    repair: 'The OpenCode delivery client needs repair before the next attempt. Review setup.\n' +
-      softwareCommand(['opencode-updates']),
-  },
-};
+const software = { id: 'linq', label: 'Linq CLI' };
+const repair = 'The Linq CLI is missing or needs repair. Review setup before starting the local listener.\n' +
+  softwareCommand(['linq-listener']);
 const inputs = ['package.json', 'package-lock.json'];
 
-function project(id, root) {
-  if (!Object.hasOwn(tools, id)) throw new Error('Unknown optional software.');
-  return join(realpathSync(root), 'optional', id);
+function project(root) {
+  return join(realpathSync(root), 'optional', 'linq');
 }
 
-function verifyFiles(id, root, stage) {
-  const projectDir = project(id, root);
+function verifyFiles(root, stage) {
+  const projectDir = project(root);
   const path = stage ?? realpathSync(join(projectDir, 'current'));
   if (dirname(path) !== projectDir) throw new Error('Expected software in this project.');
   for (const file of inputs) {
@@ -35,7 +24,7 @@ function verifyFiles(id, root, stage) {
       throw new Error('The software requirements changed.');
   }
   // A CLI version check can succeed using the preview's ancestor @oclif/core.
-  // Both locks have only required registry packages. Revisit on adding platform
+  // The CLI lock has only required registry packages. Revisit on adding platform
   // variants, links or optional dependencies. See optional/README.md.
   const { packages } = JSON.parse(readFileSync(join(path, 'package-lock.json')));
   for (const [location, pkg] of Object.entries(packages)) {
@@ -44,29 +33,22 @@ function verifyFiles(id, root, stage) {
     if (realpathSync.native(manifest) !== manifest || JSON.parse(readFileSync(manifest)).version !== pkg.version)
       throw new Error('A local dependency differs from the reviewed installation.');
   }
-  return tools[id].files(path, root);
+  return linqFiles(path, root);
 }
 
-function verify(id, root, { stage, features } = {}) {
-  const files = verifyFiles(id, root, stage);
-  return tools[id].verify(files, features);
-}
-
-/** Status checks the selected files without running the CLI or importing the client. */
-export function softwareStatus(id) {
-  const { label, repair } = tools[id];
+/** Status checks the selected files without running the CLI. */
+export function linqSoftwareStatus() {
   try {
-    verifyFiles(id, checkout);
-    return { id, label, filesVerified: true };
+    verifyFiles(checkout);
+    return { ...software, filesVerified: true };
   } catch {
-    return { id, label, filesVerified: false, next: repair };
+    return { ...software, filesVerified: false, next: repair };
   }
 }
 
-// Multiple lines or receivers can share a single repair.
-export function softwareAdvice({ connections, destinations }) {
-  const steps = [...connections, ...destinations].map(item => item.software?.next).filter(Boolean);
-  return [...new Set(steps)].join('\n');
+// All local listeners share the same installation.
+export function softwareAdvice({ connections }) {
+  return connections.find(item => item.software?.next)?.software.next ?? '';
 }
 
 function entry(dir, name, target, sha256) {
@@ -117,46 +99,19 @@ export class LinqSoftwareError extends Error {
 
 export function linqExecutable(root = checkout) {
   try {
-    return verify('linq', root, { features: ['linq-listener'] });
+    return linq(verifyFiles(root), ['linq-listener']);
   } catch (cause) {
-    throw new LinqSoftwareError(tools.linq.repair, { cause });
+    throw new LinqSoftwareError(repair, { cause });
   }
 }
 
-// The SDK exports ./v2/client only under the ESM import condition. Use its
-// verified local URL so an ancestor copy can never satisfy a missing install.
-// https://nodejs.org/api/packages.html#conditional-exports
-function openCodeFiles(dir) {
-  const target = './dist/v2/client.js';
-  const { path, pkg } = entry(dir, '@opencode-ai/sdk', target,
-    'e6472daf9077817e86079cecaeaf5abd44a3a0e9d4d9ccabba9e2712b0686807');
-  if (pkg.exports['./v2/client'].import !== target) throw new Error('Unexpected OpenCode client export.');
-  return { path };
-}
-
-async function openCode({ path }) {
-  const { createOpencodeClient } = await import(pathToFileURL(path));
-  const { session } = createOpencodeClient();
-  if (!['get', 'messages', 'message', 'prompt'].every(key => typeof session[key] === 'function'))
-    throw new Error('The client lacks the required session operations.');
-  return createOpencodeClient;
-}
-
-export async function openCodeClientFactory(root = checkout) {
+// Check the selected features without downloads or account access.
+export function inspectLinq({ root = checkout, features } = {}) {
   try {
-    return await verify('opencode', root);
-  } catch (cause) {
-    throw new Error(tools.opencode.repair, { cause });
-  }
-}
-
-/** Check the requested feature IDs (all by default) without downloads or account access. */
-export async function inspectSoftware(id, root = checkout, features) {
-  try {
-    await verify(id, root, { features });
-    return { id, label: tools[id].label, ready: true };
+    linq(verifyFiles(root), features);
+    return { ...software, ready: true };
   } catch {
-    return { id, label: tools[id].label, ready: false };
+    return { ...software, ready: false };
   }
 }
 
@@ -187,33 +142,31 @@ function install(cwd) {
 }
 
 /** Called only after setup has obtained approval to download the requested software. */
-export async function prepareSoftware(id, root = checkout) {
-  const review = await inspectSoftware(id, root);
+export function prepareLinq(root = checkout) {
+  const review = inspectLinq({ root });
   if (review.ready) return { ...review, reused: true };
   let dir;
   let step = 'the initial file copy';
   try {
-    const projectDir = project(id, root);
+    const projectDir = project(root);
     dir = mkdtempSync(join(projectDir, '.install-'));
     for (const file of inputs) copyFileSync(join(projectDir, file), join(dir, file));
     step = 'npm ci';
     console.error('Installing ' + review.label + '…');
     install(dir);
-    if (id === 'linq') {
-      step = 'the listener patch';
-      console.error('Applying the Linq listener patch…');
-      const patch = join(realpathSync(root), 'node_modules/patch-package/index.js');
-      const result = spawnSync(process.execPath, [patch, '--patch-dir', relative(dir, join(root, 'patches/linq-cli')),
-        '--error-on-fail'], { cwd: dir, env: platformEnvironment(), stdio: 'ignore' });
-      if (result.error || result.status !== 0)
-        throw new InstallerError(result, 'Check the base dependencies and matching Linq patch files before retrying setup.');
-    }
+    step = 'the listener patch';
+    console.error('Applying the Linq listener patch…');
+    const patch = join(realpathSync(root), 'node_modules/patch-package/index.js');
+    const result = spawnSync(process.execPath, [patch, '--patch-dir', relative(dir, join(root, 'patches/linq-cli')),
+      '--error-on-fail'], { cwd: dir, env: platformEnvironment(), stdio: 'ignore' });
+    if (result.error || result.status !== 0)
+      throw new InstallerError(result, 'Check the base dependencies and matching Linq patch files before retrying setup.');
     step = 'local verification';
     console.error('Verifying ' + review.label + '…');
-    await verify(id, root, { stage: dir });
+    linq(verifyFiles(root, dir));
     step = 'activation';
     // One same-filesystem rename switches readers without a gap. A running
-    // listener or client may still be using the previous directory.
+    // listener may still be using the previous directory.
     symlinkSync(basename(dir), join(dir, 'next'));
     renameSync(join(dir, 'next'), join(projectDir, 'current'));
     return { ...review, ready: true, reused: false };

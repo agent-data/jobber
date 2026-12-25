@@ -192,7 +192,7 @@ export async function wizard({ inputs, review, prepare, start }) {
       const action = await choose('Review your choices', [
         ...(view.services.issue ? [] : [['apply', view.downloads.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']]),
         ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change connections'],
-        ['features', 'Choose additional software for Linq or OpenCode'],
+        ['features', 'Choose additional software for Linq'],
         ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'], ['timezone', 'Change time zone'], ['cancel', 'Cancel setup'],

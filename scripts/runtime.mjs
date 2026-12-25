@@ -13,7 +13,7 @@ import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSetting
 import { databaseOperation, storageSettings } from './postgres.mjs';
 import { processIdentity, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
-import { softwareAdvice, softwareStatus } from './optional-software.mjs';
+import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
 import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
@@ -141,11 +141,9 @@ function launchAuthority(config) {
 }
 function connectionStatus(settings, runtime) {
   const { connections, destinations } = connectionReview(settings, runtime);
-  let listener, client;
+  let listener;
   for (const line of connections)
-    if (line.listenerMode === 'local') line.software = listener ??= softwareStatus('linq');
-  for (const receiver of destinations)
-    if (receiver.kind === 'opencode') receiver.software = client ??= softwareStatus('opencode');
+    if (line.listenerMode === 'local') line.software = listener ??= linqSoftwareStatus();
   return { connections, destinations };
 }
 

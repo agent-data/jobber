@@ -1,5 +1,5 @@
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
-import { configuredDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
+import { configuredDestinations, savedDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 
@@ -17,7 +17,7 @@ export const accessNotices = [
   // https://eve.dev/docs/sandbox/host
   'Only connect trusted senders. Anyone who can ask Jobber to work can run commands and use files available to your account outside the workspace.',
   'An assistant helping install Jobber gets no ongoing access from setup. A shared owner password grants inspection, owner controls and access to known conversations, including approvals. Remove a registration in its host. Copied passwords remain valid.',
-  'Assistant updates need a separate receiver. MCP Events needs a compatible subscriber. Claude, Codex, OpenCode, OpenClaw and Hermes need their own delivery setup. Assistant processing can use a model and tools.',
+  'Assistant updates need a separate receiver. MCP Events needs a compatible subscriber. Claude, Codex, OpenClaw and Hermes need their own delivery setup. Assistant processing can use a model and tools.',
 ];
 
 function selection(value) {
@@ -89,7 +89,7 @@ export function connectionChanges(saved, edits) {
     !connections.some(entry => entry.id === item.id)).map(item => item.linq?.line ?? (item.id === 'linq' && saved.linq?.line)));
   const notifications = notificationSettings(saved.notifications);
   const removals = new Set(edits['remove-destination'] ?? []);
-  for (const target of configuredDestinations(notifications)) {
+  for (const target of savedDestinations(notifications)) {
     const ref = destinationReference(target);
     if (!removals.delete(ref) && !(target.kind === 'linq' && removedLines.has(target.line))) continue;
     if (target === notifications.destination) notifications.destination = null;
@@ -173,8 +173,12 @@ export function connectionReview(settings, runtime, retained) {
       next: terminal ? 'Run npm run connect after startup.' : choice.prerequisite };
   });
   const notifications = notificationSettings(settings.notifications);
-  const destinations = configuredDestinations(notifications).map(target => {
+  const destinations = savedDestinations(notifications).map(target => {
     const ref = destinationReference(target);
+    if (target.kind === 'opencode')
+      return { kind: target.kind, connectionId: target.connectionId, destination_ref: ref, legacy: notifications.destination === target,
+        credentials: [], delivery: 'unavailable',
+        next: 'Direct OpenCode delivery was removed. Use MCP Events for new updates. Review removal with npm run --silent setup -- --json --remove-destination ' + ref };
     const active = runtime?.receiverCredentials?.[ref];
     const credentials = active?.credentials ?? destinationCredentials(target);
     const missing = runtime && credentials.length ? active?.missing : missingDestinationCredentials(target);

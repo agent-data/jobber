@@ -167,6 +167,8 @@ export function destinationBindings(pool) {
       throw new Error('Original retained but unsent. The requested destination is not established. Inspect list_notification_destinations and select an authorized reference for a new update.');
     },
     async validate(destination, authority) {
+      if (destination?.kind === 'opencode')
+        throw new Error('Direct OpenCode delivery was removed. The original remains saved. Select MCP Events for new updates.');
       if (destination?.kind === 'telegram') {
         const [paired] = await telegram.list(authority.connections, destinationReference(destination));
         if (!paired || !sameRecipient(destination, paired.destination))

@@ -65,11 +65,11 @@ review = cancel_at(exact + [
     (b"OPENAI_API_KEY", typed),
     (b"AGENT_DATA_API_KEY", typed),
     (b"Review your choices", down * 4 + b"\r"),
-    (b"Which features", b" " + down * 2 + b" \r"),
+    (b"Which features", b" " + down + b" \r"),
     (b"Review your choices", b"\x1b"),
 ])
-assert b"Linq CLI" in review and b"OpenCode delivery client" in review
-assert b"shared-line contacts" in review and b"existing session" in review
+assert b"Linq CLI" in review and b"local Linq listener" in review
+assert b"shared-line contacts" in review and b"listener after startup" in review
 
 webhook = [(b"JOBBER_TELEGRAM_WEBHOOK_SECRET", typed), (b"JOBBER_TELEGRAM_WEBHOOK_URL", typed)]
 for mode, extra in [(up, webhook), (up * 2, [])]:

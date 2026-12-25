@@ -1,6 +1,6 @@
 ---
 name: jobber-setup
-description: "Install Jobber from a repository URL or folder on the owner’s computer, including with Dot. Resume setup, change models or memory, choose or repair terminal, Linq, Telegram, MCP or A2A connections, prepare software for shared-line contacts, Linq listening or OpenCode updates, or configure destinations."
+description: "Install Jobber from a repository URL or folder on the owner’s computer, including with Dot. Resume setup, change models or memory, choose or repair terminal, Linq, Telegram, MCP or A2A connections, prepare software for shared-line contacts or local Linq listening, or configure destinations."
 ---
 
 # Jobber setup
@@ -18,7 +18,7 @@ Ask only about unresolved choices. Honor existing approvals. Before downloads, i
 3. Keep the supplied folder and revision. For a URL, resolve it once to the [exact commit](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files). Check its README, local instructions, `skills/jobber-setup/SKILL.md`, `scripts/jobber.mjs` and `agent/agent.ts`. If files are missing, the link opens the earlier plugin or the revision conflicts with the existing installation, confirm the intended version before proceeding. [Changing releases can interrupt conversations](../../docs/storage.md#upgrading-eve).
 4. For a new installation, [get that revision](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) in a private folder the owner will keep. Preserve existing edits, settings, overrides, Workflow data, databases, caches and unrelated services. Check [prerequisites and dependencies](references/local-setup.md#install-dependencies).
 
-**For a private check or software repair**, [prepare only the requested software](references/local-setup.md#prepare-software-only) for shared-line contacts, local Linq listening or updates in an OpenCode session. This works while Jobber runs. For a software-only request, hand off the private next step and stop here.
+**For a private check or software repair**, [prepare only the requested software](references/local-setup.md#prepare-software-only) for shared-line contacts or local Linq listening. This works while Jobber runs. For a software-only request, hand off the private next step and stop here.
 
 For ordinary setup, [review without saving](references/local-setup.md#create-personal-configuration). Verify the reported computer, checkout and home match the intended installation.
 

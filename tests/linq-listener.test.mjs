@@ -58,8 +58,8 @@ test('credentials for other configured receivers stay separate when Linq is unav
   const { schedulerEnvironment } = await import('../scripts/service-environment.mjs');
   const { notificationSettings } = await import('../notifications/destination.mjs');
   const notifications = notificationSettings({ destinations: [{
-    kind: 'opencode', directory: suiteHome, sessionId: 'selected', baseUrl: 'http://127.0.0.1:3000',
-    passwordEnv: 'PRIVATE_RECEIVER_KEY',
+    kind: 'openclaw-action', destinationId: 'local-action', webhookUrl: 'http://127.0.0.1:3000/hooks/selected',
+    secretEnv: 'PRIVATE_RECEIVER_KEY',
   }] });
   process.env.PRIVATE_RECEIVER_KEY = 'local input';
   process.env.LINQ_API_KEY = 'unselected account';

@@ -72,10 +72,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const services = servicePlan(values.hindsight);
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
-  // Startup and memory sign-in need service prerequisites only. Loading a saved
-  // receiver's SDK belongs to a software review or the selected consumer.
+  // Startup and memory sign-in need service prerequisites only.
   const plan = reviewSoftware
-    ? await softwareReview({ feature: options.feature, connections, destinations: overview.destinations, install: services.install })
+    ? softwareReview({ feature: options.feature, connections, install: services.install })
     : { downloads: services.install };
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
@@ -238,7 +237,7 @@ async function prepare(options, privateInputs, completed, approveInstall) {
         throw error;
       }
     }
-    await installSoftware(review.software, completed, resume);
+    installSoftware(review.software, completed, resume);
     review = telegramStatus(await inspect(remaining, privateInputs));
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };

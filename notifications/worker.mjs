@@ -1,5 +1,4 @@
 import { openTelegram } from './telegram.mjs';
-import { openOpenCode } from './opencode.mjs';
 import { openCodex } from './codex.mjs';
 import { openOpenClaw, openOpenClawAction } from './openclaw.mjs';
 import { openHermes } from './hermes.mjs';
@@ -35,7 +34,7 @@ export async function startNotifications(store, config, event) {
       const destination = await store.notifications.destinations.validate(original.destination, config);
       // Explicit cases prevent an unimplemented channel from falling through to Codex.
       const adapters = {
-        telegram: openTelegram, terminal: openTerminal, linq: openLinq, opencode: openOpenCode, codex: openCodex,
+        telegram: openTelegram, terminal: openTerminal, linq: openLinq, codex: openCodex,
         openclaw: openOpenClaw, 'openclaw-action': openOpenClawAction, hermes: openHermes, 'hermes-action': openHermes,
       };
       const openAdapter = adapters[destination.kind];

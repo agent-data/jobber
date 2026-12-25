@@ -34,12 +34,20 @@ export function isLoopback(url) {
 
 /** Configured identities only. Each native host owns its credentials and configuration. */
 export function notificationDestination(destination) {
+  if (destination?.kind === 'opencode')
+    throw new Error('Direct OpenCode delivery was removed. Use MCP Events for new updates.');
+  return savedDestination(destination);
+}
+
+// Keep the old session identity readable for saved settings and outbox references.
+// Only configuredDestinations supplies active receivers. See EVENTS.md.
+function savedDestination(destination) {
   if (destination === null) return null;
   if (destination?.connectionId !== undefined) {
     const { connectionId, ...identity } = destination;
     if (typeof connectionId !== 'string' || !/^[a-z][a-z0-9_-]*(?::[a-z0-9][a-z0-9_-]*)?$/.test(connectionId))
       throw new Error('Use a stable, non-private connection ID for the selected destination.');
-    return { ...notificationDestination(identity), connectionId };
+    return { ...savedDestination(identity), connectionId };
   }
   const path = 'notifications.destination';
   if (destination?.kind === 'telegram') throw new Error('Pair the Telegram chat privately through setup. A host setting cannot grant Telegram access.');
@@ -88,7 +96,7 @@ export function notificationDestination(destination) {
         throw new Error(`${path}: ${field} must be a nonempty string for the selected OpenCode destination.`);
     const url = new URL(destination.baseUrl);
     if (url.username || url.password)
-      throw new Error('Store OpenCode credentials in the named private environment variables, not in its retained destination URL.');
+      throw new Error('Remove credentials from the saved OpenCode URL.');
     return Object.fromEntries(fields.filter(field => destination[field] !== undefined).map(field => [field, destination[field]]));
   }
   if (destination?.kind === 'claude') {
@@ -101,7 +109,7 @@ export function notificationDestination(destination) {
     }
     return { kind: 'claude', sessionId: destination.sessionId, configDirectory: destination.configDirectory };
   }
-  if (destination?.kind !== 'codex') throw new Error(`${path}: select the codex, claude, hermes, hermes-action, openclaw, openclaw-action, opencode or mcp-events adapter.`);
+  if (destination?.kind !== 'codex') throw new Error(`${path}: select the codex, claude, hermes, hermes-action, openclaw, openclaw-action or mcp-events adapter.`);
   const fields = ['kind', 'executable', 'codexHome', 'sqliteHome', 'threadId'];
   for (const field of Object.keys(destination)) if (!fields.includes(field))
     throw new Error(`${path}.${field} is not a supported Jobber setting. Supported fields: ${fields.join(', ')}.`);
@@ -146,7 +154,7 @@ export function sameRecipient(saved, selected) {
 }
 export function destinationReference(destination) {
   // Terminal and Telegram identities come exclusively from authenticated enrollment, never config.
-  const identity = recipientIdentity(['terminal', 'telegram'].includes(destination?.kind) ? destination : notificationDestination(destination));
+  const identity = recipientIdentity(['terminal', 'telegram'].includes(destination?.kind) ? destination : savedDestination(destination));
   if (!identity) throw new Error('An unresolved destination has no recipient reference.');
   return 'destination:' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
@@ -155,14 +163,14 @@ export function destinationReference(destination) {
 export function notificationSettings(settings = {}) {
   if (settings.destinations !== undefined && !Array.isArray(settings.destinations))
     throw new Error('notifications.destinations must be an array of recipient settings.');
-  const destination = notificationDestination(settings.destination ?? null);
-  const destinations = (settings.destinations ?? []).map(notificationDestination);
+  const destination = savedDestination(settings.destination ?? null);
+  const destinations = (settings.destinations ?? []).map(savedDestination);
   const legacyRef = settings.legacyRef ?? (destination ? destinationReference(destination) : null);
   if (legacyRef !== null && (typeof legacyRef !== 'string' || !/^destination:[a-f0-9]{64}$/.test(legacyRef)))
     throw new Error('Check notifications.legacyRef. It must preserve the original task destination reference.');
   const seen = new Set();
   const hermesRoutes = new Map();
-  for (const item of configuredDestinations({ destination, destinations })) {
+  for (const item of savedDestinations({ destination, destinations })) {
     // Hermes selects deliver_only on the route before returning any receipt.
     // A mismatched receipt would be too late to prevent a model run.
     if (item.kind === 'hermes' || item.kind === 'hermes-action') {
@@ -184,13 +192,16 @@ export function notificationSettings(settings = {}) {
 }
 
 export function configuredDestinations(settings) {
+  return savedDestinations(settings).filter(item => item.kind !== 'opencode');
+}
+
+export function savedDestinations(settings) {
   const entries = settings?.destinations ?? [];
   return settings?.destination ? [settings.destination, ...entries] : entries;
 }
 
 export function destinationCredentials(target) {
   const names = target.kind === 'hermes' || receiverPurpose(target) === 'action' ? [target.secretEnv]
-    : target.kind === 'opencode' && target.passwordEnv ? [target.usernameEnv, target.passwordEnv]
     : target.kind === 'linq' ? ['LINQ_API_KEY'] : [];
   return names.filter(Boolean);
 }

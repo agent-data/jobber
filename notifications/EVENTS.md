@@ -108,7 +108,6 @@ A captured high-water query excluded a later real publication until the next int
 These observations are local protocol/persistence evidence. They do not qualify a host UI, consumer cursor durability,
 user follow-up, full installation or a model-driven scheduled journey. The
 [setup reference](../skills/jobber-setup/references/mcp-events.md) retains those checks.
-Inspected OpenCode V2 watches impose age/size/failure skips and are not the full-original replay consumer.
 
 For N originals averaging B bytes and R stream attempts, storage is O(NB + R metadata).
 With S streams and P=50 working rows, payload memory is O(SPB), plus JSON/transport buffers and process overhead.
@@ -117,3 +116,11 @@ Worst-case work is O(log N + Q log N), plus O(QB) serialization per stream.
 These local timings do not measure performance with a large backlog.
 Idle query and heartbeat traffic scale with active streams and their granted interval.
 Producer transport makes no model call. Host reaction and context growth have separate costs.
+
+## OpenCode watches
+
+[Eve 1.27’s MCP channel](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/mcp.mdx#L45-L56) handles conversations. For proactive updates, OpenCode can subscribe to the same [MCP Events push stream](https://modelcontextprotocol.io/extensions/events/overview) as other compatible clients. The [session authorizes its watch](https://github.com/anomalyco/opencode/blob/e78283a2217c8c7501c5b45a4687ab1781f8e8c2/packages/core/src/automation.ts#L1494-L1517). A [prompt watch can start model work](https://github.com/anomalyco/opencode/blob/e78283a2217c8c7501c5b45a4687ab1781f8e8c2/packages/core/src/automation.ts#L724-L768). The [OpenCode setup guide](../skills/jobber-setup/references/opencode-notifications.md#opencode-267-limits) describes replay and size limits from version 2.6.7 source and tests. A local SDK subscription cannot establish OpenCode UI delivery.
+
+Following [Eve’s durable delivery guidance](https://eve.dev/docs/patterns/durable-cross-channel-notifications), Jobber keeps the original and its recipient. Older direct OpenCode sessions remain readable for history and removal. Discovery, credentials and delivery exclude those sessions. Creating an Events destination cannot grant it a previous session’s pending updates, even when their labels match.
+
+In a local upgrade check, the public notification tool read back the same pending original after an Eve and PostgreSQL restart. A new request for the old reference remained blocked without a queue entry or publication. Two SDK clients received and replayed their own updates. This check used the [isolated Eve fixture](../tests/notifications/README.md) with the sender stopped.

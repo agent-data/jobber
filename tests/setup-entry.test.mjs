@@ -71,7 +71,7 @@ test('usage errors and broken settings have one safe result without echoing inpu
     ['--credential', 'OPENAI_API_KEY', '--apply'], ['--provider'], ['--feature', 'private-input'],
     ['--software-only'], ['--software-only', '--feature', 'linq-contacts', '--apply'],
     ['--software-only', '--feature', 'linq-listener', '--channel', 'linq'],
-    ['--software-only', '--feature', 'opencode-updates', '--start']]) {
+    ['--software-only', '--feature', 'linq-contacts', '--start']]) {
     const invalid = setup('--json', ...flags);
     assert.equal(invalid.status, 1);
     assert.doesNotMatch(invalid.stderr + invalid.stdout, /private-input|JOBBER_HOME|file:\/\//);
@@ -232,15 +232,15 @@ test('a local listener needs one tool across lines, while manual forwarding and 
 
 test('a private check can review selected features alone before any settings, model or credential', () => {
   const { setup } = installation({ JOBBER_HOME: '' });
-  const args = ['--json', '--software-only', '--feature', 'opencode-updates', '--feature', 'linq-contacts',
+  const args = ['--json', '--software-only', '--feature', 'linq-contacts',
     '--feature', 'linq-listener', '--feature', 'linq-contacts'];
   const result = setup(...args);
   assert.equal(result.status, 0, result.stdout);
   const review = JSON.parse(result.stdout);
-  assert.deepEqual(review.software.map(item => item.id), ['opencode', 'linq']);
-  assert.deepEqual(review.software[1].features.map(item => item.id), ['linq-contacts', 'linq-listener']);
-  assert.match(review.software[0].features[0].next, /session/i);
-  assert.match(review.software[1].features[0].next, /contact/i);
+  assert.deepEqual(review.software.map(item => item.id), ['linq']);
+  assert.deepEqual(review.software[0].features.map(item => item.id), ['linq-contacts', 'linq-listener']);
+  assert.deepEqual(review.featureChoices.map(item => item.id), ['linq-contacts', 'linq-listener']);
+  assert.match(review.software[0].features[0].next, /contact/i);
   assert.equal(review.credentials, undefined);
   assert.equal(review.services, undefined);
   assert.deepEqual(review.completed, []);

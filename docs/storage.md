@@ -27,7 +27,7 @@ Keep the checkout and `JOBBER_HOME` together across restarts. The home defaults 
 | `cache/huggingface/` | CPU model files |
 | `logs/` | Local service output |
 | Checkout `.eve/` | Native logs, traces, and the workflow link |
-| Checkout `optional/linq/` and `optional/opencode/` | Each tool’s package files and any prepared copies. `current` selects the active copy. |
+| Checkout `optional/linq/` | The Linq CLI’s package files and any prepared copies. `current` selects the active copy. |
 
 `runtime.port` selects Eve's port (default 3000, where 0 selects an available port). `runtime.workflowData` selects persistent Workflow storage, normally `~/.jobber/workflow`. Environment overrides are `JOBBER_PORT` and `WORKFLOW_LOCAL_DATA_DIR`. The launcher binds Eve 1.27's native `.eve/.workflow-data` path to that directory with a filesystem link because [this Eve version supplies its own dataDir](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/nitro/host/compiled-artifacts.ts#L214-L237) and ignores the SDK variable alone. Existing native state is never overwritten: preserve and explicitly relocate it, or select it deliberately, before changing that binding. Use one running Eve server per native state directory.
 
@@ -56,7 +56,7 @@ If interrupted, review again. `completed` covers the current command. The next r
 
 ### Installation size
 
-Review `downloads` for all software that setup needs to install. `services.install` and `services.reuse` cover Python and service packages. `software` covers the requested [optional tools](channels.md#prepare-optional-software). Local checks use the selected checkout. A [failed replacement](../optional/README.md#how-preparation-works) preserves the previous copy. Prior copies and interrupted installations can take extra space. An [external Hindsight service](https://eve.dev/docs/memory#hindsight) skips local memory packages and retrieval models. Both modes need pg0 for schedules.
+Review `downloads` for all software that setup needs to install. `services.install` and `services.reuse` cover Python and service packages. `software` covers the [optional Linq CLI](channels.md#prepare-optional-software). Local checks use the selected checkout. A [failed replacement](../optional/README.md#how-preparation-works) preserves the previous copy. Prior copies and interrupted installations can take extra space. An [external Hindsight service](https://eve.dev/docs/memory#hindsight) skips local memory packages and retrieval models. Both modes need pg0 for schedules.
 
 When setup installs local Hindsight, it selects [CPU-only PyTorch packages](https://docs.astral.sh/uv/reference/settings/#torch-backend) on every platform. Jobber passes `--torch-backend=cpu` to `uv pip install` for both Torch and TorchVision. This [preview option in uv](https://docs.astral.sh/uv/guides/integration/pytorch/#automatic-backend-selection) uses PyTorch’s CPU index for these packages, even if you configured another package index. It follows [Hindsight’s CPU package choices](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/pyproject.toml#L293-L317).
 

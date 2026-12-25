@@ -8,8 +8,7 @@ The implemented endpoint uses protocol `2026-07-28` and the beta `io.modelcontex
 Inspect the selected host's documented Events discovery, push subscription, cursor storage, duplicate handling, and model reaction.
 Check that the host can retain a cursor across restarts. Resolve an unsupported consumer before promising replay.
 
-Jobber has a separate [OpenCode V1 session adapter](opencode-notifications.md). Inspected OpenCode V2 watches can skip older, oversized, or failed events.
-That V2 path does not qualify Jobber's full-original replay requirement. This setup does not upgrade OpenCode.
+For [OpenCode](opencode-notifications.md#subscribe-to-updates), explain its replay and prompt limits before enabling a watch.
 
 **Continue when:** The actual consumer supports this protocol and durable subscription state.
 
@@ -35,7 +34,7 @@ For the first subscription, omit `cursor` or use `null`. Both mean start from no
 Persist the first `notifications/events/active` cursor in the actual consumer before notifications start.
 Keep the subscription identity and the exact Jobber destination reference with that cursor. Save progress as the client handles events and heartbeats. Deduplicate by `eventId` within this subscription. Check that the consumer restores its state after restart.
 
-For reconnect, send the saved cursor. Omit `maxAgeMs` for complete original replay.
+For reconnect, send the saved cursor. For complete replay, omit `maxAgeMs` when the host allows it. Report any age limit the host applies.
 A supplied `maxAgeMs` requests a history limit. The producer reports possible skipped originals through `truncated`.
 Preserve that gap signal and use authoritative evidence when the missing history matters.
 
@@ -54,7 +53,7 @@ A returned cursor reports consumer position. Standard Events has no processing-c
 Events retain the original ID, authored message, original time, finding references, and Eve provenance.
 Use ordinary Jobber tools for follow-up. An Eve origin session is not an `agent_get` invocation ID.
 
-With approval, observe discovery, subscription, visible conversation delivery, follow-up, restart, and complete original replay.
+With approval, observe discovery, subscription, visible conversation delivery, follow-up, restart, and replay within the host’s limits.
 Record actual cursor persistence and duplicate behavior. A local SDK protocol check does not qualify an agent interface.
 
 For withdrawal, cancel the host subscription and [remove its exact reference](notifications.md#1-establish-the-intended-destination). Rebuild and restart. Confirm the old command is refused and any retained sibling can still subscribe. Removing a caller registration alone leaves the receiver selected.

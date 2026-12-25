@@ -22,9 +22,8 @@ npm run --silent setup -- --json --software-only --feature linq-contacts
 | --- | --- |
 | `linq-contacts` | The owner checks [shared-line contacts](linq.md) before setup. |
 | `linq-listener` | The owner chooses the [line and direct chat](linq.md) or checks a failed local listener. |
-| `opencode-updates` | Verify the [existing receiving session](opencode-notifications.md) privately before saving it. OpenCode callers alone need no client. |
 
-Check `software[].ready` for reuse and `software[].features` for the tasks sharing each tool. For `needs-install`, explain `downloads`. After approval, add only `--install` to the same command. Keep `--apply`, account options and `--start` for ordinary setup.
+Check `software[].ready` for reuse and `software[].features` for the tasks sharing the Linq CLI. For `needs-install`, explain `downloads`. After approval, add only `--install` to the same command. Keep `--apply`, account options and `--start` for ordinary setup.
 
 Read the single JSON result even on failure. Check `completed` and `next`, resolve the reported issue and repeat the review with the same features. At `software-ready`, give the owner each feature’s `next` step. Only local software has been verified. A failed listener still needs a [restart](linq.md#start-stop-and-restart).
 
@@ -59,7 +58,7 @@ npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --ch
 
 For [Telegram](../../../docs/telegram.md#assistant-assisted-setup), include a receiving mode per bot in both review and apply, or leave it pending. For [Linq](linq.md), review each line and intended direct chat privately.
 
-Review `featureChoices` and `software` alongside the proposed connections. Ordinary setup automatically includes local Linq listeners and retained OpenCode receivers. Keep an owner-managed signed webhook separate. Include [additional features](#prepare-software-only) with repeated `--feature` flags on the review and apply commands. These requests last one command. `software` lists only requested tools. `downloads` combines missing tools with `services.install`.
+Review `featureChoices` and `software` alongside the proposed connections. Ordinary setup automatically includes the CLI for local Linq listeners. Keep an owner-managed signed webhook separate. Include [additional features](#prepare-software-only) with repeated `--feature` flags on the review and apply commands. These requests last one command. `downloads` combines the CLI, if needed, with `services.install`.
 
 Keep each new `--channel` and its selected receiving mode through the first approved `--apply`. Entering credentials alone leaves the selection unsaved. Use `--repair ID` to revisit a saved connection or `--remove ID` to remove a selection. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Remove an assistant’s registration in its host separately. A copied owner password stays valid.
 
@@ -131,7 +130,7 @@ After separate approval, build and start from saved settings. Starting can resum
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connections` individually. The `destinations` list covers assistant receivers. Direct chats can receive updates even with an empty list. A pending listener or missing delivery client can coexist with a healthy scheduler. Follow the [software repair guidance](troubleshooting.md) for the affected entry. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connections` individually. The `destinations` list covers assistant receivers. Direct chats can receive updates even with an empty list. A pending Linq listener can coexist with a healthy scheduler. Follow the [software repair guidance](troubleshooting.md) for the affected entry. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
 
 Check [model readiness](../../../docs/model-controls.md#check-a-model-or-repair-a-blocked-choice) during review and after startup. In `modelReadiness`, check `main` (including scheduled work), `deep` and `quick` for this checkout. Before the first build, expect `pending-build` for main and deep. Follow the affected role’s `next` action. Resolving a model or creating the quick review adapter leaves account access and actual inference unverified.
 

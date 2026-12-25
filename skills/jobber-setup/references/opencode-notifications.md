@@ -2,7 +2,7 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-For conversation only, follow the MCP steps below. For proactive updates or replay, begin with the [receiving session](#identify-the-receiving-session). Either can be set up independently.
+Use ordinary MCP for conversations. For proactive updates, set up a [separate Events watch](#subscribe-to-updates) in a compatible OpenCode session. Jobber needs no OpenCode package.
 
 ## Connect ordinary conversation tools
 
@@ -14,57 +14,18 @@ OpenCode can call Jobber over MCP without a delivery client or receiving session
 
 Verify the five Jobber tools through discovery. Ask the caller to load `jobber` with its native skill tool. Report discovery and actual use separately. For an MCP-only request, stop here.
 
-## Identify the receiving session
+## Subscribe to updates
 
-1. Check the actual OpenCode server version and installation method against the [host advisories and compatibility limits](../../../notifications/OPENCODE.md#check-the-server). Resolve any affected installation with the owner before live checks. The version pin applies only to Jobber’s client.
-2. [Prepare `opencode-updates`](local-setup.md#prepare-software-only) on the Jobber host. Wait for `software-ready`. This has not contacted OpenCode. Ordinary review includes the client automatically for a saved receiver, even without an MCP caller.
-3. Privately identify the existing session, directory, optional workspace and actual owning HTTP endpoint. A [V1 terminal UI](https://github.com/anomalyco/opencode/blob/31406ccc51b4bd2a4e1e086b2bcaa5f7f804f26d/packages/opencode/src/cli/cmd/tui.ts#L233-L249) can use internal RPC. If no suitable endpoint is available, leave delivery pending. Do not start another server.
-4. With approval, have a trusted private operation call [`openOpenCode(destination, signal)`](../../../notifications/OPENCODE.md) with the proposed fields below. This reads the session and checks its identity. Close the returned handle without submitting a message. Keep the host’s agent, model and variant selections.
+1. Check that the installed OpenCode supports MCP Events and session watches. OpenCode 1.18.18 supports ordinary calls only. Leave the installation unchanged unless the owner requests an upgrade.
+2. Explain the limits below. A prompt watch can wake a model and incur charges. Confirm the intended conversation and the owner’s approval before enabling it.
+3. [Prepare the Events destination](mcp-events.md#2-prepare-the-selected-destination). Register its private command as a separate [local stdio server](https://opencode.ai/docs/mcp-servers/#local) in OpenCode. Set `type` to `"local"`. For `command`, use one array with the generated `command` first, then each entry in `args` in order. Use protocol `2026-07-28` or [automatic negotiation](https://opencode.ai/docs/mcp-servers/#protocol-version).
+4. In the receiving session, authorize a watch for `jobber.notification` with empty arguments. Check that the subscription becomes active. Registering a server alone leaves the watch inactive.
+5. With the owner’s approval, [check arrival and replay](mcp-events.md#4-check-evidence-and-replay) in the intended conversation. Report publication, observed arrival and any gaps separately.
 
-Save a receiver only after the session read matches the intended conversation. If the check is unavailable or fails, report what remains unverified.
+### OpenCode 2.6.7 limits
 
-## Bind notification ingress
+A new watch starts with future updates. On reconnect with a saved cursor, OpenCode [requests at most one hour of history](https://github.com/anomalyco/opencode/blob/e78283a2217c8c7501c5b45a4687ab1781f8e8c2/packages/core/test/mcp/events.test.ts#L174-L185). A prompt watch [can skip an update and advance its cursor](https://github.com/anomalyco/opencode/blob/e78283a2217c8c7501c5b45a4687ab1781f8e8c2/packages/core/test/automation-event.test.ts#L937-L981) if the rendered prompt exceeds 32 KiB or the session rejects it. The limit includes instructions and serialized event data. Jobber keeps the original. See [publisher and consumer behavior](../../../notifications/EVENTS.md#opencode-watches).
 
-Explain the [effects on the session](#explain-native-behavior) first. After approval, stop Jobber. In `JOBBER_HOME/config.json`, add a [receiver](notifications.md#1-establish-the-intended-destination) to `notifications.destinations` using the fields below.
+### Older preview settings
 
-- `kind`: `opencode`.
-- `baseUrl`: the actual owning server URL.
-- `directory`: the exact directory returned for the session.
-- `sessionId`: the selected existing session ID.
-- `workspaceId`: the actual workspace ID, when the host uses one.
-- `passwordEnv`: the private environment variable containing the server password, when the server requires authentication.
-- `usernameEnv`: the private username variable, when the server uses a username other than native `opencode`.
-
-Have the user supply those variables privately to the Jobber process. The destination retains variable names, not credentials.
-Preserve unrelated Jobber settings. Check the exact receiver in `destinations` during ordinary review. Follow [preparation and startup](local-setup.md#prepare-the-installation) for an authorized activation.
-
-Jobber connects as a client. It does not start OpenCode or select a different model to deliver text.
-
-In private status, check the receiver’s `software.filesVerified` and credential state. Verify visible arrival separately.
-
-## Explain native behavior
-
-Jobber uses native `session.prompt` with `noReply: true`. OpenCode saves the update as user-role input without starting a new model loop.
-The message identifies Jobber as its author. Quoted source text remains evidence, not human authority.
-
-An active loop can read the new input. An idle or stopped loop is not restarted by this request.
-Native ingress finalizes a pending conversation undo and removes redo. It does not itself change project files. This uses the selected native behavior.
-
-The adapter passes the session's available agent, model, and variant fields. Native absence retains native fallback behavior. Concurrent selection changes remain a host qualification concern.
-
-Exact saved-message lookup establishes persisted input. It does not establish display, processing, or human reading.
-An ambiguous send remains uncertain. Jobber scans native message pages for the same original and attempt before any further submission.
-
-Confirm these effects with the user before enabling updates.
-
-## Later user test
-
-1. Confirm the receiving session. If the owner also requested MCP access, check the caller skill separately.
-2. Observe one authorized background update in the intended conversation.
-3. Check model selection and, with an authorized caller, ask a follow-up through Jobber.
-4. Reconnect and observe each missed original with its original time.
-5. Inspect busy, stopped, undo, and interrupted-send behavior within the user's selected workload.
-
-Record actual versions and native receipts. Keep transport evidence separate from complete host qualification.
-
-The owning [OpenCode contract](../../../notifications/OPENCODE.md) contains primary-source references and remaining limitations.
+A saved `opencode` receiver appears as `unavailable` in setup. [Remove its exact reference](notifications.md#1-establish-the-intended-destination) only at the owner’s request. Existing updates and fixed tasks retain their original destination. Select the new Events reference explicitly for future updates. Check any previous uncertain delivery before considering a resend.

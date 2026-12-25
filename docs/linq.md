@@ -14,7 +14,7 @@ Use a line you control. Setup reuses the saved [assigned line](https://docs.linq
 
 For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), check the contact list first, even if you run your own webhook. Jobber leaves account sign-in and contact changes to you.
 
-1. Run `npm run setup` and choose **Prepare software only for a private Linq or OpenCode check**, then **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
+1. Run `npm run setup` and choose **Prepare software only for a private Linq check**, then **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
 2. In your own terminal at the checkout root, set `LINQ_CLI` to the [verified command](../optional/README.md#how-preparation-works) below. Keep this terminal open for the following steps.
 
    ```sh

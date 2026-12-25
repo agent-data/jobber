@@ -251,9 +251,8 @@ errors. Text lives once in the original; host receipts and attempt events are re
 in PostgreSQL. `get_notification` intentionally returns that original's evidence, so
 its response grows with the original and its attempts, not the whole notification history.
 
-## Additional native adapters
+## MCP Events
 
-[OpenCode](OPENCODE.md) uses client-only noReply ingress into the selected V1 session.
 [MCP Events](EVENTS.md) publishes retained originals through a separate modern stdio endpoint.
 Events publication is producer custody. It does not call the host-acceptance transition.
 

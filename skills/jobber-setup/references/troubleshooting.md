@@ -5,7 +5,7 @@ Read this reference when setup or operation fails. For Claude registration, conn
 | Observed result | Next useful check |
 | --- | --- |
 | Node is below the package requirement | Select an installed compatible Node executable. Change only this task's environment unless the user requests a persistent change. |
-| A local Linq line or OpenCode receiver reports `software.filesVerified: false` | Follow `software.next` in the same checkout. [Review and repair only that software](local-setup.md#prepare-software-only). Check the listener or receiver separately. |
+| A local Linq line reports `software.filesVerified: false` | Follow `software.next` in the same checkout. [Review and repair only that software](local-setup.md#prepare-software-only). Check the listener separately. |
 | Setup stopped during downloads | Preserve `completed`. Repeat the same scope with the unsaved features. Check the remaining downloads and approvals before following `next`. |
 | An npm package is unavailable | Check the exact package version in the selected registry. Distinguish an unavailable release from an installed development copy. |
 | Hindsight's environment is missing | Check `uv --version` and the selected Python executable. Resume [preparation](local-setup.md#prepare-the-installation). |
@@ -19,7 +19,7 @@ Read this reference when setup or operation fails. For Claude registration, conn
 | The recorded runtime is incomplete | Check `npm run status` privately. Use the normal stop command for recorded Jobber services before restarting. |
 | Credentials appear present but a request fails | Check the provider error category and credential source privately. Presence is not authentication. |
 | A local Linq listener failed to start | After any software repair, [check ownership and restart](../../../docs/linq.md#start-stop-and-restart) with approval. Check sending separately. |
-| An OpenCode caller works but updates fail | Check the [exact receiver](opencode-notifications.md), its software, launch credentials and owning server separately. MCP access establishes no destination. |
+| OpenCode can call Jobber but misses updates | Verify the [Events watch](opencode-notifications.md#subscribe-to-updates) in the intended session. Check reconnect time and prompt size. Ordinary MCP calls create no subscription. |
 | Linq replies work but updates are missing | Check the selected line and direct chat separately from the listener. Follow [first contact or repair](../../../docs/linq.md#choose-your-direct-chat). |
 | Telegram is unavailable or unpaired | Check the mode, competing receivers and private pairing for that bot. Follow [Telegram recovery](../../../docs/telegram.md#check-interrupted-work). |
 | An assistant lost access after restart | Check the running address, refresh only its [private registration](../../../docs/mcp.md#repair-or-remove-one-connection) and rediscover tools or the Agent Card. |
@@ -45,7 +45,7 @@ Report separately whether configuration is ready, the build succeeded, services 
 | Delivery | What to check |
 | --- | --- |
 | `blocked` | The original is saved and unsent. Check the requested destination and reason. Repair future routing with the owner. Changing preferences does not release this original. |
-| `pending` | Check the selected receiver, worker and recorded attempts. A queued job can still have zero attempts. Repairing the OpenCode client can let a later attempt reach the host. Check earlier attempts before assuming nothing was submitted. |
+| `pending` | Check the selected receiver, worker and recorded attempts. A queued job can still have zero attempts. Check earlier attempts before assuming nothing was submitted. |
 | `uncertain` | The host may have acted. Compare its history with the retained attempt and use only supported reconciliation. Another send could duplicate the update. |
 | `published` | Check the [Events subscription, cursor and replay](mcp-events.md). Publication alone gives no evidence of client processing. |
 | `accepted` | Check [what the host confirmed](../../jobber/references/received-updates.md#delivery-evidence-and-recovery). An action can still be running. Ask the owner to verify the intended chat and follow-up. |

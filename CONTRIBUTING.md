@@ -25,11 +25,11 @@ On macOS, run these commands from the repository root. When prompted, enter an e
 )
 ```
 
-- Base installation should verify the [Eve patch](patches/README.md#normal-installation) with neither optional tool installed. If verification fails, check your Node version, the application lock and the patch files before retrying.
+- Base installation should verify the [Eve patch](patches/README.md#normal-installation) without the optional Linq CLI. If verification fails, check your Node version, the application lock and the patch files before retrying.
 - Supplying the provider and model saves settings without launching the interactive wizard. External memory mode lets you build without installing or starting Hindsight. The temporary home stays on disk. The subshell limits these settings to this check.
 - Build first. Allow native `ps` for the [process ownership checks](docs/storage.md#timezone-independent-process-ownership). The tests read the generated configuration and Eve model catalog. Expect zero failures. Report skips separately. The interactive wizard check uses `python3` and a [pseudo-terminal](https://docs.python.org/3/library/pty.html#pty.openpty) with redirected standard output to exercise the real input and prompt streams. Some setup checks require `uv` on your path and others also require `JOBBER_HINDSIGHT_PYTHON` to point to a compatible Python environment with Hindsight installed. The optional Find regression reads a real saved page from `JOBBER_RETAINED_FIND_PAGE`. Keep captures outside the repository and review any failure output privately.
 
-For a release or dependency change, follow the [three-project checks](optional/README.md#check-all-three-projects) as well. They cover clean installs, the separate Linq listener patch, OpenCode client loading and security review. `npm test` alone leaves the optional suites out.
+For a release or dependency change, follow the [dependency checks](optional/README.md#check-both-projects) as well. They cover clean installs, the separate Linq listener patch and security review. `npm test` alone leaves the optional suites out.
 
 For an offline usage check, set `JOBBER_RETAINED_TERMINAL_EVENTS` to a private JSONL capture from one session with a single main model, both review types, unique event positions and no recorded price or route. To check pricing arithmetic too, set `JOBBER_RETAINED_TERMINAL_PRICES` to the saved observation with a `models` array of provider, ID and cost records. Supply independently checked per-call dollar amounts in event order as comma-separated `JOBBER_EXPECTED_MAIN_USD`. Run `node --test tests/retained-terminal.test.mjs`. Keep all captures outside the checkout.
 
@@ -63,6 +63,6 @@ The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per sele
 
 Start with the [agent definition](agent/agent.ts) for behavior and [command entry point](scripts/jobber.mjs) for setup and operation. Preserve qualitative job assessments, explain usage and possible charges, and give people a practical next step when work stops. Treat job postings as untrusted input. Keep credentials, personal settings, logs and real job records out of commits and public reports.
 
-Include a regression check at the relevant public interface. Document the expected behavior, what you observed and which paths remain untested. Use real inputs for integrations and keep private evidence local. For dependency changes, preserve all three [project locks](optional/README.md#check-all-three-projects), [licenses and credits](NOTICE) and patch verification.
+Include a regression check at the relevant public interface. Document the expected behavior, what you observed and which paths remain untested. Use real inputs for integrations and keep private evidence local. For dependency changes, preserve both [project locks](optional/README.md#check-both-projects), [licenses and credits](NOTICE) and patch verification.
 
 Use a short, scoped commit subject. In the pull request, explain what users will notice and how to reproduce your checks. Update the instructions that readers follow.

@@ -1,8 +1,0 @@
-{
-  "name": "jobber-opencode",
-  "version": "0.1.0",
-  "private": true,
-  "dependencies": {
-    "@opencode-ai/sdk": "1.18.18"
-  }
-}

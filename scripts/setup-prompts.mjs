@@ -42,7 +42,7 @@ export async function beginWizard(completed) {
   try {
     const scope = await choose('Set up Jobber', [
       ['setup', 'Set up or change Jobber'],
-      ['software', 'Prepare software only for a private Linq or OpenCode check'],
+      ['software', 'Prepare software only for a private Linq check'],
     ]);
     if (scope === 'setup') return;
     say('This leaves settings, accounts and running services alone.');

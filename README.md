@@ -65,7 +65,7 @@ In the wizard, choose **Set up or change Jobber**. Both methods walk you through
 
 ## Conversation channels
 
-The base includes the Linq SDK for signed webhooks. Setup offers two [optional downloads](docs/channels.md#prepare-optional-software) when needed. The Linq CLI handles shared-line contact checks and local listening. The OpenCode delivery client lets Jobber check a session and post updates there. You can add either later. Calling Jobber from OpenCode over MCP needs neither.
+Jobber includes the Linq SDK for signed webhooks. Setup offers the [optional Linq CLI](docs/channels.md#prepare-optional-software) for shared-line contact checks and local listening. [OpenCode](skills/jobber-setup/references/opencode-notifications.md) can call Jobber over MCP and subscribe to updates on versions with MCP Events support.
 
 | Connection | How to start | Where updates can go |
 | --- | --- | --- |

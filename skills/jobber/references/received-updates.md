@@ -71,5 +71,5 @@ Automatic recovery uses the retained original and the configured host route. A l
 Use the host's supported reconnect and resume controls. Respect an explicit stop. If recovery remains blocked, use `jobber-setup` to inspect the selected destination and actual error. Keep the original references available. Manual polling is a diagnostic action, not proof of automatic replay.
 
 For MCP Events, the client owns the saved subscription cursor and duplicate detection. Standard Events has no processing-confirmation tool.
-A missing cursor starts from now. Use the saved cursor for that exact subscription with no `maxAgeMs` limit. Deduplicate by `eventId` and treat `truncated` as a potential gap.
-OpenCode stores Jobber updates as user-role input. Keep their external attribution when presenting them.
+A missing cursor starts from now. Resume that exact subscription from its saved cursor. Omit `maxAgeMs` when possible. Deduplicate by `eventId` and treat `truncated` as a potential gap.
+An OpenCode watch can skip older or oversized prompts. Keep updates attributed to Jobber and check the retained original if a specific update is missing.
