@@ -47,7 +47,8 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
     console.error('Background memory generation can use your plan or credits. Manage usage at https://chatgpt.com/settings/usage');
     const accepted = await confirm({ output: process.stderr, initialValue: false,
       message: 'Continue with ChatGPT in your browser and allow Hindsight to use your plan?' });
-    if (isCancel(accepted)) return { ...review, status: 'cancelled', next: signInSteps(review.models) };
+    if (isCancel(accepted)) return { ...review, status: 'cancelled',
+      next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
     if (accepted) {
       console.error('Saved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
       // Send both native streams only to the owner's terminal, even with stdout redirected.
@@ -73,5 +74,5 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
     return;
   }
   return { ...review, status: 'needs-memory-login',
-    next: reason + ' Saved settings are preserved. ' + signInSteps(review.models) };
+    next: interactive && !standalone ? reason : reason + ' Saved settings are preserved. ' + signInSteps(review.models) };
 }

@@ -130,7 +130,9 @@ cd -- "$app"
 export JOBBER_HOME="$home"
 trap 'printf "\nApplication ready. Resume setup from any folder with\n%s\n" "$retry" >&2' EXIT
 if [[ -f scripts/setup-host.sh ]]; then
-  bash scripts/setup-host.sh
+  # Its final exec replaces this shell. Only Jobber prints the next action
+  # after handoff. Until then, the EXIT trap covers failed prerequisites.
+  . scripts/setup-host.sh
 else
   # Existing previews before setup.sh already have the setup dispatcher.
   printf -v retry '(cd %q && JOBBER_HOME=%q node scripts/jobber.mjs setup)' "$app" "$home"

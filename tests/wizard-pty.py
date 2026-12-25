@@ -8,13 +8,13 @@ import termios
 import time
 
 
-def cancel_at(steps, *args, env=None):
+def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1):
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
     master, slave = pty.openpty()
     if hasattr(termios, "tcsetwinsize"):
         termios.tcsetwinsize(slave, (48, 128))
-    child = subprocess.Popen(["npm", "run", "--silent", "setup", *args],
+    child = subprocess.Popen(command or ["npm", "run", "--silent", "setup", *args], cwd=cwd,
                              stdin=slave, stderr=slave, stdout=subprocess.PIPE, env=env)
     transcript = bytearray()
     try:
@@ -28,21 +28,22 @@ def cancel_at(steps, *args, env=None):
                 chunk = os.read(master, 8192)
                 output += chunk
                 transcript.extend(chunk)
-            os.write(master, keys)
+            os.write(master, keys() if callable(keys) else keys)
         final_prompt = output
-        # Keep draining redraws and cancellation output until npm exits.
+        # Keep draining redraws and the final instructions until the command exits.
         while child.poll() is None and time.monotonic() < deadline:
             if select.select([master], [], [], 0.1)[0]:
                 chunk = os.read(master, 8192)
                 output += chunk
                 transcript.extend(chunk)
         if child.poll() is None:
-            raise AssertionError(f"Did not exit after cancellation: {output[-300:]!r}")
+            raise AssertionError(f"Wizard did not exit: {output[-300:]!r}")
         stdout, _ = child.communicate(timeout=10)
-        assert child.returncode == 1 and b"Setup cancelled" in stdout, stdout
+        assert child.returncode == exit_code, (child.returncode, transcript[-200:])
+        assert stdout == b"", "Keep setup advice on the prompt stream"
         assert b"local input" not in transcript and b"local input" not in stdout
         assert b"/private-path" not in transcript and b"/private-path" not in stdout
-        return final_prompt
+        return final_prompt, bytes(transcript)
     finally:
         os.close(slave)
         os.close(master)
@@ -51,9 +52,25 @@ def cancel_at(steps, *args, env=None):
         child.wait(timeout=10)
 
 
+def cancel_at(steps, *args, env=None):
+    prompt, result = wizard(steps, *args, env=env)
+    assert b"Setup cancelled" in result
+    if not args:
+        assert b"Changes not saved" in result
+        assert result.count(b"JOBBER_HOME=") == 1
+    return prompt
+
+
 down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
+if sys.argv[1:] == ["running"]:
+    _, result = wizard([(b"Check live services", b"y")], exit_code=0)
+    for evidence in [b"Jobber is running", b"Eve", b"Hindsight", b"PostgreSQL", b"Scheduler",
+                     b"Heartbeat  active", b"terminal  Conversation", b"Updates", b"unverified"]:
+        assert evidence in result, evidence
+    assert b"Building Jobber" not in result and b"Choose all connections" not in result
+    sys.exit(0)
 if sys.argv[1:] == ["saved"]:
     accounts = cancel_at([(b"Add a named account", b"\x1b")])
     assert checked + b"mcp:work" in accounts and checked + b"a2a:home" in accounts
@@ -63,9 +80,64 @@ if sys.argv[1:] == ["saved"]:
     assert b"Remove on save  mcp:work" in review and b"a2a:home  Conversation" in review
     assert b"Keep your existing guidance" in review
     sys.exit(0)
+if sys.argv[1:] == ["prepared"]:
+    for answer, status in [(b"\x1b", 1), (b"\r", 0)]:
+        _, result = wizard([(b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
+                            (b"Build and start Jobber", answer)], exit_code=status)
+        assert b"Prepared" in result and b"did not start" in result, result[-350:]
+        assert b"interrupted" in result and b"charges" in result and b"Building Jobber" not in result
+        assert result.count(b"JOBBER_HOME=") == 1 and b" --start" not in result
+    sys.exit(0)
 if sys.argv[1:] == ["empty"]:
     review = cancel_at([(b"Choose all connections", b"\r"), (b"Review your choices", b"\x1b")])
     assert b"No conversations selected" in review and b"This file is blank" in review
+    sys.exit(0)
+
+exact = [(b"Provider connection", down + b"\r"),
+         (b"Model ID (type to search)", b"\r"),
+         (b"Exact model ID", b"gpt-4.1\r"),
+         (b"Reasoning (Eve setting)", b"\r")]
+if sys.argv[1:] == ["partial"]:
+    workspace = os.path.join(os.environ["HOME"], "workspace")
+
+    def occupy_workspace():
+        # The path was available at review and occupied before confirmation.
+        with open(workspace, "xb"):
+            pass
+        return b"\r"
+
+    _, partial = wizard(exact + [(b"Choose all connections", b"\r"),
+                                 (b"Review your choices", occupy_workspace)],
+                        env=dict(os.environ, JOBBER_WORKDIR=workspace))
+    assert b"Settings saved" in partial and b"Cannot create the workspace" in partial, partial[-420:]
+    assert partial.count(b"JOBBER_HOME=") == 1 and b" --json" not in partial
+    retry = partial.strip().splitlines()[-1].decode()
+    _, fixed = wizard([(b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
+                       (b"Install the listed software", b"\r")], exit_code=0,
+                      command=["bash", "-c", retry], cwd=os.environ["HOME"])
+    assert b"Settings saved" in fixed and b"Preparation unfinished" in fixed
+    sys.exit(0)
+
+if sys.argv[1:] == ["resume"]:
+    owner = os.environ["HOME"]
+    private = dict(os.environ, JOBBER_HOME=os.path.join(owner, "owner's private folder"))
+    save = exact + [(b"Choose all connections", b"\r"), (b"Memory service", down + b"\r"),
+                    (b"Hindsight API URL", b"\r"), (b"OPENAI_API_KEY", b"local input\r"),
+                    (b"AGENT_DATA_API_KEY", b"local input\r"), (b"Review your choices", b"\r")]
+    _, saved = wizard(save + [(b"Install the listed software", b"\x1b")], env=private,
+                      command=["bash", "setup.sh"])
+    assert b"Settings saved" in saved and b"Preparation unfinished" in saved, saved[-500:]
+    assert saved.count(b"JOBBER_HOME=") == 1 and b" --apply --install" not in saved
+    retry = saved.strip().splitlines()[-1].decode()
+    # Execute the exact command in another directory, with no home override.
+    fresh = dict(os.environ)
+    fresh.pop("JOBBER_HOME")
+    _, resumed = wizard([(b"Continue with this installation", b"y\r"),
+                         (b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
+                         (b"Install the listed software", b"\r")],
+                        command=["bash", "-c", retry], cwd=owner, env=fresh, exit_code=0)
+    assert b"Keep your existing guidance" in resumed and b"External Hindsight" in resumed
+    assert b"Preparation unfinished" in resumed and resumed.strip().endswith(retry.encode())
     sys.exit(0)
 
 # Enter alone never chooses a vendor or exits. Back keeps the question available.
@@ -75,10 +147,6 @@ providers = b"ChatGPT (eligible plan"
 cancel_at([(providers, b"\r"), (providers, b"\r"), (providers, down + b"\r"),
            (b"Back to providers", up + b"\r"), (providers, b"\x1b")])
 cancel_at([(b"Which features", b"\x1b")], "--", "--software-only")
-exact = [(b"Provider connection", down + b"\r"),
-         (b"Model ID (type to search)", b"\r"),
-         (b"Exact model ID", b"gpt-4.1\r"),
-         (b"Reasoning (Eve setting)", b"\r")]
 # An exact ID works without even attempting a listing with missing credentials.
 model = cancel_at([(providers, down + b"\r"), (b"Back to providers", b"\x1b")])
 assert b"OPENAI_API_KEY is missing" not in model and b"List models" in model, model

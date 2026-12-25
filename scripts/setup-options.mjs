@@ -1,4 +1,4 @@
-import { reviewCommand, softwareCommand } from './setup-commands.mjs';
+import { ownerCommand, reviewCommand, softwareCommand } from './setup-commands.mjs';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 import { parseArgs } from 'node:util';
 
@@ -116,9 +116,11 @@ export async function setupCommand(args) {
   if (args.includes('--help') || args.includes('-h')) return showHelp(json);
   const completed = [];
   let operation = 'usage';
+  let wizardHome;
   try {
     const { values } = parseArgs({ args, options: setupOptions });
     operation = action(values);
+    if (operation === 'wizard') wizardHome = (await import('./settings.mjs')).home;
     if (operation === 'software-only') {
       const result = await softwareOnly(values, completed);
       console.log(JSON.stringify({ ...result, completed }));
@@ -133,9 +135,9 @@ export async function setupCommand(args) {
       result = await runSetup(operation, values, completed);
     }
     if (operation === 'wizard' || operation === 'software-picker') {
-      if (completed.length) console.log('Completed steps  ' + completed.join(', '));
-      console.log(result.next);
-      if (['cancelled', 'needs-memory-login'].includes(result.status)) process.exitCode = 1;
+      if (completed.length) console.error('Completed steps  ' + completed.join(', '));
+      console.error(result.next);
+      if (['cancelled', 'needs-memory-login', 'incomplete'].includes(result.status)) process.exitCode = 1;
     }
   } catch (error) {
     const message = error.code?.startsWith('ERR_PARSE_ARGS') ? 'Check setup option names and required values.'
@@ -143,11 +145,15 @@ export async function setupCommand(args) {
       : error instanceof SyntaxError ? 'Check the private settings and runtime JSON files before retrying.'
       : error.message;
     const command = operation === 'usage' && args.length ? helpCommand : reviewCommand;
-    const next = message + '\n' + (error.resume ?? command);
+    const next = wizardHome
+      ? (error.ownerMessage ?? message) + '\n' + ownerCommand(wizardHome, error.ownerAction)
+      : message + '\n' + (error.resume ?? command);
     if (json) console.log(JSON.stringify({ status: 'blocked', operation, completed, software: error.software, modelReadiness: error.modelReadiness, next }));
     else {
       if (error.modelReadiness) (await import('./model-readiness.mjs')).showModelReadiness(error.modelReadiness);
       if (completed.length) console.error('Completed steps  ' + completed.join(', '));
+      if (wizardHome && completed.includes('settings')) console.error('Settings saved. Setup is incomplete.');
+      else if (wizardHome && completed.length) console.error('Private inputs saved. Settings were not saved.');
       console.error(next);
     }
     // Let piped output finish. https://nodejs.org/api/process.html#processexitcode

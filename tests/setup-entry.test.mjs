@@ -44,6 +44,35 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('interrupted preparation returns from another folder to the same saved choices', t => {
+  const { env } = installation({ TERM: 'xterm-256color' });
+  walkthrough(t, env, 'resume');
+  const home = join(env.HOME, "owner's private folder");
+  assert.ok(existsSync(join(home, 'config.json')));
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
+test('a failed workspace step reports saved settings and recovers from the printed command', t => {
+  const { home, env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_MODE: 'external',
+    OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  walkthrough(t, env, 'partial');
+  assert.ok(existsSync(join(home, 'workspace', 'notification-preferences.md')));
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
+test('prepared settings survive cancelling or declining the separate start', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with pg0 installed');
+  const { home, setup, env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python,
+    OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const report = JSON.parse(setup('--json', '--provider', 'openai', '--model', 'gpt-4.1', '--memory', 'external',
+    '--channel', 'terminal', '--channel', 'mcp:work', '--apply').stdout);
+  assert.equal(report.status, 'prepared', report.next);
+  walkthrough(t, env, 'prepared');
+  assert.deepEqual(JSON.parse(setup('--json').stdout).connections.map(item => item.id), ['terminal', 'mcp:work']);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
 test('returning to setup keeps named accounts, explicit removals and blank guidance', t => {
   if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
   const { home, setup, env } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });

@@ -158,6 +158,13 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.ok(info.tools.static.some(tool => tool.name === 'review_deep'));
     assert.equal(info.sandbox.provider, 'host');
     assert.match(run('start'), /Memory authorization and generation are unverified/);
+    // Resume setup against the running services without signing in or
+    // reapplying settings. A health check leaves this idle terminal unopened.
+    if (expected.includes('terminal')) {
+      const wizard = spawnSync(process.env.JOBBER_HINDSIGHT_PYTHON ?? 'python3',
+        ['tests/wizard-pty.py', 'running'], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' } });
+      assert.equal(wizard.status, 0, wizard.stderr);
+    }
     const reused = status();
     assert.equal(reused.state, 'ready');
     assert.deepEqual(pids(reused), pids(first));

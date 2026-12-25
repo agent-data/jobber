@@ -6,11 +6,12 @@ import { approveDownloads, ask, cancel, choose, output, pickFeatures, say, showS
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { login } from './chatgpt-login.mjs';
-import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
+import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
 import { pickSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { providerKeys } from './setup-credentials.mjs';
-import { defaults, hindsightAddressIssue, readSettingsFile, settings } from './settings.mjs';
+import { ownerCommand } from './setup-commands.mjs';
+import { defaults, home, hindsightAddressIssue, readSettingsFile, settings } from './settings.mjs';
 
 // Review the draft in one place and return here after an edit. Keep private
 // guidance out of the transcript. See docs/channels.md and docs/model-controls.md.
@@ -65,11 +66,49 @@ async function showReview(review) {
   say('Saving updates config.json and writes keys for selected services to .env in plaintext. Downloads and startup need separate approval.');
 }
 
-export async function wizard({ inputs, review, prepare, start }) {
+function unfinished(result) {
+  if (result.status === 'stop-required') return { status: 'incomplete',
+    next: 'Check live status privately. Stop Jobber before changing settings or rebuilding.\n' + ownerCommand(home, 'status') };
+  const reason = result.services.issue ?? (result.missing.length ? 'Missing inputs · ' + result.missing.join(', ')
+    : 'Review remaining software and sign-in requirements.');
+  return paused(reason, 'incomplete');
+}
+
+function paused(reason, status = 'cancelled') {
+  return { status, next: reason + ' Setup did not start Jobber. Resume privately with\n' + ownerCommand(home) };
+}
+
+// A fresh status after an approved launch and an explicit return to a running
+// installation share this handoff. Review alone never contacts services.
+function finishRunning(result) {
+  const { live, modelReadiness } = result;
+  say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
+  const health = ok => ok ? 'ready' : 'unverified';
+  say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +
+    ' · PostgreSQL ' + health(live.postgres) + ' · Scheduler ' + health(live.scheduler));
+  const { timing, nextRun } = live;
+  const saved = timing ? ' · ' + (timing.type === 'cron' ? timing.cron : timing.at) + ' (' + (timing.timezone ?? 'UTC') + ')' : '';
+  const state = live.heartbeat === 'inactive' ? 'inactive (paused)' : live.heartbeat ?? 'unverified';
+  say('Heartbeat  ' + state + saved + (nextRun ? ' · next scheduled time ' + nextRun : ''));
+  if (live.missingPreferences) say('Heartbeat not created. Restore notification-preferences.md and restart Jobber.');
+  if (live.pendingBuild) say('The running build has pending changes. Stop Jobber before rebuilding.');
+  showModelReadiness(modelReadiness);
+  say('Memory generation, conversation replies and visible updates remain unverified.');
+  for (const item of result.connections)
+    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.');
+  if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
+    return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
+  const terminal = result.connections.some(item => item.channel === 'terminal');
+  return { status: 'ready', next: terminal ? 'Open a terminal conversation with\n' + ownerCommand(home, 'connect')
+    : 'Check your connections privately with\n' + ownerCommand(home, 'status') };
+}
+
+export async function wizard({ inputs, runtime, check, review, prepare, start }) {
   const saved = readSettingsFile();
   const edits = {};
   let main = saved.models?.main;
   let explainedKeys = false;
+  let prepared = false;
   async function key(name, replace = false) {
     if (!replace && privateInput(name)?.trim()) return true;
     if (!explainedKeys) {
@@ -215,6 +254,11 @@ export async function wizard({ inputs, review, prepare, start }) {
     else edits['memory-provider'] = provider;
   }
   try {
+    if (runtime !== 'stopped') {
+      say('A local record suggests Jobber may already be running. A live check can contact your external Hindsight service with its saved credentials.');
+      if (await ask(confirm({ output, initialValue: false, message: 'Check live services and connections without restarting? Choose No for local review.' })))
+        return finishRunning(check());
+    }
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     await pickChannel();
@@ -304,30 +348,45 @@ export async function wizard({ inputs, review, prepare, start }) {
       if (action !== 'apply') continue;
       if (view.endpoints.length && !await confirmEndpoints(view)) continue;
       const result = await prepare({ ...edits, 'accept-endpoints': true }, approveDownloads);
-      if (result.status !== 'prepared') return result;
+      if (['needs-install', 'cancelled'].includes(result.status)) {
+        const remaining = [
+          ...view.phones.filter(phone => phone.preparing).map(phone => 'Repair ' + phone.id),
+          ...(edits.feature ?? []),
+        ];
+        const repeat = remaining.length ? ' Select again on return · ' + remaining.join(', ') + '.' : '';
+        const interrupted = result.status === 'cancelled' ? 'Setup cancelled. ' : '';
+        return { status: result.status, next: interrupted +
+          'Settings saved. Preparation unfinished. Review the remaining downloads.' + repeat + '\n' + ownerCommand(home) };
+      }
+      if (result.status !== 'prepared') return unfinished(result);
+      prepared = true;
+      say('Prepared · settings saved and required software ready. Connections and model access still need checking.');
       say(result.memory.message);
       for (const item of result.connections) say(item.id + '  ' + item.next);
       if (usesEvePlan(result.models)) {
-        const next = result.memory.chatgpt ? signInSteps(result.models) : 'Sign in with npm run models -- login. ' + result.next;
         const accepted = await confirm({ output, initialValue: false,
           message: 'Check Eve’s ChatGPT sign-in and sign in if needed? This may renew your session.' });
-        if (accepted !== true) return { status: 'cancelled', next };
+        if (accepted !== true) return paused('Eve’s ChatGPT sign-in check is pending.');
         try { await login(); }
-        catch (error) { return { status: 'cancelled', next: error.message + '\n' + next }; }
+        catch (error) { return paused(error.message); }
         say('Eve sign-in checked. Model access and inference remain unverified.');
       }
       if (result.memory.chatgpt) {
         const pending = await checkMemorySignIn(result, settings().values.hindsight, { interactive: true });
-        if (pending) return pending;
+        if (pending) return paused(pending.next, pending.status);
       }
-      return await start(current => {
+      say('Starting may register listeners and resume interrupted work, scheduled checks and deliveries. Providers may apply charges.');
+      const started = await start(current => {
         const destinations = current.endpoints.length ? ' Approve sending data and credentials to ' + current.endpoints.join(', ') + '?' : '';
         return ask(confirm({ output, initialValue: false,
-          message: 'Build and start Jobber now? Scheduled work and deliveries can resume and incur charges.' + destinations }));
-      }) ?? result;
+          message: 'Build and start Jobber now?' + destinations }));
+      });
+      if (!started) return paused('Startup deferred.', 'prepared');
+      return started.live ? finishRunning(started) : unfinished(started);
     }
   } catch (error) {
     if (error !== cancel) throw error;
-    return { status: 'cancelled', next: 'Setup cancelled. Completed steps are preserved. Resume in this terminal with\nnpm run setup' };
+    if (prepared) return paused('Setup cancelled.');
+    return { status: 'cancelled', next: 'Setup cancelled. Changes not saved. Any sign-in or renewal is separate. Resume privately with\n' + ownerCommand(home) };
   }
 }

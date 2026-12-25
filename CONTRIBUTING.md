@@ -57,7 +57,7 @@ After a `prepared` result, successful build and credential check, compare the ex
 JOBBER_TEST_CONNECTIONS=terminal,mcp:home,mcp:work,a2a:first npm run test:operation
 ```
 
-The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per selected protocol on each launch. The test also verifies heartbeat identity, idle terminal resume and shutdown. To check removal, use the local setup inputs with `--json --remove mcp:work --apply`, rebuild and repeat with the remaining IDs. Check `npm run status` afterward and stop any services still running in this home. No host registration, answer or update delivery is exercised.
+The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per selected protocol on each launch. The test also opens setup through a pseudo-terminal to check the live services without restarting, then verifies heartbeat identity, idle terminal resume and shutdown. To check removal, use the local setup inputs with `--json --remove mcp:work --apply`, rebuild and repeat with the remaining IDs. Check `npm run status` afterward and stop any services still running in this home. No host registration, answer or update delivery is exercised.
 
 ## Send a focused change
 

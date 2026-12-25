@@ -55,7 +55,21 @@ If a saved location is missing, reconnect the drive or run `bash setup.sh` in th
 
 ### Review and resume setup
 
-Return to the same checkout and private home. From that folder, run either command without changing personal settings.
+Use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
+
+| Where setup stopped | What to do |
+| --- | --- |
+| Unsaved review | Enter unsaved choices again. A separate account sign-in or renewal can survive cancellation. |
+| Settings saved | Fix the reported problem and reopen setup. A credential or settings write can succeed before workspace creation or downloads fail. Review the saved selection. Repeat unfinished repairs or extra software choices only. |
+| Prepared | Check any remaining account permissions. Approve the build and startup when ready. Pressing Enter at startup leaves Jobber stopped. |
+| Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |
+| Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to review locally. Stop Jobber before changing settings. |
+
+Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world), register listeners and resume scheduled checks and deliveries. Providers can charge for them. The [supervisor](../scripts/runtime.mjs) checks Eve, Hindsight, PostgreSQL and the scheduler. Its live [heartbeat check](../scheduling/DAILY-WAKE-UP.md) matches the saved identity and reports timing. A paused or removed heartbeat can coexist with running services. The next scheduled time is an estimate. [Test a conversation](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) and [verify an update in its destination](channels.md#check-each-connection) separately.
+
+The [wizard](../scripts/setup-wizard.mjs) keeps messages on the [prompt stream](https://clig.dev/#the-basics) even when output is redirected. Its [startup confirmation](https://bomb.sh/docs/clack/packages/prompts/#confirmation) defaults to No. The [installer](../setup.sh) handles recovery until [Bash exec](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html#index-exec) hands control to Jobber. Closing or killing a process can interrupt the final message.
+
+For a read-only check in the checkout, use either command.
 
 ```sh
 npm run --silent setup -- --help
@@ -64,7 +78,7 @@ npm run --silent setup -- --json
 
 [npm forwards flags after `--`](https://docs.npmjs.com/cli/v11/commands/npm-run/#description). The [setup command](../scripts/setup-options.mjs) handles help before [loading settings](https://nodejs.org/api/esm.html#import-expressions). It opens the wizard only when input and the [prompt stream](https://nodejs.org/api/tty.html) are terminals. This keeps [redirected commands](https://clig.dev/#interactivity) from waiting for invisible prompts. Run `npm run setup` privately for the wizard.
 
-A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services`, `software`, `downloads` and `next` before acting. Review reads the local runtime record. A live status check can contact your external memory service. Verify a conversation and a visible update separately after startup.
+A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services`, `software`, `downloads` and `next` before acting. Review reads the local runtime record. A live status check can contact your external memory service using its configured access.
 
 For ordinary `--json` setup, repeat reviewed choices with `--apply` to save while stopped. This can check accounts. Declining downloads afterward keeps completed work. Approve the listed downloads with `--apply --install` and launch separately with `--start`. You can [prepare optional software alone](channels.md#prepare-optional-software) while Jobber runs. Approve custom destinations for each action because even a keyless [Hindsight server](https://eve.dev/docs/memory#hindsight) receives private content. The [contributor command](../CONTRIBUTING.md#run-the-local-checks) with only model flags writes settings directly.
 

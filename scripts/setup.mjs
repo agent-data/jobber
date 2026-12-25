@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { modelReadiness, showModelReadiness } from './model-readiness.mjs';
+import { modelReadiness } from './model-readiness.mjs';
 import { prepareTelegram } from './telegram-setup.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +15,7 @@ import { configPath, defaults, directKeyIssue, envPath, home, memoryInputIssue, 
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memoryPlan, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
-import { startPrepared } from './setup-start.mjs';
+import { runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges, selectedConnections } from './connections.mjs';
@@ -28,6 +28,11 @@ function resumeInstallation(endpoints, phones = [], feature) {
   const approval = endpoints.length ? ' --accept-endpoints' : '';
   return 'Settings saved. Check the downloads' + (endpoints.length ? ' and ' + endpoints.join(', ') : '') +
     ' before approving installation.\n' + reviewCommand + ' --apply --install' + pendingChoices(phones, feature) + approval;
+}
+
+function recordedState() {
+  const path = join(home, 'runtime.json');
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).state : 'stopped';
 }
 
 async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
@@ -55,8 +60,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (!options.model) missing.push('model');
   }
   if (!connections.length && !saved.connections && !options.remove) missing.push('channel');
-  const path = join(home, 'runtime.json');
-  const runtime = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).state : 'stopped';
+  const runtime = recordedState();
   const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
   const candidate = setupCandidate(saved, main, options);
   const { values, sources, generationEndpoints, generationShellInputs } = previewSettings(candidate);
@@ -212,6 +216,7 @@ async function prepare(options, privateInputs, completed, approveInstall) {
     if (completed.includes('settings')) error.resume = reviewCommand + pendingChoices(phones, options.feature);
     throw error;
   }
+  if (!options.json) console.error('Settings saved. Checking selected services and software…');
   const issues = await prepareTelegram(options, completed);
   function telegramStatus(value) {
     for (const item of value.connections) if (issues.has(item.id)) {
@@ -305,7 +310,7 @@ export async function runSetup(operation, values, completed) {
     const review = await inspect({}, privateInputs, { reviewSoftware: false });
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
-    return confirmation(review, confirmed) ?? startPrepared(review, completed);
+    return confirmation(review, confirmed) ?? startPrepared(review, completed, { interactive: Boolean(approve) });
   };
   if (operation === 'pair') {
     const { pairTelegram } = await import('./telegram-pair.mjs');
@@ -320,10 +325,9 @@ export async function runSetup(operation, values, completed) {
   }
   if (operation === 'wizard') {
     const { wizard } = await import('./setup-wizard.mjs');
-    const result = await wizard({ inputs: privateInputs, review: options => inspect(options, privateInputs),
+    return wizard({ inputs: privateInputs, runtime: recordedState(), check: () => runningSetup(),
+      review: options => inspect(options, privateInputs),
       prepare: (options, approveInstall) => prepare(options, privateInputs, completed, approveInstall), start });
-    if (completed.includes('build')) showModelReadiness(result.modelReadiness);
-    return result;
   }
   const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : await inspect(values, privateInputs);
   console.log(JSON.stringify({ ...report, completed }, null, 2));

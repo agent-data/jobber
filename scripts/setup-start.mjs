@@ -26,14 +26,19 @@ function run(operation) {
       const setting = conflict[1] === 'Eve' ? 'JOBBER_PORT' : 'HINDSIGHT_API_URL';
       throw new Error(`${conflict[1]} cannot use port ${conflict[2]} (EADDRINUSE). Check which process owns the port. Choose a free port with ${setting} and rerun setup.`);
     }
-    const remedy = operation === 'build' ? 'Run npm run build in your own terminal to inspect the build error.'
-      : 'Startup or registration may have partially completed. Check live status and private logs. Compare uncertain Linq subscriptions with the saved receipt before stopping or retrying.\nnpm run status';
-    throw new Error(`Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). ${remedy}`);
+    const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
+    const warning = 'Startup or registration may have partially completed. Check live status and private logs. Compare uncertain Linq subscriptions with the saved receipt before stopping or retrying.';
+    const building = operation === 'build';
+    const error = new Error(failed + (building ? 'Run npm run build in your own terminal to inspect the build error.'
+      : warning + '\nnpm run status'));
+    error.ownerAction = building ? 'build' : 'status';
+    error.ownerMessage = failed + (building ? 'Inspect the build error privately with' : warning);
+    throw error;
   }
   return result.stdout;
 }
 
-export async function startPrepared(review, completed) {
+export async function startPrepared(review, completed, { interactive = false } = {}) {
   if (review.missing.length || review.services.issue) return review;
   const { values } = settings();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
@@ -51,18 +56,32 @@ export async function startPrepared(review, completed) {
   run('build');
   completed.push('build');
   console.error('Starting Jobber and checking the services…');
-  let current;
   try {
     run('start');
     completed.push('start');
-    current = JSON.parse(run('status'));
+    return runningSetup(review, { interactive });
   } catch (error) {
     // The successful build can differ from the review. Child output is
     // private, so preserve the new model check even if a service failed.
     error.modelReadiness = await modelReadiness(modelSettingsReport(values.models));
     throw error;
   }
+}
+
+// Only an approved live check or startup reaches this path. Keep the raw
+// receipt and the heartbeat payload private. See docs/storage.md#review-and-resume-setup.
+export function runningSetup(review, { interactive = true } = {}) {
+  const current = JSON.parse(run('status'));
   const checked = { ...review, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  if (interactive) {
+    const wake = current.dailyWakeUp;
+    checked.live = {
+      eve: current.eve?.healthy, hindsight: current.hindsight?.healthy, postgres: current.postgres?.running,
+      scheduler: current.scheduler?.running && current.scheduler.lifecycle?.state === 'ready',
+      pendingBuild: current.pendingBuild, heartbeat: wake?.status, missingPreferences: wake?.code === 'missing_preferences',
+      timing: wake?.schedule?.expression, nextRun: wake?.nextRun,
+    };
+  }
   const withRepairs = message => [message, softwareAdvice(current)].filter(Boolean).join('\n');
   if (current.dailyWakeUp?.code === 'missing_preferences')
     return { ...checked, status: 'incomplete', next: withRepairs(current.dailyWakeUp.reason) };
