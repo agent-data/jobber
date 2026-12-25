@@ -48,7 +48,12 @@ export async function operateTerminal(operation, options, baseUrl, authorization
   });
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
-    console.error(failure?.error ?? `Session unavailable. Check ${command('status')} and your session ID.`);
+    // Jobber’s session route returns 410 for ended sessions and 409 for
+    // incompatible Eve releases. Only the current shell knows how to return.
+    if (options.sessionId && (response.status === 410 || response.status === 409)) {
+      const reason = response.status === 410 ? 'This session has ended.' : 'This session belongs to an incompatible Eve version.';
+      console.error(reason + ' To start a new conversation, run\n' + command('connect'));
+    } else console.error(failure?.error ?? `Session unavailable. Check ${command('status')} and your session ID.`);
     process.exitCode = 1;
     return;
   }
