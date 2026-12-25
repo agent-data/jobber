@@ -127,12 +127,9 @@ if [[ $1 == --jobber ]]; then
     stop "Check the selected application and private home in $record."
   shift
   if [[ $# != 1 || $1 != setup ]]; then
-    export JOBBER_ENTRY="$app/scripts/jobber"
-    if [[ $lookup == /* && $lookup -ef $entry ]] && cmp -s "$entry" "$JOBBER_ENTRY"; then
-      export JOBBER_ENTRY=jobber
-    fi
     cd -- "$app"
     . scripts/setup-runtime.sh
+    select_entry
     run_jobber "$@"
   fi
 fi
@@ -153,6 +150,7 @@ if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downlo
 elif ! is_jobber "$app"; then
   stop "Check $app or run bash setup.sh in your existing Jobber folder."
 elif [[ -n $previous || -n $commit ]]; then
+  [[ -f $app/scripts/jobber ]] || offer=skip
   confirm 'Continue with this installation?' command
 fi
 mkdir -p "$base" "$home"

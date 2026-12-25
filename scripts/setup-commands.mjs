@@ -1,6 +1,9 @@
 import { resolve } from 'node:path';
 
+// Bash single quotes cannot contain a quote. Close, escape it and reopen.
+// https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+
 // The installer checks the incoming PATH before restoring private tools.
 // Only fixed command names and validated option values belong in these hints.
 const entry = process.env.JOBBER_ENTRY;
@@ -11,8 +14,6 @@ export function command(operation, options = '', silent = false) {
 }
 
 // Keep the same installer, checkout and private home even outside the project.
-// Bash single quotes cannot contain a quote. Close, escape it and reopen.
-// https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html
 export function ownerCommand(home, operation = 'setup') {
   if (entry) return command(operation);
   const app = resolve(import.meta.dirname, '..');

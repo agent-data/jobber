@@ -21,6 +21,19 @@ check_runtime() {
   npm_version=$(npm --version 2>/dev/null) && [[ $npm_version == [0-9]* ]]
 }
 
+# Reuse only this release’s locator. A renamed, edited or shadowed file
+# never becomes the short command in setup or recovery hints.
+select_entry() {
+  export JOBBER_ENTRY="$app/scripts/jobber"
+  if [[ -f $entry && -x $entry && ! -L $entry ]] && cmp -s "$entry" "$JOBBER_ENTRY"; then
+    if [[ $lookup == /* && $lookup -ef $entry ]]; then
+      export JOBBER_ENTRY=jobber
+    else
+      export JOBBER_ENTRY="$entry"
+    fi
+  fi
+}
+
 # Plain setup can repair Node or packages. Flags go straight to Jobber’s
 # parser so structured setup and one-shot output stay free of prompts.
 run_jobber() {

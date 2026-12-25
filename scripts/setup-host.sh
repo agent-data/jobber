@@ -52,7 +52,6 @@ if ! base_ready; then
   base_ready || stop 'Check the installed packages and Eve patch before retrying.'
   echo 'Base packages and Eve patch verified.' >&2
 fi
-export JOBBER_ENTRY="$app/scripts/jobber"
 if [[ $offer == pending ]]; then
   printf 'Add the jobber command at %s for this account? [y/N] ' "$entry" >&2
   if IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]]; then
@@ -60,19 +59,13 @@ if [[ $offer == pending ]]; then
   fi
 fi
 if [[ $offer == add ]]; then
-  node scripts/install-command.mjs "$entry" || echo 'Could not add the jobber command. Using the checkout instead.' >&2
+  node scripts/install-command.mjs "$entry"
 fi
-if [[ -f $entry && -x $entry ]] && cmp -s "$entry" "$JOBBER_ENTRY"; then
-  lookup=$(PATH="$owner_path" command -v jobber || true)
-  if [[ $lookup == /* && $lookup -ef $entry ]]; then
-    export JOBBER_ENTRY=jobber
-  else
-    export JOBBER_ENTRY="$entry"
-    if [[ -z $lookup ]]; then
-      echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
-    fi
-  fi
-elif [[ -n $lookup || -e $entry || -L $entry ]]; then
+lookup=$(PATH="$owner_path" command -v jobber || true)
+select_entry
+if [[ $JOBBER_ENTRY == "$entry" && -z $lookup ]]; then
+  echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
+elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; then
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi
 printf 'Check Jobber from any folder with\n%q status\n' "$JOBBER_ENTRY" >&2

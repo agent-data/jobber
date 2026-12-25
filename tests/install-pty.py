@@ -15,6 +15,10 @@ import tempfile
 import termios
 import time
 
+# Isolate a contributor's existing jobber command from the empty-home checks.
+# Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
+os.environ["PATH"] = os.pathsep.join(folder for folder in os.get_exec_path()
+                                    if folder and not shutil.which("jobber", path=folder))
 checkout = Path(__file__).resolve().parents[1]
 cache = subprocess.check_output(["npm", "config", "get", "cache"], text=True).strip()
 wizard = ("Provider connection",)
@@ -102,6 +106,9 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"Fresh {executable} finds the selected private home outside the application.")
 
     assert "jobber setup" in state["modelSettings"]["next"]
+    full = owner / ".local/bin/jobber"
+    direct = shell(owner, shlex.quote(str(full)) + " --help", path="/usr/bin:/bin:/usr/sbin:/sbin")
+    assert str(full) in direct.stdout and "npm run" not in direct.stdout
     for command in ["jobber", 'jobber --print "one message"', "jobber usage --session ID"]:
         failed = shell(owner, command, path=fresh_path, code=1)
         assert not failed.stdout and failed.stderr.strip().endswith("jobber setup"), failed.stderr
@@ -116,7 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "--repair" in json.loads(options.stdout)["options"] and "npm run" not in options.stdout
     repair = terminal(owner, "jobber setup --software-only", [(("Which features",), "\x1b")], PATH=fresh_path)
     assert repair.strip().endswith("jobber setup --software-only")
-    print("One-shot, resume and optional software repair use the same entry.")
+    print("One-shot and resume help plus optional software repair use the same entry.")
 
     # Reopen without the original Node, npm or uv directory in PATH.
     tools = owner / "utilities"
@@ -201,7 +208,7 @@ for conflict in ["elsewhere", "file", "dangling link"]:
             assert other.is_symlink()
         if conflict == "elsewhere":
             assert not target.exists()
-        print("The full command works without changing the shell or existing " + conflict + ".")
+        print(f"Full command works and preserves the conflict ({conflict}) and shell settings.")
 
 # Resolve exactly the local candidate as the preview. The only substitution
 # in the downloaded script is the raw-file origin, served from disk here.
