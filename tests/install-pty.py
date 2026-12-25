@@ -93,3 +93,44 @@ with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=check
     output = terminal(owner, manual, [], JOBBER_HOME="alias/private")
     assert "outside" in output and not list(Path(inside).iterdir())
     print("A private home inside the checkout is refused, even through a link.")
+
+# Resolve exactly the local candidate as the preview. The only substitution
+# in the downloaded script is the raw-file origin, served from disk here.
+# https://git-scm.com/docs/git-config#Documentation/git-config.txt-urlltbasegtinsteadOf
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    owner = root / "user"
+    owner.mkdir()
+    source = root / "source.git"
+    remote = "https://github.com/agent-data/jobber.git"
+    rewrite = dict(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{source.as_uri()}.insteadOf",
+                   GIT_CONFIG_VALUE_0=remote)
+    local = dict(HOME=str(owner), GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file",
+                 PATH=os.environ["PATH"])
+
+    def git(directory, *args):
+        return subprocess.check_output(["git", "-C", directory, *args], env=local).strip()
+
+    revision = git(checkout, "rev-parse", "HEAD").decode()
+    ref = "refs/heads/codex/apt584-preview"
+    git(root, "init", "-q", "--bare", str(source))
+    git(source, "fetch", "-q", "--no-tags", "--depth=1", checkout.as_uri(), f"{revision}:{ref}")
+    raw = root / revision
+    raw.mkdir()
+    (raw / "setup.sh").write_bytes(git(source, "show", f"{revision}:setup.sh") + b"\n")
+    bootstrap = root / "install.sh"
+    url = b"https://raw.githubusercontent.com/agent-data/jobber"
+    program = (checkout / "install.sh").read_bytes()
+    bootstrap.write_bytes(program.replace(url, root.as_uri().encode()))
+    command = f"set -o pipefail && curl -qfsS {bootstrap.as_uri()} | bash"
+
+    # Compatible dependencies already present. Leave package installation
+    # to the host-preparation tests. No network or owner credentials.
+    (root / "node_modules").symlink_to(checkout / "node_modules")
+    app = owner / ".jobber" / "app"
+    download = [(("Application folder",), "\r"), (("Download",), "y\r")]
+    output = terminal(owner, command, [*download, *cancel], **rewrite)
+    assert str(app) in output and "Setup cancelled" in output
+    assert git(app, "rev-parse", "HEAD").decode() == revision
+    assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
+    print("Piped installer reaches the checkout wizard at the selected preview commit.")
