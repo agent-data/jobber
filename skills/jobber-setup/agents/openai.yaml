@@ -1,4 +1,4 @@
 interface:
   display_name: "Jobber Setup"
-  short_description: "Set up and configure local Jobber interactively"
-  default_prompt: "Use $jobber-setup to help me set up Jobber locally. Inspect my existing setup and guide me through the choices."
+  short_description: "Get the terminal command to set up or resume Jobber"
+  default_prompt: "Use $jobber-setup to give me the setup command for the computer where I’ll run Jobber. I’ll enter secrets in my own terminal."
