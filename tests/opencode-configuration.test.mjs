@@ -8,6 +8,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+test('the base installation loads the delivery worker without the OpenCode client', async () => {
+  assert.throws(() => import.meta.resolve('@opencode-ai/sdk/v2/client'), { code: 'ERR_MODULE_NOT_FOUND' });
+  const { startNotifications } = await import('../notifications/worker.mjs');
+  assert.equal(typeof startNotifications, 'function');
+});
+
 test('normal configuration retains an explicitly selected OpenCode session', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-opencode-config-'));
   const run = (...args) => spawnSync(process.execPath, ['scripts/jobber.mjs', ...args], {

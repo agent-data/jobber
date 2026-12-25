@@ -8,13 +8,27 @@ Use an existing Linq account, API key and assigned number. Linq processes phone 
 
 ## Prepare the line
 
+Ordinary setup offers the Linq CLI when Jobber will run a local listener. Several lines can share that tool. Each keeps its own registration and direct chat. An [existing signed webhook](#manual-listeners) alone needs no CLI.
+
 Use a line you control. Setup reuses the saved [assigned line](https://docs.linqapp.com/channel/imessage/api/resources/phone_numbers/methods/list/), selects the sole line or asks you to choose privately. For setup with a coding assistant you can save the line first with `npm run setup -- --credential JOBBER_LINQ_LINE` in your own terminal. Include the plus sign and country code.
 
-For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), register your phone as a contact first. Jobber does not purchase lines, sign in to a Linq profile or add contacts.
+For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), check the contact list first, even if you run your own webhook. Jobber leaves account sign-in and contact changes to you.
 
-1. Use the Linq CLI profile for the same account in your own terminal. Check any profile or token overrides. Run `node_modules/.bin/linq phonenumbers` from the checkout to confirm the line.
-2. Run `node_modules/.bin/linq contacts list`. If your phone is absent and you want to register it, run `node_modules/.bin/linq contacts add PHONE`. Replace `PHONE` with your international number. This command exposes that number to local command history and process inspection.
-3. Check the contact list again. The [contact commands](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/contacts/add.ts) require an authenticated shared-line profile with organization details. A registered contact must text the shared line first. Review who is eligible before connecting it to Jobber.
+1. Run `npm run setup` and choose **Prepare software only for a private Linq or OpenCode check**, then **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
+2. In your own terminal at the checkout root, set `LINQ_CLI` to the [verified command](../optional/README.md#how-preparation-works) below. Keep this terminal open for the following steps.
+
+   ```sh
+   LINQ_CLI=optional/linq/current/node_modules/@linqapp/cli/bin/run.js
+   ```
+
+3. Check profile and token overrides. Use the profile for the same account. If needed, run `node "$LINQ_CLI" login` and [enter the token at the prompt](https://github.com/linq-team/linq-cli/blob/829bd720e661589bfe603b24a10395eab0d521b3/src/commands/login.ts). Confirm the assigned line and check for your phone. The [contact commands](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/contacts/add.ts) require an authenticated shared-line profile with organization details.
+
+   ```sh
+   node "$LINQ_CLI" phonenumbers
+   node "$LINQ_CLI" contacts list
+   ```
+
+4. If you want to register a missing phone, run `node "$LINQ_CLI" contacts add PHONE`. Replace `PHONE` with the number including the plus sign and country code. The number can appear in command history and process listings. Check the list again. A registered contact must text the shared line first.
 
 ## Choose your direct chat
 
@@ -37,12 +51,13 @@ Only the API key can be shared by default. To use a different account, save its 
 
 ## Start, stop and restart
 
-`npm run start` reuses the saved build and starts one listener per managed line. A second start reuses a running instance. `npm run stop` stops forwarding and checks removal of each owned subscription. The next start obtains fresh signing secrets and keeps existing chat selections. Closing a terminal chat leaves Jobber running.
+`npm run start` reuses the saved build and tries to start one listener per managed line. A second start reuses a running instance. `npm run stop` stops forwarding and checks removal of each owned subscription. The next start obtains fresh signing secrets and keeps existing chat selections. Closing a terminal chat leaves Jobber running.
 
 Keep the computer and services running. Eve needs the listener’s secret before startup. Messages during this interval or downtime can be missed. [Linq’s retry guarantees](https://docs.linqapp.com/channel/imessage/guides/webhooks/#delivery-guarantees) stop at the relay. A connected listener or acknowledged webhook cannot confirm a visible reply. The [notification sender](../notifications/LINQ.md) separately tracks outbound attempts and receipts.
 
 | Observation | Action |
 | --- | --- |
+| The CLI is missing or needs repair | [Prepare software only](channels.md#prepare-optional-software) for **Receive messages with a local Linq listener**. Check `software.filesVerified` on the line. A running listener may still be connected. If it failed to start, stop and restart after repair. Check outbound updates separately. |
 | A private input is missing | Use the credential command above with the reported name. Repair that connection. |
 | A listener stops or reports `target_update_failed` | Check the network, that connection under `linqStatus` in `npm run status` and `JOBBER_HOME/logs/linq.log` privately. Stop before restarting. |
 | Stop cannot verify removal | Keep the private receipts. Restore the original key and connectivity. Repeat `npm run stop`. Jobber withholds a replacement listener on that line while cleanup remains unresolved. |
@@ -70,7 +85,7 @@ Eligible senders retain their own identity and native thread, including in group
 
 ## Listener ownership
 
-Jobber modifies [Linq CLI 2.8.0](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/webhooks/listen.ts) under its [Apache 2.0 license](https://github.com/linq-team/linq-cli/blob/v2.8.0/LICENSE). Standard CLI output includes the signing secret even in JSON mode. The [managed-mode patch](../patches/linq-cli/@linqapp+cli+2.8.0.patch) uses a private [Node IPC channel](https://nodejs.org/api/child_process.html#optionsstdio) instead. Installation and listener launch verify the pinned version, patch and installed file. If verification fails, run `npm run apply-patches`.
+Jobber modifies [Linq CLI 2.8.0](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/webhooks/listen.ts) under its [Apache 2.0 license](https://github.com/linq-team/linq-cli/blob/v2.8.0/LICENSE). Standard CLI output includes the signing secret even in JSON mode. The [managed-mode patch](../patches/linq-cli/@linqapp+cli+2.8.0.patch) uses a private [Node IPC channel](https://nodejs.org/api/child_process.html#optionsstdio) instead. [Optional preparation](../patches/README.md#normal-installation) and listener launch verify the pinned version, patch and installed file before registration. If verification fails, follow the [listener repair steps](#start-stop-and-restart).
 
 The CLI waits for Jobber to record process ownership. It requests `message.received`, `reaction.added` and `reaction.removed` on the [selected line](https://docs.linqapp.com/channel/imessage/guides/webhooks/subscriptions/#filtering-by-phone-number) with automatic creation retries disabled. It passes the fresh secret once to the launcher for Eve, keeps its own copy for native signature checks and forwards to the resolved loopback port. The listener uses an isolated profile directory and ignores normal output. The scheduler receives the API key for sending. The signing secret stays out of its environment, arguments and receipts. Codex and OpenClaw child processes receive their own channel settings without the Linq key or scheduler credentials. Same-account access to local processes remains sensitive.
 

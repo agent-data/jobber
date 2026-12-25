@@ -1,6 +1,6 @@
 # OpenCode native notification contract
 
-The [optional project](../optional/opencode/package.json) pins `@opencode-ai/sdk` to OpenCode **1.18.18**.
+The [optional project](../optional/opencode/package.json) pins the client `@opencode-ai/sdk` to **1.18.18**.
 Its client-only `/v2/client` export ships in V1 and exposes the ordinary `client.session` methods.
 [Eve MCP callers](https://eve.dev/docs/channels/mcp#invoke-the-agent) and worker startup need no delivery client.
 
@@ -11,6 +11,12 @@ on every open. This costs a local check but picks up repairs without restarting 
 The opener checks [cancellation](https://nodejs.org/download/release/v26.14.0/docs/api/globals.html#abortsignalthrowifaborted)
 before and after loading, then verifies ownership with `session.get`. For a private check, close the
 returned handle without submitting anything. A missing client blocks that operation before host access.
+
+## Check the server
+
+Jobber installs no OpenCode server. Check the existing host separately before using it for updates. For `opencode serve` installations managed by npm, pnpm or Bun, the [V1 server advisory](https://github.com/anomalyco/opencode/security/advisories/GHSA-632h-h47v-g4x4) lists `opencode-ai` from 1.14.30, including 1.18.18, with the fix in 1.18.22. The separate [V2 advisory](https://github.com/anomalyco/opencode/security/advisories/GHSA-6rrh-crf8-pfvx) covers `@opencode/cli` 2.0.0 through versions before 2.2.6.
+
+Resolve affected versions with the owner. A security fix alone does not establish session compatibility. The [V2 network client](https://opencode.ai/docs/build/client) is a different package. Verify the actual host and session before binding.
 
 ## Ingress, owner, and selection
 
@@ -23,7 +29,7 @@ saves the message and parts before returning, without entering the model loop.
 Jobber uses the explicit owning URL, directory, optional workspace and session ID.
 The [client routing](https://github.com/anomalyco/opencode/blob/31406ccc51b4bd2a4e1e086b2bcaa5f7f804f26d/packages/sdk/js/src/v2/client.ts)
 keeps GET scope in query parameters. The adapter checks returned owner fields.
-It neither launches a server nor edits host configuration. A separate server would own different sessions.
+It neither launches a server nor edits host configuration. A separate server does not establish ownership of the intended session.
 
 [Native Basic authentication](https://github.com/anomalyco/opencode/blob/31406ccc51b4bd2a4e1e086b2bcaa5f7f804f26d/packages/web/src/content/docs/server.mdx#authentication)
 uses the configured password and optional username, whose native default is `opencode`.
@@ -59,7 +65,7 @@ This follows the [idempotent retry distinction](https://aws.amazon.com/builders-
 a correlation ID does not make an operation idempotent. OpenCode mints its own message ID.
 Cancellation uses the native SDK request signal. It cannot retract an already persisted message.
 
-SDK1.18.18's public factory installs
+SDK 1.18.18's public factory installs
 [`wrapClientError`](https://github.com/anomalyco/opencode/blob/31406ccc51b4bd2a4e1e086b2bcaa5f7f804f26d/packages/sdk/js/src/error-interceptor.ts#L14-L48).
 With `throwOnError`, decoded API failures become an Error whose cause holds `body` and
 `status`. Every adapter request retains those two fields as `nativeEvidence` before

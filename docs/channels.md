@@ -8,14 +8,32 @@ Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Any
 
 On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `npm run status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
 
+## Prepare optional software
+
+For ordinary setup, choose **Set up or change Jobber**. Setup includes software for managed Linq lines and saved OpenCode receivers in the download review. Use **Choose additional software for Linq or OpenCode** to request another check. Each tool appears once, even for multiple accounts.
+
+| What you want to do | What Jobber needs |
+| --- | --- |
+| Check [shared-line contacts](linq.md#prepare-the-line) or have Jobber receive messages with a local listener | Linq CLI |
+| Verify an existing [OpenCode session for updates](../skills/jobber-setup/references/opencode-notifications.md) or deliver to it | OpenCode delivery client |
+| Use the terminal, Telegram, MCP (including OpenCode), A2A or an [existing signed Linq webhook](linq.md#manual-listeners) alone | Neither tool |
+
+**Before connecting an account or to repair a tool**, run `npm run setup` in the same checkout. Choose **Prepare software only for a private Linq or OpenCode check**. Select the tasks, review what Jobber can reuse and approve any missing downloads. You can do this while Jobber runs. [Assisted setup](../skills/jobber-setup/references/local-setup.md#prepare-software-only) offers the same check.
+
+Follow the private next step for each task. Preparing software leaves services, settings, accounts and destinations alone. Disconnecting keeps the software for reuse. Reusing it grants no access. Builds, startup, status, scheduled work and delivery retries never install these tools.
+
 ## Check each connection
+
+Conversation and delivery checks can use models and incur charges.
 
 1. After starting, find every selected name under `connections` in `npm run status`. Compare `conversation`, `delivery` and `next` with the [connection guide](../README.md#conversation-channels). Stopped status shows your saved choices. Running status describes the active setup. Each [child process](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options) inherits its own environment. The launch receipt records required and missing receiver credential names only. Both Eve and the worker need the input. An older receipt without this information reports `unknown`. Restart after changing credentials. A missing listener can leave other connections and the scheduler working.
 2. For an approved conversation check, ask a short question in the intended chat and continue it there. A [phone conversation](phone-presentation.md) can show progress during longer work. Background posts can arrive after the answer.
 3. Ask Jobber which [update destinations](../notifications/DESTINATIONS.md) it can use. The separate `destinations` list in setup describes configured host receivers. It can be empty even when an interactive terminal, selected Linq chat or paired Telegram chat is available. A group conversation does not become a private destination.
 4. When you want to check delivery, choose one established destination. Look for the actual update there and check the other chats for duplicates. Ask a follow-up about the finding. If it fails, [trace the saved update](../skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before requesting another send.
 
-These checks can use models and incur charges. To change one connection, stop Jobber, reopen setup and choose **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
+For a local Linq line or OpenCode receiver, check `software.filesVerified` on its entry in `connections` or `destinations`. This [file check](../optional/README.md#start-status-and-recovery) is independent of the running listener and receiver credentials. Follow `software.next` for a repair. Check outbound delivery separately if an incoming listener fails.
+
+To change one connection, stop Jobber, reopen setup and choose **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
 
 ## Native extensions
 

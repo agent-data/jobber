@@ -8,7 +8,7 @@ The implemented endpoint uses protocol `2026-07-28` and the beta `io.modelcontex
 Inspect the selected host's documented Events discovery, push subscription, cursor storage, duplicate handling, and model reaction.
 Check that the host can retain a cursor across restarts. Resolve an unsupported consumer before promising replay.
 
-OpenCode 1.18.18 uses its separate native adapter. Inspected OpenCode V2 watches can skip older, oversized, or failed events.
+Jobber has a separate [OpenCode V1 session adapter](opencode-notifications.md). Inspected OpenCode V2 watches can skip older, oversized, or failed events.
 That V2 path does not qualify Jobber's full-original replay requirement. This setup does not upgrade OpenCode.
 
 **Continue when:** The actual consumer supports this protocol and durable subscription state.

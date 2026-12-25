@@ -8,7 +8,25 @@ Find the [existing installation](../SKILL.md#inspect-the-installation) first. Ke
 
 Check the operating system, architecture, Git, Node.js 24 or later on a POSIX host, npm (tested with 11) and `uv --version` for the standard Python path. Compare the [tested platforms](../../../README.md#install-the-preview) and [installation size](../../../docs/storage.md#installation-size) before downloading anything. Distinguish package compatibility from a tested launch. Allow room for the environment and caches. Retained files alone cannot predict transfer or peak disk use.
 
-Run `npm ci --include=dev` in a fresh checkout. It [replaces dependencies](https://docs.npmjs.com/cli/v11/commands/npm-ci/#description) and [applies both patches](../../../patches/README.md#normal-installation). Keep a compatible installation. Before replacing dependencies, confirm the release and lockfile and obtain approval to stop the selected service.
+Run `npm ci --include=dev --no-audit` in a fresh checkout. It [replaces the base dependencies](https://docs.npmjs.com/cli/v11/commands/npm-ci/#description) and [applies the Eve patch](../../../patches/README.md#normal-installation). Keep a compatible installation. Before replacing dependencies, confirm the release and lockfile and obtain approval to stop the selected service.
+
+## Prepare software only
+
+For a check before connecting or a repair, choose only the requested features. Run this review with one `--feature` per task. It works while Jobber runs and leaves settings, credentials, services and accounts alone.
+
+```sh
+npm run --silent setup -- --json --software-only --feature linq-contacts
+```
+
+| Feature from `featureChoices` | Private next step |
+| --- | --- |
+| `linq-contacts` | The owner checks [shared-line contacts](linq.md) before setup. |
+| `linq-listener` | The owner chooses the [line and direct chat](linq.md) or checks a failed local listener. |
+| `opencode-updates` | Verify the [existing receiving session](opencode-notifications.md) privately before saving it. OpenCode callers alone need no client. |
+
+Check `software[].ready` for reuse and `software[].features` for the tasks sharing each tool. For `needs-install`, explain `downloads`. After approval, add only `--install` to the same command. Keep `--apply`, account options and `--start` for ordinary setup.
+
+Read the single JSON result even on failure. Check `completed` and `next`, resolve the reported issue and repeat the review with the same features. At `software-ready`, give the owner each feature’s `next` step. Only local software has been verified. A failed listener still needs a [restart](linq.md#start-stop-and-restart).
 
 ## Create personal configuration
 
@@ -18,7 +36,7 @@ Review without writing.
 npm run --silent setup -- --json
 ```
 
-Use `npm run --silent setup -- --help` for options. Keep `--json` on every review. Adding an action can change state. Supplying just provider and model without `--json` [writes contributor settings](../../../docs/storage.md#review-and-resume-setup).
+Use `npm run --silent setup -- --help --json` for options. Keep `--json` on every review. Adding an action can change state. Supplying just provider and model without `--json` [writes contributor settings](../../../docs/storage.md#review-and-resume-setup).
 
 - Compare `host.checkout` and `host.home` with the intended installation. Review reports this checkout and the local runtime record. Before changing an existing installation, have the owner check `npm run status` privately. It can contact external memory. If available, `appRoot` identifies the last launch folder, even after a stop.
 - Inspect `status`, `missing`, `completed` and `next`. Read `guidance`, `choices`, `services` and `notices` before requesting credentials. Explain [who can use local tools](../../../docs/channels.md#choose-connections), where data goes and who charges for each choice. Address any `services.issue`.
@@ -40,6 +58,8 @@ npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --ch
 ```
 
 For [Telegram](../../../docs/telegram.md#assistant-assisted-setup), include a receiving mode per bot in both review and apply, or leave it pending. For [Linq](linq.md), review each line and intended direct chat privately.
+
+Review `featureChoices` and `software` alongside the proposed connections. Ordinary setup automatically includes local Linq listeners and retained OpenCode receivers. Keep an owner-managed signed webhook separate. Include [additional features](#prepare-software-only) with repeated `--feature` flags on the review and apply commands. These requests last one command. `software` lists only requested tools. `downloads` combines missing tools with `services.install`.
 
 Keep each new `--channel` and its selected receiving mode through the first approved `--apply`. Entering credentials alone leaves the selection unsaved. Use `--repair ID` to revisit a saved connection or `--remove ID` to remove a selection. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Remove an assistant’s registration in its host separately. A copied owner password stays valid.
 
@@ -84,7 +104,7 @@ If interrupted, repeat only that command. It checks existing permission first, s
 
 ## Prepare the installation
 
-If resuming a pending memory sign-in, follow the [private sign-in step](#choose-memory) directly. To save changes when `status` is `review`, confirm the choices, downloads and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). Repeat the review command with the same options and `--apply`. This can check external accounts. It saves settings and adds an editable `notification-preferences.md` file in the workspace if missing. Preserve edits and deliberate empty files.
+If resuming a pending memory sign-in, follow the [private sign-in step](#choose-memory) directly. To save changes when `status` is `review`, confirm the choices, downloads and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). With Jobber stopped, repeat the review command with the same options and `--apply`. Before download approval, setup can save settings and credentials, create a missing `notification-preferences.md` file in the workspace and check Telegram. Declining downloads leaves completed changes in place. Linq lookup can follow installation. Preserve edits and deliberate empty files.
 
 If setup identifies custom destinations, let the user check them privately. Include `--accept-endpoints` with both preparation and startup only after explicit approval.
 
@@ -93,13 +113,13 @@ If setup identifies custom destinations, let the user check them privately. Incl
 | `needs-input` | Resolve the named inputs. Repeat the review with the intended choices. |
 | `needs-confirmation` | Check the reported destinations before allowing access. |
 | `stop-required` | Identify the running instance. Stop it with `npm run stop` after approval. |
-| `needs-install` | Review the listed downloads. After approval, use the reported `--apply --install` command including any connection options. It reuses saved choices and compatible software. |
+| `needs-install` | After approval for all `downloads`, follow the reported `--apply --install` command. Keep any `--repair`, `--feature` and approved endpoint flags. Setup reuses compatible software. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |
 | `needs-preparation` | Review again and finish preparation before startup. |
 | `needs-memory-login` | Complete [private memory sign-in](#choose-memory). Keep completed installation and pairing. |
 | `prepared` | Check memory, credentials and each connection’s next action. Optional lines or bots can still be pending. |
 
-After interruption, [review again](#create-personal-configuration). `completed` covers the current command. Reuse saved choices and repeat unsaved options. Check [uncertain registrations](../../../docs/linq.md#listener-ownership) before retrying. Keep progress on stderr separate from the JSON result.
+After interruption, [review again](#create-personal-configuration). `completed` covers the current command. Reuse saved choices. Repeat unsaved options and explicit features. Leave completed removals out of the retry. Check [uncertain registrations](../../../docs/linq.md#listener-ownership) before retrying. Keep progress on stderr separate from the JSON result.
 
 On first start, pg0 [extracts bundled PostgreSQL](../../../docs/storage.md#installation-size). Managed Hindsight may download retrieval models. Explain disk, RAM, network and provider costs before continuing.
 
@@ -111,7 +131,7 @@ After separate approval, build and start from saved settings. Starting can resum
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connections` individually. The `destinations` list covers assistant receivers. Direct chats can receive updates even with an empty list. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connections` individually. The `destinations` list covers assistant receivers. Direct chats can receive updates even with an empty list. A pending listener or missing delivery client can coexist with a healthy scheduler. Follow the [software repair guidance](troubleshooting.md) for the affected entry. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
 
 Check [model readiness](../../../docs/model-controls.md#check-a-model-or-repair-a-blocked-choice) during review and after startup. In `modelReadiness`, check `main` (including scheduled work), `deep` and `quick` for this checkout. Before the first build, expect `pending-build` for main and deep. Follow the affected role’s `next` action. Resolving a model or creating the quick review adapter leaves account access and actual inference unverified.
 

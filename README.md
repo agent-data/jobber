@@ -49,21 +49,23 @@ Model providers receive prompts and tool context. Hindsight receives conversatio
 
 **With an assistant**, use the request above. To use an exact version, substitute a [permanent link to its README](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files) or give the assistant your existing folder. Sign in, enter keys and pair accounts yourself in a private terminal or provider app. Keep those details out of assistant chat and assistant-controlled terminals.
 
-**By yourself**, [download the source for this revision](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) to a folder you’ll keep. Open a terminal in that new folder. [Installation](https://docs.npmjs.com/cli/v11/commands/npm-ci/) replaces `node_modules` and applies Jobber’s patches. The second command opens the wizard.
+**By yourself**, [download the source for this revision](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) to a folder you’ll keep. Open a terminal in that new folder. [Installation](https://docs.npmjs.com/cli/v11/commands/npm-ci/#description) replaces the base `node_modules`, downloads missing packages and applies Jobber’s Eve patch. The second command opens the wizard.
 
 ```sh
-npm ci --include=dev
+npm ci --include=dev --no-audit
 npm run setup
 ```
 
-Both methods walk you through the same choices.
+In the wizard, choose **Set up or change Jobber**. Both methods walk you through the same choices.
 
 1. Choose a provider and model. Search, refresh the list or enter an exact ID. The main model handles conversation, scheduled work and both review modes by default.
-2. Choose all the connections you want. Terminal alone is enough. Review access, the time zone, memory service and downloads before you approve preparation.
+2. Choose all the connections you want. Terminal alone is enough. Review access, the time zone, memory service and downloads before saving. Setup asks for download approval after saving your choices.
 3. Check the memory model after preparation. If it uses ChatGPT, finish [Hindsight’s separate sign-in and plan authorization](docs/managed-memory.md#sign-in-to-chatgpt-for-memory). Approve building and starting Jobber when ready. Startup can resume scheduled work and pending deliveries.
 4. Run `npm run status` privately. Check the services, [models](docs/model-controls.md#check-a-model-or-repair-a-blocked-choice), heartbeat and [each connection](docs/channels.md#check-each-connection). Try the [first request](#why-jobber-exists) in your chosen chat and ask about a posting it finds.
 
 ## Conversation channels
+
+The base includes the Linq SDK for signed webhooks. Setup offers two [optional downloads](docs/channels.md#prepare-optional-software) when needed. The Linq CLI handles shared-line contact checks and local listening. The OpenCode delivery client lets Jobber check a session and post updates there. You can add either later. Calling Jobber from OpenCode over MCP needs neither.
 
 | Connection | How to start | Where updates can go |
 | --- | --- | --- |

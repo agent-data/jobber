@@ -22,10 +22,62 @@ Following [Corepack’s verification order](https://github.com/nodejs/corepack/b
 
 Both startup paths show the [review command](https://docs.npmjs.com/cli/v11/commands/npm-run/#description) when files need repair. An existing listener may still be running. If it failed to start, restart Jobber after repair. A listener failure alone leaves [outbound authorization](../notifications/DESTINATIONS.md) unchanged. Removing a receiver retains the shared installation. Restoring that exact receiver can allow [pending deliveries](../notifications/README.md) to resume. [Fixed tasks](https://eve.dev/docs/dynamic-schedules#prepare-payloads-and-destinations) keep their references. The [worker](../notifications/worker.mjs) checks current authority before loading a client and [reconciles uncertain OpenCode submissions](https://eve.dev/docs/patterns/durable-cross-channel-notifications#handle-ambiguous-delivery) against saved input.
 
+## Check all three projects
+
+Review these [three manifest locations](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#directories-or-directory) independently on dependency changes and before release. Following [OpenSSF’s component guidance](https://best.openssf.org/Simplifying-Software-Component-Updates#component-users), keep each lock reproducible and test the features that execute it.
+
+| Project | Clean installation and expected result |
+| --- | --- |
+| [Base (`/`)](../package.json) | [Contributor checks](../CONTRIBUTING.md#run-the-local-checks) verify the Eve patch, build, type check and exercise the base without either optional package. Confirm the Linq SDK remains present. |
+| [Linq (`/optional/linq`)](linq/package.json) | Prepare `linq-listener` through setup. Verify the separately [patched CLI](../patches/README.md#normal-installation) and cancellation before registration. |
+| [OpenCode (`/optional/opencode`)](opencode/package.json) | Prepare `opencode-updates` through setup. Confirm the [client-only import](../notifications/OPENCODE.md) and cancellation before host access. Review the receiving server separately. |
+
+### Verify the installations
+
+Use a disposable checkout and home with no account credentials. Run the base checks first. Keep installation scripts enabled. [`--no-audit`](https://docs.npmjs.com/cli/v11/commands/npm-ci/#audit) skips automatic audit submission while allowing package downloads. Inspect the lock and installed tree. Neither optional tool should be fetched or [resolvable from the base](https://nodejs.org/download/release/v26.14.0/docs/api/esm.html#importmetaresolvespecifier). Review any native dependency hook warnings. For offline checks, use populated caches, [npm offline mode](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and separate network restrictions for scripts. Cached installs cannot measure cold download traffic.
+
+From the checkout root, review each feature separately. After approving its download, repeat that command with `--install`. Expect `software-ready`. Setup runs a clean install in a fresh directory when the tool is missing. Leave each `current` link and its target intact.
+
+```sh
+npm run --silent setup -- --json --software-only --feature linq-listener
+npm run --silent setup -- --json --software-only --feature opencode-updates
+```
+
+With both sets of archives cached, set `PG0_EXECUTABLE` to a working pg0 0.18.1 binary for the combined approval check. Allow native process inspection for the listener checks. Run the [explicit test files](https://nodejs.org/api/test.html#running-tests-from-the-command-line) and report skips separately.
+
+```sh
+node scripts/check-eve-patch.mjs
+node scripts/check-linq-patch.mjs
+node --test tests/optional-linq-listener.mjs
+node --test tests/optional-software.mjs
+```
+
+The [software checks](../tests/optional-software.mjs) exercise reuse, failed replacement, retry and status. Repeat the base install in the disposable checkout and review both features again. Expect reuse, empty `downloads` and unchanged active copies.
+
+For release checks, [vary platform and runtime](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations#about-matrix-strategies) on the same revision. Use fresh homes for the wizard and assisted paths on macOS and Linux. Exercise both installation orders and a [managed restart](../CONTRIBUTING.md#check-a-managed-restart). Record architecture, emulation, Node, npm, cache conditions, failures and skips. Keep [live conversations and delivery](../docs/channels.md#check-each-connection) separate.
+
+### Review dependencies
+
+**Offline inventory.** In each project directory, inspect the full lock and production dependencies separately. Start with no conflicting npm include or omit settings. [Lock-based listing](https://docs.npmjs.com/cli/v11/commands/npm-ls/#package-lock-only) describes the logical tree, including dependencies that might be absent on this platform.
+
+```sh
+npm ls --offline --package-lock-only --all --include=dev --json
+npm ls --offline --package-lock-only --all --omit=dev --json
+```
+
+**Registry audit.** Obtain separate approval before disclosing dependencies. [npm audit](https://docs.npmjs.com/cli/v11/commands/npm-audit/#audit-endpoints) submits package names and versions. The documented fallback can include the entire tree and environment metadata. [npm 11.21.3](https://github.com/npm/cli/blob/ae0528e68635c6bb921f851e9e6700e583f217a6/workspaces/arborist/lib/audit-report.js#L317-L353) uses the bulk endpoint and skips the request offline. An inventory or empty offline result cannot establish current advisory coverage.
+
+After approval, verify the registry and run each command independently online in each project directory. Keep all six reports and exit statuses [private](../.github/SECURITY.md). A [nonzero exit](https://docs.npmjs.com/cli/v11/commands/npm-audit/#exit-code) can indicate findings or a failed check. Distinguish those before counting.
+
+```sh
+npm audit --include=dev --json
+npm audit --omit=dev --json
+```
+
+Report full and production findings separately for each project. Record version, dependency path, advisory, severity source, affected platforms and operations, available fixes and compatibility checks. An optional dependency still affects its users. Mark unrun or failed checks as unknown. Review proposed fixes separately because [`npm audit fix` runs an install](https://docs.npmjs.com/cli/v11/commands/npm-audit/#description).
+
 ## What to review on upgrades
 
 - Commit each changed manifest and lock together. npm checks the [archive integrity](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages). Jobber compares both inputs and checks the [canonical location](https://nodejs.org/api/fs.html#fsrealpathsyncnativepath-options) and version of each locked package. [Node searches ancestor folders](https://nodejs.org/api/esm.html#resolution-algorithm-specification). A preview copy of `@oclif/core` can make an incomplete installation print the right version. Both locks currently contain only required registry packages. Revisit this check before adding optional packages, links or platform variants.
 - Verify the [entry hashes](https://nodejs.org/api/crypto.html#cryptohashalgorithm-data-options) against the reviewed packages. These checks cover selected files. They cannot detect every edit to a transitive dependency.
-- For Linq 2.8.0, check the [patch manifest](../patches/linq-cli-2.8.0.json) and run the local command's version check with [telemetry](https://github.com/linq-team/linq-cli#telemetry) and [update checks](https://github.com/sindresorhus/update-notifier#user-settings) off. For OpenCode 1.18.18, check the [ES module export](https://nodejs.org/api/packages.html#conditional-exports) for `./v2/client`. Its [file URL](https://nodejs.org/api/esm.html#urls) changes on replacement. Creating a client and checking the session methods requires no host connection.
-
-With base dependencies installed and both projects’ archives cached, run `node --test tests/optional-software.mjs` in an isolated checkout and home. Set `PG0_EXECUTABLE` to the installed pg0 0.18.1 binary to include the combined approval check with external memory. The [offline checks](../tests/optional-software.mjs) exercise reuse, missing dependencies and recovery after a failed replacement. They leave account verification and live delivery to separate checks.
+- For Linq 2.8.0, check the [patch manifest](../patches/linq-cli-2.8.0.json) and run the local command's version check with [telemetry](https://github.com/linq-team/linq-cli#telemetry) and [update checks](https://github.com/sindresorhus/update-notifier#user-settings) off. For OpenCode SDK 1.18.18, check the [ES module export](https://nodejs.org/api/packages.html#conditional-exports) for `./v2/client`. Its [file URL](https://nodejs.org/api/esm.html#urls) changes on replacement. Creating a client and checking the session methods requires no host connection.
