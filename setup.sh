@@ -3,6 +3,8 @@
 set -e
 unset CDPATH
 umask 077
+previous= saved= state= commit= download=
+[[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
@@ -23,6 +25,19 @@ folder() {
       stop "Check the drive and parent directory for $path."
     printf '%s/%s\n' "${parent%/}" "$(basename -- "$path")"
   fi
+}
+
+# Match the ownership and permission checks in scripts/setup-credentials.mjs
+# before writing even a location record. See docs/storage.md#private-input.
+check_private() {
+  local mode
+  [[ -e $1 || -L $1 ]] || return 0
+  case $OSTYPE in
+    darwin*) mode=$(stat -f %Lp "$1") ;;
+    *) mode=$(stat -c %a "$1") ;;
+  esac
+  [[ -d $1 && -O $1 && ! -L $1 && $mode == *00 ]] ||
+    stop "Use a private directory (700) owned by your account at $1."
 }
 
 is_jobber() {
@@ -53,6 +68,7 @@ remember() (
   trap - EXIT
 )
 
+check_private "$HOME/.jobber"
 base=$(folder "$HOME/.jobber")
 record="$base/installation"
 if [[ -e $record || -L $record ]]; then
@@ -63,12 +79,13 @@ if [[ -e $record || -L $record ]]; then
 fi
 home=${JOBBER_HOME-"${saved:-$base}"}
 [[ -n $home ]] || stop 'JOBBER_HOME must name a directory.'
-[[ ! -L $home && ! -L $HOME/.jobber ]] || stop 'Use the actual private home instead of a symbolic link.'
+[[ $home == /* ]] || home="$PWD/$home"
+check_private "$home"
 home=$(folder "$home")
 if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
   commit=$2
   app=${previous:-"$home/app"}
-  if [[ ! -n $previous ]]; then
+  if [[ -z $previous ]]; then
     printf 'Application folder [%s] (Enter to accept or type another path) ' "$app" >&2
     IFS= read -r choice || stop 'Setup stopped.'
     if [[ -n $choice ]]; then app=$(folder "$choice"); fi

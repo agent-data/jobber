@@ -203,3 +203,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert str(owner / ".jobber") in output and str(owner / "different") in output
     assert not (owner / "different").exists()
     print("Conflicting private homes are shown together before any switch.")
+
+with tempfile.TemporaryDirectory() as tmp:
+    owner = Path(tmp).resolve()
+    private = owner / ".jobber"
+    private.mkdir()
+    private.chmod(0o755)
+    output = terminal(owner, manual, [])
+    assert "700" in output and not list(private.iterdir())
+    print("Setup never stores paths in a shared private home.")
