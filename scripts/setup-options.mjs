@@ -1,4 +1,4 @@
-import { ownerCommand, reviewCommand, softwareCommand } from './setup-commands.mjs';
+import { command, ownerCommand, reviewCommand, softwareCommand } from './setup-commands.mjs';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 import { parseArgs } from 'node:util';
 
@@ -45,10 +45,10 @@ const descriptions = {
   'accept-endpoints': 'Approve reviewed custom destinations for this apply or start only.',
 };
 
-const helpCommand = 'npm run --silent setup -- --help';
+const helpCommand = command('setup', '--help', true);
 
 function showHelp(json) {
-  const examples = ['npm run setup', 'npm run setup -- --software-only', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
+  const examples = [command('setup'), command('setup', '--software-only'), reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
     softwareCommand(['linq-contacts'])];
   const notes = [
     'Use the wizard in your own terminal or add choices to the JSON review. Repeat ordinary choices with --apply to save.',
@@ -75,7 +75,7 @@ function action(values) {
   }
   if (values['memory-login']) {
     if (!terminal || !only('memory-login'))
-      throw new Error('Use npm run setup -- --memory-login alone in your private terminal.');
+      throw new Error(`Use ${command('setup', '--memory-login')} alone in your private terminal.`);
     return 'memory-login';
   }
   if (values.pair !== undefined) {
@@ -144,10 +144,10 @@ export async function setupCommand(args) {
       : error.code === 'ERR_MODULE_NOT_FOUND' ? 'Check installed dependencies. Follow the installation instructions in README.md.'
       : error instanceof SyntaxError ? 'Check the private settings and runtime JSON files before retrying.'
       : error.message;
-    const command = operation === 'usage' && args.length ? helpCommand : reviewCommand;
+    const fallback = operation === 'usage' && args.length ? helpCommand : reviewCommand;
     const next = wizardHome
       ? (error.ownerMessage ?? message) + '\n' + ownerCommand(wizardHome, error.ownerAction)
-      : message + '\n' + (error.resume ?? command);
+      : message + '\n' + (error.resume ?? fallback);
     if (json) console.log(JSON.stringify({ status: 'blocked', operation, completed, software: error.software, modelReadiness: error.modelReadiness, next }));
     else {
       if (error.modelReadiness) (await import('./model-readiness.mjs')).showModelReadiness(error.modelReadiness);

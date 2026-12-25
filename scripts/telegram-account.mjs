@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 // Keep private inputs out of both the reviewed snapshot and generated channel.
 // Node's environment names exclude "-". Escape "_" too, so work-bot and
 // work_bot never share credentials. https://nodejs.org/api/environment_variables.html
@@ -26,9 +27,9 @@ export function telegramReview({ id, telegram }, runtime, retained = true) {
   if (receiver) {
     const conversation = receiver.issue ? 'unavailable' : receiver.starting ? 'starting' :
       receiver.ready ? mode === 'poll' ? 'polling' : 'webhook configured, inbound unverified' : 'unavailable';
-    const next = receiver.issue ?? receiver.pairingIssue ?? (!receiver.ready ? 'Check npm run status and the private receiver log.' :
+    const next = receiver.issue ?? receiver.pairingIssue ?? (!receiver.ready ? `Check ${command('status')} and the private receiver log.` :
       receiver.paired ? 'Send a private message to check for a reply.' :
-      'In your private terminal run\nnpm run setup -- --pair ' + id);
+      `In your private terminal run\n${command('setup', '--pair')} ` + id);
     return { id, channel: 'telegram', mode, credentials, conversation, delivery: receiver.pairingIssue ? 'unknown' :
       receiver.paired ? 'paired, delivery unverified' : 'not established', next };
   }

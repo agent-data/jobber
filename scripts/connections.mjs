@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
 import { configuredDestinations, savedDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
@@ -165,12 +166,12 @@ export function connectionReview(settings, runtime, retained) {
       return { id, channel, url, conversation: url ? 'Jobber ready, host unverified' : 'selected',
         delivery: 'not established',
         next: url ? step + ' See docs/mcp.md for private registration and repair.'
-          : choice.prerequisite + ' After startup, run npm run status for the current address.' };
+          : choice.prerequisite + ` After startup, run ${command('status')} for the current address.` };
     }
     const terminal = channel === 'terminal';
     return { id, channel, conversation: terminal ? (runtime?.state === 'ready' ? 'available' : 'selected') : 'setup needed',
       delivery: terminal ? 'requires an active session' : 'not established',
-      next: terminal ? 'Run npm run connect after startup.' : choice.prerequisite };
+      next: terminal ? `Run ${command('connect')} after startup.` : choice.prerequisite };
   });
   const notifications = notificationSettings(settings.notifications);
   const destinations = savedDestinations(notifications).map(target => {
@@ -178,7 +179,7 @@ export function connectionReview(settings, runtime, retained) {
     if (target.kind === 'opencode')
       return { kind: target.kind, connectionId: target.connectionId, destination_ref: ref, legacy: notifications.destination === target,
         credentials: [], delivery: 'unavailable',
-        next: 'Direct OpenCode delivery was removed. Use MCP Events for new updates. Review removal with npm run --silent setup -- --json --remove-destination ' + ref };
+        next: `Direct OpenCode delivery was removed. Use MCP Events for new updates. Review removal with ${command('setup', '--json --remove-destination', true)} ` + ref };
     const active = runtime?.receiverCredentials?.[ref];
     const credentials = active?.credentials ?? destinationCredentials(target);
     const missing = runtime && credentials.length ? active?.missing : missingDestinationCredentials(target);

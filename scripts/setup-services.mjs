@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync } from 'node:fs';
 import { machine } from 'node:os';
@@ -87,7 +88,7 @@ function wheelIssue(plan) {
       return 'pg0 for schedules requires macOS 14+ on Apple silicon or 15+ on Intel, even with external memory. Supply a compatible pg0 or use another host.';
     if (target === 'x86_64') {
       if (plan.torchBackend)
-        return { memoryIssue: 'The PyTorch required by local Hindsight has no Intel Mac build. Choose an existing Hindsight service. On Apple silicon, you can instead reopen this checkout in a native terminal with arm64 Node 24+, uv and Python 3.12, keep the same JOBBER_HOME and run npm run setup.' };
+        return { memoryIssue: `The PyTorch required by local Hindsight has no Intel Mac build. Choose an existing Hindsight service. On Apple silicon, you can instead reopen this checkout in a native terminal with arm64 Node 24+, uv and Python 3.12, keep the same JOBBER_HOME and run ${command('setup')}.` };
       return;
     }
     if (target === 'arm64' && major >= 14) return;

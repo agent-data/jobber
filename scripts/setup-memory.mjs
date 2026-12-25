@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { confirm, isCancel } from '@clack/prompts';
 import { spawnSync } from 'node:child_process';
 import { memoryLoginCommand } from './managed-memory.mjs';
@@ -10,7 +11,7 @@ export function usesEvePlan(models) {
 
 export function signInSteps(models) {
   const eve = usesEvePlan(models);
-  return (eve ? 'If needed, finish Eve sign-in first with npm run models -- login. ' : '') +
+  return (eve ? `If needed, finish Eve sign-in first with ${command('models', 'login')}. ` : '') +
     'Check Hindsight sign-in and plan permission in your private terminal.\n' + memoryLoginCommand;
 }
 

@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
@@ -12,7 +13,7 @@ export async function pairTelegram(id) {
   const runtime = await status();
   const receiver = runtime.telegram?.find(item => item.id === id);
   if (runtime.state !== 'ready' || !receiver?.ready)
-    throw new Error('Start Jobber with the selected Telegram receiver and check npm run status before pairing.');
+    throw new Error(`Start Jobber with the selected Telegram receiver and check ${command('status')} before pairing.`);
   const receipt = JSON.parse(readFileSync(join(home, 'runtime.json'), 'utf8'));
   const account = receipt.notifications.connections.find(item => item.id === id && item.registration === receiver.registration);
   if (!account?.telegram?.botId) throw new Error('The selected bot changed. Review setup before pairing.');

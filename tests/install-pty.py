@@ -1,6 +1,7 @@
 """Exercise the owner's two installation commands in disposable terminal sessions."""
 import errno
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
@@ -66,24 +67,63 @@ def terminal(home, command, steps, **options):
     return output
 
 
+def shell(owner, command, *, path, executable="bash", code=0):
+    # Each invocation starts without the installer’s current directory or environment.
+    folder = owner / "another folder"
+    folder.mkdir(exist_ok=True)
+    result = subprocess.run([executable, "-lc", command], cwd=folder, capture_output=True,
+                            text=True, stdin=subprocess.DEVNULL, timeout=30,
+                            env=dict(HOME=str(owner), PATH=path, EVE_TELEMETRY_DISABLED="1",
+                                     npm_config_offline="true", npm_config_cache=cache))
+    assert result.returncode == code, (command, result.returncode, result.stderr[-350:])
+    return result
+
+
 with tempfile.TemporaryDirectory() as tmp:
     owner = Path(tmp).resolve()
     manual = "bash " + shlex.quote(str(checkout / "setup.sh"))
     cancel = [(wizard, "\x1b")]
-    output = terminal(owner, f"cd {shlex.quote(str(checkout))} && bash setup.sh", cancel,
-                      JOBBER_HOME=str(owner / "private data"))
+    short_path = str(owner / ".local/bin") + ":" + os.environ["PATH"]
+    output = terminal(owner, f"cd {shlex.quote(str(checkout))} && bash setup.sh",
+                      [(("Add the jobber command",), "y\r"), *cancel],
+                      JOBBER_HOME=str(owner / "private data"), PATH=short_path)
     assert str(checkout) in output and str(owner / "private data") in output
     assert "Setup cancelled" in output
     node = subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip()
     assert node in output and "npm " in output, output[:500]
     print("Checkout opens the wizard in place with the selected private home.")
 
+    fresh_path = str(owner / ".local/bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"
+    for executable in ["bash", "zsh"]:
+        if not shutil.which(executable, path=fresh_path):
+            continue
+        state = json.loads(shell(owner, "jobber status", path=fresh_path, executable=executable).stdout)
+        assert state["state"] == "stopped" and state["home"] == str(owner / "private data")
+        print(f"Fresh {executable} finds the selected private home outside the application.")
+
+    assert "jobber setup" in state["modelSettings"]["next"]
+    for command in ["jobber", 'jobber --print "one message"', "jobber usage --session ID"]:
+        failed = shell(owner, command, path=fresh_path, code=1)
+        assert not failed.stdout and failed.stderr.strip().endswith("jobber setup"), failed.stderr
+    assert not (owner / "private data/runtime.json").exists()
+    assert json.loads(shell(owner, "jobber status", path=fresh_path).stdout)["state"] == "stopped"
+    print("An unconfigured chat points to setup and leaves the installation stopped.")
+
+    help_text = shell(owner, "jobber --help", path=fresh_path).stdout
+    assert "jobber --session ID" in help_text and "jobber --print" in help_text
+    assert "jobber usage --session" in help_text and "npm run" not in help_text
+    options = shell(owner, "jobber setup --json --help", path=fresh_path)
+    assert "--repair" in json.loads(options.stdout)["options"] and "npm run" not in options.stdout
+    repair = terminal(owner, "jobber setup --software-only", [(("Which features",), "\x1b")], PATH=fresh_path)
+    assert repair.strip().endswith("jobber setup --software-only")
+    print("One-shot, resume and optional software repair use the same entry.")
+
     # Reopen without the original Node, npm or uv directory in PATH.
     tools = owner / "utilities"
     tools.mkdir()
     for name in ("bash", "grep", "stat", "mkdir", "dirname", "basename", "mktemp", "mv",
                  "rm", "uname", "sw_vers", "getconf", "curl", "tar", "sha256sum", "shasum",
-                 "ps", "env", "sed", "cat"):
+                 "ps", "env", "sed", "cat", "cmp"):
         if shutil.which(name):
             (tools / name).symlink_to(shutil.which(name))
     clean = str(tools)
@@ -111,7 +151,12 @@ with tempfile.TemporaryDirectory() as tmp:
                                        EVE_TELEMETRY_DISABLED="1", PATH=os.environ["PATH"]))
     assert detached.returncode != 0 and not list(owner.iterdir()), detached.stderr
     retry = detached.stderr.decode().strip().splitlines()[-1]
-    output = terminal(owner, retry, cancel)
+    output = terminal(owner, retry, [(("Add the jobber command",), "n\r"), *cancel])
+    assert not (owner / ".local/bin/jobber").exists()
+    fallback = output.strip().splitlines()[-1]
+    assert fallback.endswith(" setup") and fallback != "jobber setup", fallback
+    assert "Setup cancelled" in terminal(owner, fallback, [(("Continue",), "s\r"), *cancel])
+    assert not (owner / ".local/bin/jobber").exists()
     assert str(owner / "private data") in output
     print("Detached checkout writes nothing. Its command works in a new terminal.")
 
@@ -121,6 +166,42 @@ with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=check
     output = terminal(owner, manual, [], JOBBER_HOME="alias/private")
     assert "outside" in output and not list(Path(inside).iterdir())
     print("A private home inside the checkout is refused, even through a link.")
+
+# A foreign executable anywhere on the incoming PATH, or an occupied file
+# even off PATH, must survive. Only exercise the printed full command.
+for conflict in ["elsewhere", "file", "dangling link"]:
+    with tempfile.TemporaryDirectory() as tmp:
+        owner = Path(tmp).resolve()
+        target = owner / ".local/bin/jobber"
+        other = owner / "private tools/jobber" if conflict == "elsewhere" else target
+        other.parent.mkdir(parents=True)
+        profile = owner / ".bash_profile"
+        profile.write_text("# My shell settings\n")
+        path = os.environ["PATH"]
+        if conflict == "file":
+            other.write_bytes((checkout / "scripts/jobber").read_bytes() + b"\n# My edits\n")
+            other.chmod(0o700)
+            saved = other.read_bytes()
+        elif conflict == "elsewhere":
+            other.symlink_to(shutil.which("true"))
+            path = str(target.parent) + ":" + str(other.parent) + ":" + path
+        else:
+            other.symlink_to(owner / "missing")
+        output = terminal(owner, manual, cancel, PATH=path)
+        fallback = output.strip().splitlines()[-1]
+        assert "untouched" in output and "export PATH" not in output
+        assert fallback.endswith(" setup") and fallback != "jobber setup"
+        status = next(line for line in output.splitlines() if line.endswith(" status"))
+        result = shell(owner, status, path=path)
+        assert json.loads(result.stdout)["home"] == str(owner / ".jobber")
+        assert profile.read_text() == "# My shell settings\n" and not (owner / ".zshrc").exists()
+        if conflict == "file":
+            assert other.read_bytes() == saved
+        else:
+            assert other.is_symlink()
+        if conflict == "elsewhere":
+            assert not target.exists()
+        print("The full command works without changing the shell or existing " + conflict + ".")
 
 # Resolve exactly the local candidate as the preview. The only substitution
 # in the downloaded script is the raw-file origin, served from disk here.
@@ -175,6 +256,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Base packages and Eve patch verified" in output
     print("Decline leaves packages absent. The printed command resumes with the real npm cache.")
     assert str(app) in output and "Setup cancelled" in output
+    assert "export PATH" in output and "command -v jobber" in output
     assert git(app, "rev-parse", "HEAD").decode() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     print("Piped installer reaches the checkout wizard at the selected preview commit.")
@@ -210,9 +292,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert readme.read_text().endswith("Personal note\n") and note.read_text() == "Keep me\n"
     print("The cancellation command works elsewhere without replacing edits or unrelated files.")
 
+    outside = shell(owner, shlex.quote(str(owner / ".local/bin/jobber")) + " status",
+                    path="/usr/bin:/bin:/usr/sbin:/sbin")
+    assert json.loads(outside.stdout)["home"] == str(owner / ".jobber")
     # Reopen with the single command after a drive is removed.
     unavailable = root / "unavailable"
     drive.rename(unavailable)
+    missing = shell(owner, shlex.quote(str(owner / ".local/bin/jobber")) + " status",
+                    path="/usr/bin:/bin:/usr/sbin:/sbin", code=1)
+    assert str(app) in missing.stderr and "Reconnect" in missing.stderr
     output = terminal(owner, command, [], **rewrite)
     assert str(app) in output and "bash setup.sh" in output
     assert not drive.exists() and not (owner / ".jobber/app").exists()

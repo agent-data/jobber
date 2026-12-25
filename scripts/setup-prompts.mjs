@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { confirm, isCancel, multiselect, select } from '@clack/prompts';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 
@@ -48,6 +49,6 @@ export async function prepareSoftware(completed) {
     return result;
   } catch (error) {
     if (error !== cancel) throw error;
-    return { status: 'cancelled', next: 'Setup cancelled. Resume with\nnpm run setup -- --software-only' };
+    return { status: 'cancelled', next: `Setup cancelled. Resume with\n${command('setup', '--software-only')}` };
   }
 }

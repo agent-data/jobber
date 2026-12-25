@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { modelSettingsReport } from '../models/settings.mjs';
 import { conversationNext, modelReadiness } from './model-readiness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -29,8 +30,8 @@ function run(operation) {
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
     const warning = 'Startup or registration may have partially completed. Check live status and private logs. Compare uncertain Linq subscriptions with the saved receipt before stopping or retrying.';
     const building = operation === 'build';
-    const error = new Error(failed + (building ? 'Run npm run build in your own terminal to inspect the build error.'
-      : warning + '\nnpm run status'));
+    const error = new Error(failed + (building ? `Run ${command('build')} in your own terminal to inspect the build error.`
+      : warning + `\n${command('status')}`));
     error.ownerAction = building ? 'build' : 'status';
     error.ownerMessage = failed + (building ? 'Inspect the build error privately with' : warning);
     throw error;
@@ -43,9 +44,9 @@ export async function startPrepared(review, completed, { interactive = false } =
   const { values } = settings();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
     return { ...review, status: 'needs-preparation',
-      next: review.services.install.length ? review.next : 'Resolve the memory model in your own terminal.\nnpm run setup' };
+      next: review.services.install.length ? review.next : `Resolve the memory model in your own terminal.\n${command('setup')}` };
   if (review.runtime !== 'stopped' || existsSync(join(home, 'runtime-operation.json')))
-    return { ...review, status: 'stop-required', next: 'Check npm run status. Stop the running instance with npm run stop before rebuilding. A running service can still use earlier settings or credentials.' };
+    return { ...review, status: 'stop-required', next: `Check ${command('status')}. Stop the running instance with ${command('stop')} before rebuilding. A running service can still use earlier settings or credentials.` };
   const pending = await checkMemorySignIn(review, values.hindsight);
   if (pending) return pending;
   const native = join(app, '.eve', '.workflow-data');
@@ -87,7 +88,7 @@ export function runningSetup(review, { interactive = true } = {}) {
     return { ...checked, status: 'incomplete', next: withRepairs(current.dailyWakeUp.reason) };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
       !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
-    return { ...checked, status: 'incomplete', next: withRepairs('Check npm run status for service health and schedule identity. Stop the instance before rebuilding.') };
+    return { ...checked, status: 'incomplete', next: withRepairs(`Check ${command('status')} for service health and schedule identity. Stop the instance before rebuilding.`) };
   return { ...checked, status: 'ready', next: withRepairs([conversationNext(current),
-    'Check each connection in npm run status. Use npm run stop to stop background work.'].filter(Boolean).join(' ')) };
+    `Check each connection in ${command('status')}. Use ${command('stop')} to stop background work.`].filter(Boolean).join(' ')) };
 }

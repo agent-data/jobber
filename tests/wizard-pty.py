@@ -112,7 +112,7 @@ if sys.argv[1:] == ["partial"]:
     assert b"Settings saved" in partial and b"Cannot create the workspace" in partial, partial[-420:]
     assert partial.count(b"JOBBER_HOME=") == 1 and b" --json" not in partial
     retry = partial.strip().splitlines()[-1].decode()
-    _, fixed = wizard([(b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
+    _, fixed = wizard([(b"Add the jobber command", b"y\r"), (b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
                        (b"Install the listed software", b"\r")], exit_code=0,
                       command=["bash", "-c", retry], cwd=os.environ["HOME"])
     assert b"Settings saved" in fixed and b"Preparation unfinished" in fixed
@@ -121,13 +121,13 @@ if sys.argv[1:] == ["partial"]:
 if sys.argv[1:] == ["resume"]:
     owner = os.environ["HOME"]
     private = dict(os.environ, JOBBER_HOME=os.path.join(owner, "owner's private folder"))
-    save = exact + [(b"Choose all connections", b"\r"), (b"Memory service", down + b"\r"),
+    save = [(b"Add the jobber command", b"y\r")] + exact + [(b"Choose all connections", b"\r"), (b"Memory service", down + b"\r"),
                     (b"Hindsight API URL", b"\r"), (b"OPENAI_API_KEY", b"local input\r"),
                     (b"AGENT_DATA_API_KEY", b"local input\r"), (b"Review your choices", b"\r")]
     _, saved = wizard(save + [(b"Install the listed software", b"\x1b")], env=private,
                       command=["bash", "setup.sh"])
     assert b"Settings saved" in saved and b"Preparation unfinished" in saved, saved[-500:]
-    assert saved.count(b"JOBBER_HOME=") == 1 and b" --apply --install" not in saved
+    assert saved.strip().endswith(b" setup") and b" --apply --install" not in saved
     retry = saved.strip().splitlines()[-1].decode()
     # Execute the exact command in another directory, with no home override.
     fresh = dict(os.environ)

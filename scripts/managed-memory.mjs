@@ -1,10 +1,11 @@
+import { command } from './setup-commands.mjs';
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
-export const memoryLoginCommand = 'npm run setup -- --memory-login';
+export const memoryLoginCommand = command('setup', '--memory-login');
 export const memoryPlan = 'Hindsight uses a separate ChatGPT sign-in and plan permission for background memory generation. ' +
   'After preparation, run ' + memoryLoginCommand + ' in your private terminal.';
 
@@ -125,7 +126,7 @@ function readManagedGeneration(hindsight) {
 }
 
 export function checkManagedLaunch(hindsight) {
-  if (!hindsight.provider || !hindsight.model) throw new Error('Run npm run setup to resolve managed Hindsight generation, then rebuild and restart.');
+  if (!hindsight.provider || !hindsight.model) throw new Error(`Run ${command('setup')} to resolve managed Hindsight generation, then rebuild and restart.`);
   const info = readManagedGeneration(hindsight);
   if (info.missing.length) throw new Error('Configure matching memory settings before starting: ' + info.missing.join(', '));
   if (info.needsKey && !info.hasKey) throw new Error(authentication(info));

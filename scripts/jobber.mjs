@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { buildChannels, verifyChannels } from './channel-build.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { verifyEvePatch } from './check-eve-patch.mjs';
@@ -37,7 +38,7 @@ function inspectBuiltModels(connections) {
   if (result.status !== 0) throw new Error(`Native build inspection failed: ${result.stderr}`);
   const catalog = JSON.parse(result.stdout);
   if (catalog.status !== 'ready' || !catalog.subagents.includes('posting_reviewer'))
-    throw new Error('Native build inspection is not ready or lacks posting_reviewer. Inspect npm run info.');
+    throw new Error(`Native build inspection is not ready or lacks posting_reviewer. Inspect ${command('info')}.`);
   verifyChannels(catalog, connections);
   return {
     models: { main: { model: catalog.model }, deep: { mode: 'not-inspected' } },
@@ -112,7 +113,7 @@ if (operation === 'setup') {
   });
   showModelReadiness(await modelReadiness(modelSettingsReport(values.models)));
 } else if (operation === 'info' || operation === 'dev') {
-  if (!existsSync(snapshotPath)) throw new Error('Run npm run build to resolve your settings before native inspection or development.');
+  if (!existsSync(snapshotPath)) throw new Error(`Run ${command('build')} to resolve your settings before native inspection or development.`);
   execute('node_modules/eve/bin/eve.js', operation === 'info' ? ['info', '--json'] : ['dev', '--no-default-extensions', ...process.argv.slice(3)]);
 } else if (['start', 'stop', 'status', 'connect', 'usage', 'remote-info'].includes(operation)) {
   const { operate } = await import('./runtime.mjs');

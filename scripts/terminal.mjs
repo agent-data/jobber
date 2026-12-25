@@ -1,11 +1,11 @@
-const help = `npm run connect                       Start a fresh terminal session.
-npm run connect -- --session ID       Resume the displayed session ID.
-npm run connect -- --print "prompt"   Send once in a separate session and exit.
-npm run usage -- --session ID         Show session tokens and model costs.
+import { command } from './setup-commands.mjs';
+const help = `${command('connect')}   Start a fresh terminal session.
+${command('connect', '--session ID')}   Resume the displayed session ID.
+${command('connect', '--print "prompt"')}   Send once in a separate session and exit.
+${command('usage', '--session ID')}   Show session tokens and model costs.
 
 Use /exit to disconnect and leave Jobber running. Use /new to end
-the current session. Run npm run stop to stop Jobber.`;
-
+the current session. Run ${command('stop')} to stop Jobber.`;
 
 // Eve 1.27 checks both streams after we would have registered a destination.
 // Match that check before opening or resuming a session. See docs/terminal.md.
@@ -37,8 +37,8 @@ export async function operateTerminal(operation, options, baseUrl, authorization
   if (operation === 'remote-info') return runEveCli([...args, '--json']);
   if (options.prompt) return runEveCli([...args, '--print', '--', options.prompt]);
   if (operation === 'connect' && !canOpenTerminal()) {
-    const resume = options.sessionId ? ' -- --session ' + options.sessionId : '';
-    console.error('Open an interactive terminal without redirecting input or output and run\nnpm run connect' + resume);
+    const resume = options.sessionId ? '--session ' + options.sessionId : '';
+    console.error('Open an interactive terminal without redirecting input or output and run\n' + command('connect', resume));
     process.exitCode = 1;
     return;
   }
@@ -48,12 +48,12 @@ export async function operateTerminal(operation, options, baseUrl, authorization
   });
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
-    console.error(failure?.error ?? 'Session unavailable. Check npm run status and your session ID.');
+    console.error(failure?.error ?? `Session unavailable. Check ${command('status')} and your session ID.`);
     process.exitCode = 1;
     return;
   }
   const { id, context } = await response.json();
-  if (!id || (options.sessionId && id !== options.sessionId)) throw new Error('Session ID mismatch. Check npm run status before reconnecting.');
+  if (!id || (options.sessionId && id !== options.sessionId)) throw new Error(`Session ID mismatch. Check ${command('status')} before reconnecting.`);
   console.log('Jobber session ' + id + ' · Saved model ' + main.provider + '/' + main.model);
   if (operation === 'usage') {
     const { Client } = await import('eve/client');
@@ -64,13 +64,13 @@ export async function operateTerminal(operation, options, baseUrl, authorization
     try {
       events = await readSessionEvents(session, 0);
     } catch {
-      console.error('Jobber could not read the retained session history. Check npm run status and the session ID.');
+      console.error(`Jobber could not read the retained session history. Check ${command('status')} and the session ID.`);
       process.exitCode = 1;
       return;
     }
     console.log(await sessionReport(events, session));
     return;
   }
-  console.log(context + ' · Resume with npm run connect -- --session ' + id);
+  console.log(context + ' · Resume with ' + command('connect', '--session ' + id));
   await runEveCli([...args, '--name', 'Jobber', '--assistant-response-stats', 'tokens', '--session', id, '-H', 'X-Jobber-Terminal: interactive']);
 }

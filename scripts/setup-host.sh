@@ -1,6 +1,7 @@
 # Sourced by setup.sh after selecting the checkout, JOBBER_HOME and
 # recovery trap. Share its stop and confirm helpers until the final exec.
 . scripts/setup-runtime.sh
+owner_path=$PATH
 
 case $(uname -s) in
   Darwin|Linux) ;;
@@ -45,10 +46,34 @@ if ! base_ready; then
     echo 'Package checks failed. npm ci replaces node_modules. Stop Jobber and preserve any edits first.' >&2
   fi
   echo 'npm ci downloads the locked packages here, runs installation scripts and applies the Eve patch.' >&2
-  confirm 'Install base packages to open the wizard?'
+  confirm 'Install base packages to open the wizard?' command
   npm ci --include=dev --ignore-scripts=false --no-audit --no-fund >&2 ||
     stop 'Base installation failed. Check npm output, network and disk space.'
   base_ready || stop 'Check the installed packages and Eve patch before retrying.'
   echo 'Base packages and Eve patch verified.' >&2
 fi
+export JOBBER_ENTRY="$app/scripts/jobber"
+if [[ $offer == pending ]]; then
+  printf 'Add the jobber command at %s for this account? [y/N] ' "$entry" >&2
+  if IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]]; then
+    offer=add
+  fi
+fi
+if [[ $offer == add ]]; then
+  node scripts/install-command.mjs "$entry" || echo 'Could not add the jobber command. Using the checkout instead.' >&2
+fi
+if [[ -f $entry && -x $entry ]] && cmp -s "$entry" "$JOBBER_ENTRY"; then
+  lookup=$(PATH="$owner_path" command -v jobber || true)
+  if [[ $lookup == /* && $lookup -ef $entry ]]; then
+    export JOBBER_ENTRY=jobber
+  else
+    export JOBBER_ENTRY="$entry"
+    if [[ -z $lookup ]]; then
+      echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
+    fi
+  fi
+elif [[ -n $lookup || -e $entry || -L $entry ]]; then
+  echo 'Another jobber command or file is present. Leaving it untouched.' >&2
+fi
+printf 'Check Jobber from any folder with\n%q status\n' "$JOBBER_ENTRY" >&2
 exec node scripts/jobber.mjs setup

@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { conversationNext, modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -127,7 +128,7 @@ async function launch(file, args, env, cwd, log) {
 async function waitReady(service, path, headers, message) {
   console.error(message);
   for (;;) {
-    if (service.process && !ownedProcess(service.process)) throw new Error(`Service exited before readiness. Inspect ${service.log}. Run npm run stop to clean up owned resources.`);
+    if (service.process && !ownedProcess(service.process)) throw new Error(`Service exited before readiness. Inspect ${service.log}. Run ${command('stop')} to clean up owned resources.`);
     const result = await health(service, path, headers);
     if (result.healthy) return;
     if (!service.process) throw new Error(`External Hindsight is not ready (${result.httpStatus ?? result.error}); start or repair that service first.`);
@@ -158,7 +159,7 @@ function schedulerLifecycle(scheduler) {
 export async function status() {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
-    : { state: 'not-configured', next: 'Run npm run setup to prepare shared model settings.' };
+    : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
   const readiness = modelSettings.effective ? await modelReadiness(modelSettings) : undefined;
   const stopped = () => ({ modelSettings, modelReadiness: readiness,
     ...connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) }),
@@ -221,16 +222,16 @@ function bindWorkflowData(appRoot, dataDirectory) {
 }
 export function buildState(appRoot) {
   const builtPath = join(appRoot, '.output', 'jobber-config.json');
-  if (!existsSync(builtPath)) throw new Error('Run npm run build before npm run start.');
+  if (!existsSync(builtPath)) throw new Error('Finish setup before starting Jobber.\n' + command('setup'));
   const config = readJson(builtPath);
   // Never combine an old route with live credentials from a different connection.
   const requested = settings().values;
   if (!isDeepStrictEqual(launchAuthority(config), launchAuthority(buildSettings(requested))))
-    throw new Error('Connections or notification settings changed. Rebuild with npm run build before starting Jobber.');
+    throw new Error(`Connections or notification settings changed. Rebuild with ${command('build')} before starting Jobber.`);
   const routes = config.hindsight.mode === 'managed'
     ? ['mode', 'url', 'python', 'provider', 'model', 'reasoning', 'generationRoute'] : ['mode', 'url'];
   if (routes.some(key => config.hindsight[key] !== requested.hindsight[key])) {
-    throw new Error('Hindsight settings changed. Rebuild with npm run build and restart before using the new connection.');
+    throw new Error(`Hindsight settings changed. Rebuild with ${command('build')} and restart before using the new connection.`);
   }
   const nativeBuiltPath = join(appRoot, '.output', 'jobber-native-models.json');
   const nativeBuilt = existsSync(nativeBuiltPath) ? readJson(nativeBuiltPath) : null;
@@ -241,7 +242,7 @@ export function buildState(appRoot) {
     pendingBuild: JSON.stringify(config) !== JSON.stringify(buildSettings(requested)) || source.sha256 !== nativeBuilt?.source.sha256 };
 }
 function reportStart(current, alreadyRunning) {
-  if (current.state !== 'ready') throw new Error('Jobber is not ready. Run npm run status and inspect the service logs it lists.');
+  if (current.state !== 'ready') throw new Error(`Jobber is not ready. Run ${command('status')} and inspect the service logs it lists.`);
   if (alreadyRunning) showModelReadiness(current.modelReadiness);
   const conversation = conversationNext(current) ?? 'Check your selected connections in status.';
   console.log(`
@@ -249,7 +250,7 @@ ${alreadyRunning ? 'Jobber is already running.' : 'Jobber is ready.'}
 
 ${conversation}
 Memory authorization and generation are unverified. ${current.memoryReadiness.next}
-Diagnostics:    npm run status`);
+Diagnostics:    ${command('status')}`);
   for (const item of current.connections.filter(entry => entry.channel === 'linq' || entry.channel === 'telegram'))
     console.log(item.id + '  ' + item.conversation + '. Updates ' + item.delivery + '.' +
       (item.next === item.software?.next ? '' : ' ' + item.next));
@@ -267,7 +268,7 @@ async function start(appRoot) {
   if (existsSync(receiptPath) && readJson(receiptPath).state !== 'stopped') {
     const existing = await status();
     if (existing.state === 'ready') { reportStart(existing, true); return; }
-    throw new Error(`The recorded runtime is incomplete. Inspect npm run status and the recorded logs, then npm run stop before restarting. No replacement services were started.`);
+    throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} and the recorded logs, then ${command('stop')} before restarting. No replacement services were started.`);
   }
   const { config, nativeModels, pendingBuild } = buildState(appRoot);
   showModelReadiness(await modelReadiness(modelSettingsReport(readModelSettings())));
@@ -349,7 +350,7 @@ async function stopGroup(service, timeout) {
   console.error(`Waiting for owned process group ${service.process.group} to stop; diagnostics: ${service.log}`);
   const started = Date.now();
   while (ownedProcess(service.process)) {
-    if (timeout && Date.now() - started >= timeout) throw new Error('Receiver did not stop. Inspect its log and repeat npm run stop.');
+    if (timeout && Date.now() - started >= timeout) throw new Error(`Receiver did not stop. Inspect its log and repeat ${command('stop')}.`);
     await delay(250);
   }
 }
@@ -454,13 +455,18 @@ export async function operate(operation, appRoot) {
     const options = terminalOptions(operation, process.argv.slice(3));
     if (!options) return;
     const current = await status();
-    if (current.state !== 'ready') {
-      console.error('Jobber is not ready. Run npm run start, then try again.');
+    const disabled = operation === 'connect' && !current.connections.some(item => item.channel === 'terminal');
+    if (current.state !== 'ready' || disabled) {
+      const incomplete = current.state === 'incomplete';
+      const needsSetup = current.modelReadiness?.build.inspection !== 'ready' || current.modelReadiness.main.status === 'blocked';
+      const [reason, action] = incomplete ? ['Some services may still be running. Inspect their status before restarting.', 'status']
+        : needsSetup ? ['Finish setup before opening a conversation.', 'setup']
+        : disabled ? ['Terminal is not selected. To enable it, reopen setup.', 'setup']
+        : ['Jobber is stopped. Starting can resume scheduled work and incur charges.', 'start'];
+      console.error(reason + '\n' + command(action));
       process.exitCode = 1;
       return;
     }
-    if (operation === 'connect' && !current.connections.some(item => item.channel === 'terminal'))
-      throw new Error('Select terminal in setup and rebuild before starting a terminal conversation.');
     await operateTerminal(operation, options, current.eve.url, authorization(), current.modelSettings.effective.main);
     return;
   }

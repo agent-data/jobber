@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { spawn } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -59,7 +60,7 @@ export async function startLinqListener(appRoot, url, line, record, { registrati
   try {
     return await new Promise((resolve, reject) => {
       let listener;
-      const failure = () => reject(new Error('Linq listener startup failed. Check npm run status and your API key. Run npm run stop before restarting.'));
+      const failure = () => reject(new Error(`Linq listener startup failed. Check ${command('status')} and your API key. Run ${command('stop')} before restarting.`));
       child.once('error', failure);
       child.once('exit', failure);
       // Native relay handshake allows 10 s, then one 60 s creation request.
@@ -136,10 +137,10 @@ async function checkRemoval(listener, line = listener.line) {
     try { result = await subscriptions.list(options); }
     catch (error) {
       recordEvent(listener.log, listener.process.pid, 'list_failed', error.status);
-      throw new Error('Cannot verify the interrupted registration. Check the connection and run npm run stop again.');
+      throw new Error(`Cannot verify the interrupted registration. Check the connection and run ${command('stop')} again.`);
     }
     if (result.subscriptions.some(entry => entry.target_url === saved.target))
-      throw new Error('Linq still lists the interrupted registration. Check the exact relay target with Linq before repeating npm run stop.');
+      throw new Error(`Linq still lists the interrupted registration. Check the exact relay target with Linq before repeating ${command('stop')}.`);
     return 'target_absent';
   }
   async function retrieve() {
@@ -148,7 +149,7 @@ async function checkRemoval(listener, line = listener.line) {
       if (error.status === 404 && (error.code === 2010 || error.code === undefined)) return null;
       recordEvent(listener.log, listener.process.pid, 'retrieve_failed', error.status);
       throw new Error('Cannot verify Linq removal' + (error.status ? ' (HTTP ' + error.status + ')' : '') +
-        '. Check the connection and run npm run stop again.');
+        `. Check the connection and run ${command('stop')} again.`);
     }
   }
   const current = await retrieve();
@@ -163,6 +164,6 @@ async function checkRemoval(listener, line = listener.line) {
     failure = error.status ? 'HTTP ' + error.status : 'request failed';
   }
   if (await retrieve()) throw new Error('The owned Linq subscription remains' + (failure ? ' (' + failure + ')' : '') +
-    '. Verify the registration and run npm run stop again.');
+    `. Verify the registration and run ${command('stop')} again.`);
   return 'removed';
 }
