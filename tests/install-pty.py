@@ -128,9 +128,12 @@ def check_launcher(checkout):
         full = owner / ".local/bin/jobber"
         direct = shell(owner, shlex.quote(str(full)) + " --help", path="/usr/bin:/bin:/usr/sbin:/sbin")
         assert str(full) in direct.stdout and "npm run" not in direct.stdout
-        for command in ["jobber", 'jobber --print "one message"', "jobber usage --session ID"]:
+        for command in ["jobber", 'jobber --print "one message"', "jobber usage --session ID",
+                        "jobber models show", "jobber config"]:
             failed = shell(owner, command, path=fresh_path, code=1)
             assert not failed.stdout and failed.stderr.strip().endswith("jobber setup")
+            assert "ENOENT" not in failed.stderr and "npm run" not in failed.stderr
+        assert not (owner / "private data/config.json").exists()
         start = shell(owner, "jobber start", path=fresh_path, code=1)
         assert start.stderr.strip().endswith("jobber setup") and "npm run" not in start.stderr
         assert not (owner / "private data/runtime.json").exists()
@@ -148,6 +151,10 @@ def check_launcher(checkout):
 
         # Contributor setup saves the selection without preparing this home or a build.
         shell(owner, "JOBBER_HINDSIGHT_MODE=external jobber setup --provider openai --model gpt-4.1", path=fresh_path)
+        models = json.loads(shell(owner, "jobber models show", path=fresh_path).stdout)
+        config = json.loads(shell(owner, "jobber config", path=fresh_path).stdout)
+        assert models["saved"]["main"]["model"] == "gpt-4.1"
+        assert config["nativeModels"]["saved"] == models["saved"]
         assert shell(owner, "jobber", path=fresh_path, code=1).stderr.strip().endswith("jobber setup")
         assert not (owner / "private data/runtime.json").exists()
         print("Saved choices alone never make a different home's build ready.")

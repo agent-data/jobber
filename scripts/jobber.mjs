@@ -54,23 +54,10 @@ function execute(script, args) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${script} ${args[0] ?? ''} failed (${result.signal ?? result.status}). See the native error above.`);
 }
-if (operation === 'setup') {
-  const { setupCommand } = await import('./setup-options.mjs');
-  await setupCommand(process.argv.slice(3));
-} else if (operation === 'models') {
-  const { modelCommand } = await import('./models.mjs');
-  try {
-    console.log(JSON.stringify(await modelCommand(process.argv.slice(3)), null, 2));
-  } catch (error) {
-    // Like setup, never echo an unexpected argument or broken private JSON.
-    console.error(error.code?.startsWith('ERR_PARSE_ARGS') ? 'Check models option names and required values.'
-      : error instanceof SyntaxError ? 'Check the private settings JSON before retrying.'
-      : error.message);
-    process.exitCode = 1;
-  }
-} else if (operation === 'config') {
+async function configuration() {
   const { modelReadiness } = await import('./model-readiness.mjs');
   const { privateInput } = await import('../models/direct-endpoints.mjs');
+  const models = readModelSettings();
   const { values: requested, sources } = settings();
   const built = existsSync(builtPath) ? JSON.parse(readFileSync(builtPath, 'utf8')) : null;
   const nativeBuilt = existsSync(nativeBuiltPath) ? JSON.parse(readFileSync(nativeBuiltPath, 'utf8')) : null;
@@ -78,13 +65,33 @@ if (operation === 'setup') {
   const nativeModels = { authority: configPath + ':models', definitionSource: source,
     built: nativeBuilt?.models ?? null, builtSource: nativeBuilt?.source ?? null,
     builtPolicy: nativeBuilt?.declaredPolicy ?? null, builtEvidence: nativeBuilt?.evidence ?? null,
-    ...modelSettingsReport(readModelSettings()) };
-  console.log(JSON.stringify({ home, project: appRoot, configPath, envPath, requested, sources, built, nativeModels,
+    ...modelSettingsReport(models) };
+  return { home, project: appRoot, configPath, envPath, requested, sources, built, nativeModels,
     modelReadiness: await modelReadiness(nativeModels),
     pendingBuild: JSON.stringify(buildSettings(requested)) !== JSON.stringify(built) || source.sha256 !== nativeBuilt?.source.sha256, running: 'Not checked by this command.',
     runtime: { node: process.version, dependencies: JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).dependencies },
     credentials: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(privateInput(key)?.trim())])),
-  }, null, 2));
+  };
+}
+if (operation === 'setup') {
+  const { setupCommand } = await import('./setup-options.mjs');
+  await setupCommand(process.argv.slice(3));
+} else if (operation === 'models' || operation === 'config') {
+  const { modelCommand } = await import('./models.mjs');
+  try {
+    const result = operation === 'config' ? await configuration() : await modelCommand(process.argv.slice(3));
+    console.log(JSON.stringify(result, null, 2));
+  } catch (error) {
+    // Like setup, never echo an unexpected argument or broken private JSON.
+    // Only the missing settings file means setup has not been saved.
+    // https://nodejs.org/api/errors.html#errorpath
+    console.error(error.code === 'ENOENT' && error.path === configPath
+      ? 'No settings saved yet. Finish setup with\n' + command('setup')
+      : error.code?.startsWith('ERR_PARSE_ARGS') ? 'Check models option names and required values.'
+      : error instanceof SyntaxError ? 'Check the private settings JSON before retrying.'
+      : error.message);
+    process.exitCode = 1;
+  }
 } else if (operation === 'build') {
   const { values } = settings();
   const { modelReadiness, showModelReadiness } = await import('./model-readiness.mjs');
