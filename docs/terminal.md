@@ -1,27 +1,44 @@
 # Use Jobber in a terminal
 
-Run these commands in your Jobber checkout after setup. If Jobber is stopped, run `npm run start`. Use `npm run status` to check readiness.
+## Return from any folder
+
+During [installation](storage.md#installation), accept the offer to add `jobber` for your account, or skip it and keep the full command setup prints. On Windows, open the same WSL2 distribution. Run `command -v jobber` in a new Bash or Zsh terminal. If setup installed the command and lookup shows your `~/.local/bin/jobber`, try `jobber status`. Check the private home and service state before continuing.
+
+| Task | From any folder | From the checkout with the original tools and `JOBBER_HOME` |
+| --- | --- | --- |
+| Review or finish setup | `jobber setup` | `npm run setup` |
+| Check the installation | `jobber status` | `npm run status` |
+| Start an existing build | `jobber start` | `npm run start` |
+| Open Terminal | `jobber` | `npm run connect` |
+| Stop background work | `jobber stop` | `npm run stop` |
+| Repair optional software | `jobber setup --software-only` | `npm run setup -- --software-only` |
+
+**Startup can resume scheduled work and deliveries and incur charges.** Checking status or trying to chat leaves a stopped installation stopped. If setup is incomplete, run `jobber setup`. If services are only partly running, check `jobber status` and the private logs before stopping or retrying.
+
+**If the command is missing**, use the full path that setup printed in place of `jobber`. For an installed command, try `"$HOME/.local/bin/jobber" status`. To enable it for the current shell, run `export PATH="$PATH:$HOME/.local/bin"` and check `command -v jobber` again. Jobber leaves shell startup files unchanged.
+
+**If the name belongs to another tool**, keep using setup’s full command. If you skipped the offer or the command file was occupied, the full command starts with the path to `scripts/jobber` in your checkout. You can also run `bash setup.sh` there to confirm both [saved locations](storage.md#installation). Reconnect any missing drive first.
 
 ## Start or resume a conversation
 
-Run `npm run connect` for a fresh conversation. Copy the session ID Jobber prints before opening the terminal. Opening the conversation requires no model call. Sending a prompt can incur charges.
+Choose Terminal in setup and start Jobber. Run `jobber` without redirecting input or output for a fresh conversation. Copy the session ID Jobber prints before opening the terminal. Opening the conversation requires no model call. Sending a prompt can incur charges.
 
 Replace `ID` with the exact ID from the same Jobber home.
 
-| Task | Command |
-| --- | --- |
-| Reopen a retained conversation | `npm run connect -- --session ID` |
-| Show its model usage from another terminal | `npm run usage -- --session ID` |
-| Inspect the model selected for future turns | `npm run models -- show` |
-| Change the shared selection | `npm run models -- pick` |
-| Close the terminal and leave Jobber running | `/exit` |
-| Stop Jobber and its background work | `npm run stop` from the shell |
+| Task | From any folder | From the checkout |
+| --- | --- | --- |
+| Resume a retained conversation | `jobber --session ID` | `npm run connect -- --session ID` |
+| Show its model usage in another terminal | `jobber usage --session ID` | `npm run usage -- --session ID` |
+| Inspect the model for future turns | `jobber models show` | `npm run models -- show` |
+| Change the shared selection | `jobber models pick` | `npm run models -- pick` |
+
+Use `/exit` to disconnect while leaving Jobber running. You can also resume with `jobber --resume ID`.
 
 The [shared model](model-controls.md) can change between turns. A running turn keeps its selection. Use `/new` only to end the current session and begin another. The new conversation becomes a destination after your first message. Use `/clear` to remove the current model history in place.
 
-An unavailable, ended or incompatible session cannot be resumed. After an [upgrade](storage.md#upgrading-eve), a readable history can belong to an unavailable release. Check the ID and `JOBBER_HOME`. If Eve reports a connection or session error after the terminal opens, exit and reconnect with the ID before typing. Eve can reset its prompt after an error. Run `npm run connect` without an ID when you want a fresh conversation.
+An unavailable, ended or incompatible session cannot be resumed. After an [upgrade](storage.md#upgrading-eve), a readable history can belong to an unavailable release. Check the ID and `JOBBER_HOME`. If Eve reports a connection or session error after the terminal opens, exit and reconnect with the ID before typing. Eve can reset its prompt after an error. Run `jobber` without an ID when you want a fresh conversation.
 
-For a single prompt, `npm run connect -- --print "prompt"` sends it in a separate conversation and exits. It does not enroll a terminal for updates. Shell history and process listings can contain the prompt.
+For one reply, run `jobber --print "prompt"` from any folder. The checkout equivalent is `npm run connect -- --print "prompt"`. Jobber uses a separate conversation, prints the answer and exits. It does not enroll a terminal for updates. Shell history and process listings can contain the prompt.
 
 ## Read the usage report
 
@@ -38,6 +55,8 @@ An interactive connection automatically registers that exact session. Use your [
 Jobber saves the original before delivery. [Eve's literal reply](https://eve.dev/docs/channels/custom#channel-operations-and-session-handles) queues behind busy work without starting a model call. A confirmed result means the selected session recorded the exact text. Human visibility remains unknown. Unconfirmed attempts stay saved while Jobber checks the receipt. An ended session cannot receive a new update. Starting another conversation does not redirect saved messages.
 
 ## Implementation references
+
+The [terminal client](../scripts/terminal.mjs) checks [both Node streams](https://nodejs.org/api/tty.html#tty) against [Eve 1.27’s interactive requirement](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/cli/dev/command.ts#L91-L93) before requesting or resuming a session. This prevents a redirected client from registering an unused destination. Usage and [one-shot printing](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/cli/dev/command.ts#L175-L223) work without an interactive terminal.
 
 The [Eve 1.27.0 launcher](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/bin/eve.js) receives the local Basic header in memory. Jobber [creates an idle session](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/client/sessions.ts#L25-L49), verifies [HTTP membership and stream status](https://eve.dev/docs/channels/eve) and passes the ID to the [native client](https://eve.dev/docs/reference/cli#eve-remote-connect). Resume checks the saved owner and live stream because archived reads alone can still succeed for [stranded sessions](https://eve.dev/docs/concepts/execution-model-and-durability#stranded-sessions). The terminal follows retained history independently of that preflight.
 
