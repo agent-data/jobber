@@ -13,9 +13,19 @@ const app = resolve(import.meta.dirname, '..');
 // Let each ordinary command load the saved private file afresh. Forwarding its
 // values as shell variables would change endpoint and credential precedence.
 // Capture native banners separately from the machine-readable setup result.
-function run(operation) {
+function launch(operation, stdio) {
   const env = Object.fromEntries(Object.entries({ ...process.env, ...openAIEnvironment() }).filter(([key]) => fromShell(key)));
-  const result = spawnSync(process.execPath, ['scripts/jobber.mjs', operation], { cwd: app, env, encoding: 'utf8' });
+  return spawnSync(process.execPath, ['scripts/jobber.mjs', operation], { cwd: app, env, stdio, encoding: 'utf8' });
+}
+
+// The ordinary client needs actual terminal streams. Wait for /exit without
+// taking ownership of the running services. https://nodejs.org/api/child_process.html#optionsstdio
+export function openTerminal() {
+  return launch('connect', 'inherit').status === 0;
+}
+
+function run(operation) {
+  const result = launch(operation, 'pipe');
   if (result.status !== 0) {
     // A failed external health check happens before there's a local service
     // log. Return its public category without forwarding native diagnostics.
@@ -79,6 +89,8 @@ export function runningSetup(review, { interactive = true } = {}) {
       eve: current.eve?.healthy, hindsight: current.hindsight?.healthy, postgres: current.postgres?.running,
       scheduler: current.scheduler?.running && current.scheduler.lifecycle?.state === 'ready',
       pendingBuild: current.pendingBuild, heartbeat: wake?.status, missingPreferences: wake?.code === 'missing_preferences',
+      origin: current.eve?.url, startedAt: current.startedAt, telegram: current.telegram,
+      linq: current.linqStatus, linqStatusIssue: current.linqStatusIssue,
       timing: wake?.schedule?.expression, nextRun: wake?.nextRun,
     };
   }

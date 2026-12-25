@@ -22,16 +22,18 @@ export function telegramBindings(pool) {
       CREATE INDEX IF NOT EXISTS telegram_access ON jobber_notification.telegram_destinations
         (registration,connection_id,bot_id,owner_id,chat_id);`);
     },
-    // Only the local setup command receives the link. A replacement invalidates
-    // the previous link without deleting existing authorizations.
-    // https://core.telegram.org/bots/features#deep-linking
+    // One active link per registration. A conflicting writer locks the row,
+    // checks expiry and returns nothing if the original attempt is still live.
+    // https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT
     async issue(account) {
       const code = 'jobber_' + randomBytes(24).toString('base64url');
       const hash = digest(code);
-      await pool.query(`INSERT INTO jobber_notification.telegram_pairing
+      const { rows } = await pool.query(`INSERT INTO jobber_notification.telegram_pairing AS active
         (registration,connection_id,bot_id,digest,expires) VALUES ($1,$2,$3,$4,clock_timestamp()+interval '5 minutes')
         ON CONFLICT(registration) DO UPDATE SET connection_id=$2,bot_id=$3,digest=$4,expires=EXCLUDED.expires,
-          owner_id=NULL,chat_id=NULL,thread_id=NULL,username=NULL`, [...scope(account),hash]);
+          owner_id=NULL,chat_id=NULL,thread_id=NULL,username=NULL
+          WHERE active.expires<=clock_timestamp() RETURNING registration`, [...scope(account),hash]);
+      if (!rows.length) return;
       return { hash, link: 'https://t.me/' + account.telegram.username + '?start=' + code };
     },
     // PostgreSQL rechecks the predicate under competing claims. A duplicate
@@ -48,9 +50,11 @@ export function telegramBindings(pool) {
     async claimant(account, hash) {
       const { rows } = await pool.query(`SELECT * FROM jobber_notification.telegram_pairing
         WHERE registration=$1 AND connection_id=$2 AND bot_id=$3 AND digest=$4
-          AND owner_id IS NOT NULL AND expires>clock_timestamp()`, [...scope(account),hash]);
+          AND expires>clock_timestamp()`, [...scope(account),hash]);
       const row = rows[0];
-      if (row) return { destination: toDestination(row), username: row.username };
+      if (!row) return;
+      if (!row.owner_id) return { waiting: true };
+      return { destination: toDestination(row), username: row.username };
     },
     // One statement consumes the specific reviewed claim and binds its address.
     // https://www.postgresql.org/docs/18/queries-with.html#QUERIES-WITH-MODIFYING

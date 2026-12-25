@@ -7,6 +7,8 @@ import test from 'node:test';
 import { Client } from 'eve/client';
 import { Client as McpClient, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { checkHindsightLog } from './hindsight-startup-log.mjs';
+import { createStorage, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
+import { databaseOperation } from '../scripts/postgres.mjs';
 
 // A disposable managed installation only. Startup runs the real scheduler.
 // Use a fresh home and checkout, without provider credentials or enrollment.
@@ -28,6 +30,11 @@ async function checkCallers(current, expected) {
   assert.deepEqual(current.connections.map(item => item.id).sort(), expected);
   for (const item of current.connections) {
     if (item.channel === 'terminal') continue;
+    if (item.channel === 'telegram' || item.channel === 'linq') {
+      assert.equal(item.conversation, 'setup needed');
+      assert.equal(item.delivery, 'not established');
+      continue;
+    }
     assert.equal(item.conversation, 'Jobber ready, host unverified');
     assert.equal(item.delivery, 'not established');
     const path = item.channel === 'mcp' ? '/eve/v1/mcp' : '/.well-known/agent-card.json';
@@ -119,6 +126,17 @@ function localAuthorization() {
   return 'Basic ' + Buffer.from('jobber-local:' + password).toString('base64');
 }
 
+// Use Jobber's existing discovery interface, including last observation. A
+// redirected or declined wizard must leave every previous session untouched.
+async function terminalDestinations(current) {
+  const { uri } = databaseOperation(current.postgres.configuration, 'connection');
+  const store = createStorage(schedulerDatabaseUri(uri), {
+    applicationName: 'jobber-terminal-check', schedule: false, supervise: false, migrate: false,
+  });
+  try { return await store.notifications.destinations.list({ terminalOwner: 'jobber-local' }); }
+  finally { await store.close(); }
+}
+
 // The terminal route verifies the saved binding and live admission on resume.
 // A snapshot alone can still succeed for a stranded session.
 async function terminalSession(baseUrl, sessionId) {
@@ -144,7 +162,9 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   assert.ok(built.runtime.workflowData.startsWith(home + '/') && built.hindsight.pg0Home.startsWith(home + '/'));
   assert.deepEqual(built.connections.map(item => item.id).sort(), expected);
   assert.ok(!built.linq && !built.notifications.destination && !built.notifications.destinations.length &&
-    built.connections.every(item => ['terminal', 'mcp', 'a2a'].includes(item.channel)) && !Object.values(credentials).some(Boolean),
+    built.connections.every(item => ['terminal', 'mcp', 'a2a'].includes(item.channel) ||
+      (['linq', 'telegram'].includes(item.channel) && !item.linq && !item.telegram && !item.registration)) &&
+    !Object.values(credentials).some(Boolean),
     'Use a disposable home and shell without provider keys or notification channels.');
   const config = readFileSync(join(home, 'config.json'), 'utf8');
   let restarted;
@@ -158,30 +178,33 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.ok(info.tools.static.some(tool => tool.name === 'review_deep'));
     assert.equal(info.sandbox.provider, 'host');
     assert.match(run('start'), /Memory authorization and generation are unverified/);
-    // Resume setup against the running services without signing in or
-    // reapplying settings. A health check leaves this idle terminal unopened.
-    if (expected.includes('terminal')) {
-      const wizard = spawnSync(process.env.JOBBER_HINDSIGHT_PYTHON ?? 'python3',
-        ['tests/wizard-pty.py', 'running'], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' } });
-      assert.equal(wizard.status, 0, wizard.stderr);
-    }
+    // Only the explicitly approved interactive wizard creates a destination.
+    const original = await terminalDestinations(first);
+    const wizard = spawnSync(process.env.JOBBER_HINDSIGHT_PYTHON ?? 'python3',
+      ['tests/wizard-pty.py', 'running'], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' } });
+    assert.equal(wizard.status, 0, wizard.stderr);
+    const [opened, ...retained] = await terminalDestinations(first);
+    assert.deepEqual(retained, original);
+    assert.equal(opened.last_observation.source, 'created');
     const reused = status();
     assert.equal(reused.state, 'ready');
     assert.deepEqual(pids(reused), pids(first));
     assert.deepEqual(reused.dailyWakeUp.schedule, first.dailyWakeUp.schedule);
 
-    const session = await terminalSession(first.eve.url);
+    const session = await terminalSession(first.eve.url, opened.conversation_ref);
     const before = await session.snapshot();
     assert.equal(before.session.sessionId, session.id);
     assert.deepEqual(before.events, []);
     // A redirected interactive client must fail before creating a destination
     // or refreshing a retained one. Eve would otherwise reject it too late.
+    const active = await terminalDestinations(first);
     for (const args of [[], ['--resume', session.id]]) {
       const redirect = spawnSync(process.execPath, ['scripts/jobber.mjs', 'connect', ...args], { encoding: 'utf8' });
       assert.equal(redirect.status, 1);
       assert.equal(redirect.stdout, '');
       assert.match(redirect.stderr, /interactive terminal/i);
       if (args.length) assert.ok(redirect.stderr.includes('--session ' + session.id));
+      assert.deepEqual(await terminalDestinations(first), active);
     }
     assert.ok(existsSync(join(first.workflowData, 'world.db')), 'The native session must be stored outside source.');
     const readyReceipt = readFileSync(first.scheduler.receipt);

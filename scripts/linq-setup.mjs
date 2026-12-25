@@ -20,6 +20,7 @@ const legacyState = () => read(join(home, 'linq-enrollment.json'));
 const privateStep = id => 'Run node scripts/linq-setup.mjs ' + id + ' in your own terminal to choose privately.';
 const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
+const firstText = 'After startup, check the listener or verify manual forwarding before texting. Reopen setup for the live connection check.';
 
 export function inspectLinqSetup(id = 'linq', {
   config = readSettingsFile(), retained = selectedConnections(config).some(entry => entry.id === id),
@@ -37,7 +38,7 @@ export function inspectLinqSetup(id = 'linq', {
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
   if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only. ' + resume, invalid);
   if (configuredLinqChat(config.notifications, saved).ambiguous) return chooseChat(id);
-  if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
+  if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked(firstText) : selected;
   return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Select the direct conversation. ' + resume);
 }
 
@@ -123,7 +124,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
       return candidate;
     });
     if (interactive) console.error('Selected ' + id + ' on ' + line + '.');
-    if (!choice) return blocked('Send an ordinary direct text from your chosen phone to the selected line. Start Jobber first or repeat setup afterwards.');
+    if (!choice) return blocked(firstText);
     return selected;
   } catch (error) {
     if (step === 'saved settings') return blocked('Cannot save this Linq choice. Check for a duplicate line or concurrent settings change and repeat setup.');

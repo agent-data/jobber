@@ -1,4 +1,5 @@
-"""Run npm setup with a real prompt stream and redirected stdout."""
+"""Run npm setup with a real prompt stream and optional interactive chat."""
+import json
 import os
 import pty
 import select
@@ -8,14 +9,14 @@ import termios
 import time
 
 
-def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1):
+def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=False):
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
     master, slave = pty.openpty()
     if hasattr(termios, "tcsetwinsize"):
         termios.tcsetwinsize(slave, (48, 128))
     child = subprocess.Popen(command or ["npm", "run", "--silent", "setup", *args], cwd=cwd,
-                             stdin=slave, stderr=slave, stdout=subprocess.PIPE, env=env)
+                             stdin=slave, stderr=slave, stdout=slave if chat else subprocess.PIPE, env=env)
     transcript = bytearray()
     try:
         for prompt, keys in steps:
@@ -40,9 +41,8 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1):
             raise AssertionError(f"Wizard did not exit: {output[-300:]!r}")
         stdout, _ = child.communicate(timeout=10)
         assert child.returncode == exit_code, (child.returncode, transcript[-200:])
-        assert stdout == b"", "Keep setup advice on the prompt stream"
-        assert b"local input" not in transcript and b"local input" not in stdout
-        assert b"/private-path" not in transcript and b"/private-path" not in stdout
+        assert stdout == (None if chat else b""), "Keep setup advice on the prompt stream"
+        assert b"local input" not in transcript and b"/private-path" not in transcript
         return final_prompt, bytes(transcript)
     finally:
         os.close(slave)
@@ -65,11 +65,69 @@ down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
 if sys.argv[1:] == ["running"]:
-    _, result = wizard([(b"Check live services", b"y")], exit_code=0)
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    accounts = [item for item in current["connections"] if item["channel"] != "terminal"]
+    check = [(b"Check live services", b"y")]
+    menu = b"Finish a connection"
+    later = [(menu, b"\r")] if accounts else []
+    _, result = wizard(check + later, exit_code=0)
     for evidence in [b"Jobber is running", b"Eve", b"Hindsight", b"PostgreSQL", b"Scheduler",
                      b"Heartbeat  active", b"terminal  Conversation", b"Updates", b"unverified"]:
         assert evidence in result, evidence
     assert b"Building Jobber" not in result and b"Choose all connections" not in result
+    assert b"fresh terminal" in result and b"Open Terminal now?" not in result
+    assert b"first search" in result and b"scheduled update" in result
+    assert b"Jobber session " not in result
+
+    live = check + later
+    _, declined = wizard(live + [(b"Open Terminal now?", b"\r")], exit_code=0, chat=True)
+    assert b"Jobber session " not in declined and b"registers" in declined
+    # The cursor highlights the first letter of Eve's “Send a message” prompt.
+    _, opened = wizard(live + [(b"Open Terminal now?", b"y"), (b"end a message", b"/exit\r")],
+                       exit_code=0, chat=True)
+    assert opened.count(b"Jobber session ") == 1 and b"No model input recorded" in opened
+    assert b"Resume" in opened and b"remains running" in opened
+
+    for index, item in enumerate(accounts, 1):
+        if item["channel"] not in ("telegram", "linq"):
+            continue
+        # The managed check selects only deferred accounts without any provider inputs.
+        assert item["conversation"] == "setup needed"
+        name = item["id"].encode()
+        details = [(menu, down * index + b"\r"), (b"Next for " + name, down + b"\r"),
+                   (b"Next for " + name, b"\r")]
+        _, pending = wizard(check + details + later, exit_code=0)
+        assert b"Repair a saved connection" in pending and b"Check live status again" in pending
+        assert b"Jobber session " not in pending and b"https://t.me/" not in pending
+        if item["channel"] == "telegram":
+            assert b"BotFather" in pending and b"five minutes" in pending and b"trusted groups" in pending
+            _, refused = wizard([(b"receiver", b"")], "--", "--pair", item["id"])
+            assert b"Repair a saved connection" in refused and b"https://t.me/" not in refused
+        else:
+            assert b"iMessage" in pending and b"RCS" in pending and b"SMS" in pending
+            assert b"direct chat" in pending and b"shared line" in pending and b"delivery receipts" in pending
+    if accounts:
+        _, interrupted = wizard(check + [(menu, b"\x1b")])
+        assert b"Jobber remains running" in interrupted and b"Resume connections" in interrupted
+        assert b"Changes not saved" not in interrupted and b"did not start" not in interrupted
+
+    # Return without repeating setup. Confirm each named client sees its
+    # current local endpoint, private registration and separate update step.
+    clients = [(index, item) for index, item in enumerate(accounts, 1) if item["channel"] in ("mcp", "a2a")]
+    if clients:
+        steps = check.copy()
+        for index, item in clients:
+            steps.extend([(menu, down * index + b"\r"), (b"Next for " + item["id"].encode(), b"\r")])
+        _, help_text = wizard(steps + later, exit_code=0)
+        assert b"jobber-local" in help_text and b"connection.json" in help_text
+        assert b"shared owner" in help_text and b"separate receiver" in help_text
+        assert b"Building Jobber" not in help_text and b"Jobber session " not in help_text
+        for _, item in clients:
+            assert item["url"].encode() in help_text
+            if item["channel"] == "mcp":
+                assert b"Streamable HTTP" in help_text and b"agent_send" in help_text
+            else:
+                assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)
 if sys.argv[1:] == ["saved"]:
     accounts = cancel_at([(b"Add a named account", b"\x1b")])

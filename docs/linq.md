@@ -35,8 +35,10 @@ For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-star
 1. Stop a running instance with `npm run stop`. If you already operate a webhook, read [Manual listeners](#manual-listeners) first.
 2. Run `npm run setup`. Select Linq. For additional lines, select **Add a named account or assistant**, choose Linq and enter a short name such as `work`. Choose each line only once.
 3. Enter the API key privately. Enter your own phone with the plus sign and country code to find your direct chat, or choose **No** when asked to match a phone number and pick the chat yourself. Review the account lookup and listener registration before saving.
-4. If you have no chat yet, give setup your own phone number. Start Jobber and send one ordinary direct text from that phone to the chosen line. If you sent the text while stopped or several chats match, repeat setup and choose **Repair a saved connection**. Select the intended chat privately.
+4. If you have no chat yet, give setup your own phone number. After startup, select your line under **Finish a connection**. Check that the listener is connected or verify your manual webhook first. Send one ordinary direct text from the selected phone to that line. This can start a model turn and incur charges. Choose **Check live status again**. If you texted while stopped or several chats match, stop Jobber and choose **Repair a saved connection** in setup. Select the intended chat privately.
 5. Check `npm run status`. Look for `state` of `ready`, the connection’s `conversation` of `listener connected` and `delivery` of `bound, unverified`. A manual webhook has separate status. Send a message to check for a visible reply. Ask Jobber which destinations are available for updates.
+
+If your direct chat is already bound, skip the first text. Check your plan before relying on scheduled sends. [SMS has no delivery receipts](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/#protocol-capabilities). A missing receipt alone is no reason to resend.
 
 For [assistant setup](../skills/jobber-setup/references/linq.md), review private input names in setup. For a selected connection you can finish choosing the chat in your own terminal with `node scripts/linq-setup.mjs linq:work`. Rebuild and restart after a change.
 

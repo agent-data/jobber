@@ -11,6 +11,9 @@ import { pickSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { providerKeys } from './setup-credentials.mjs';
 import { ownerCommand } from './setup-commands.mjs';
+import { canOpenTerminal } from './terminal.mjs';
+import { openTerminal } from './setup-start.mjs';
+import { guideConnections } from './setup-connections.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaults, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
 
@@ -81,7 +84,7 @@ function paused(reason, status = 'cancelled') {
 
 // A fresh status after an approved launch and an explicit return to a running
 // installation share this handoff. Review alone never contacts services.
-function finishRunning(result) {
+async function finishRunning(result, check) {
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   const health = ok => ok ? 'ready' : 'unverified';
@@ -99,9 +102,27 @@ function finishRunning(result) {
     say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.');
   if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
+  try { result = await guideConnections(result, check); }
+  catch (error) {
+    if (error !== cancel) throw error;
+    return { status: 'cancelled', next: 'Jobber remains running. Resume connections privately with\n' + ownerCommand(home) };
+  }
+  if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
+    return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
   const terminal = result.connections.some(item => item.channel === 'terminal');
-  return { status: 'ready', next: terminal ? 'Open a terminal conversation with\n' + ownerCommand(home, 'connect')
-    : 'Check your connections privately with\n' + ownerCommand(home, 'status') };
+  if (result.connections.length) {
+    say('When ready, send your first search and ask about one result in the same chat. Models and searches can cost money.');
+    say('Check delivery separately. Ask for one scheduled update after restart and verify it appears once, only in the intended chat.');
+  }
+  if (!terminal) return { status: 'ready', next: 'Check your connections privately with\n' + ownerCommand(home, 'status') };
+  const fresh = 'Open a new chat in a fresh terminal without redirecting input or output.\n' + ownerCommand(home, 'connect');
+  if (!canOpenTerminal()) return { status: 'ready', next: 'Setup saved. ' + fresh };
+  say('Opening Terminal registers a new conversation for updates. Keep the resume command private. Use /exit to leave Jobber running.');
+  const accepted = await confirm({ output, initialValue: false, message: 'Open Terminal now?' });
+  if (accepted !== true) return { status: 'ready', next: 'Jobber remains running. ' + fresh };
+  return { status: 'ready', next: openTerminal()
+    ? 'Jobber remains running. Use the displayed resume command to return to that conversation.'
+    : 'Setup saved. Chat closed unexpectedly. If you received a session ID, use its resume command.\n' + fresh };
 }
 
 export async function wizard({ inputs, runtime, check, review, prepare, start }) {
@@ -265,7 +286,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (runtime !== 'stopped') {
       say('A local record suggests Jobber may already be running. A live check can contact your external Hindsight service with its saved credentials.');
       if (await ask(confirm({ output, initialValue: false, message: 'Check live services and connections without restarting? Choose No for local review.' })))
-        return finishRunning(check());
+        return finishRunning(check(), check);
     }
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
@@ -390,7 +411,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
           message: 'Build and start Jobber now?' + destinations }));
       });
       if (!started) return paused('Startup deferred.', 'prepared');
-      return started.live ? finishRunning(started) : unfinished(started);
+      return started.live ? finishRunning(started, check) : unfinished(started);
     }
   } catch (error) {
     if (error !== cancel) throw error;

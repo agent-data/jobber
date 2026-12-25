@@ -152,7 +152,7 @@ export function connectionReview(settings, runtime, retained) {
         : manual ? 'manual webhook, unverified' : config ? 'configured, unverified' : 'setup needed';
       const delivery = bound ? 'bound, unverified' : status?.deliveryIssue ? 'unavailable'
         : pending ? 'waiting for a direct text' : config?.chatId ? 'selected, unverified' : 'not established';
-      const next = issue || status?.deliveryIssue || (pending ? 'Send one ordinary direct text from the selected phone. If stopped, repeat setup afterwards.'
+      const next = issue || status?.deliveryIssue || (pending ? 'Check live status first. Only text from your selected phone once the listener is connected or you have verified manual forwarding.'
         : connected ? 'Send a message to check for a reply.' : manual ? 'Check the manual webhook and message delivery.'
         : listener ? 'Check the private Linq log. Stop Jobber before restarting.'
         : config ? 'Start Jobber and check the listener in status.' : choice.prerequisite);

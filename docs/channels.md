@@ -25,6 +25,12 @@ Follow the private next step for each task. Preparing software leaves services, 
 
 ## Check each connection
 
+After startup, **Finish a connection** lists your selected accounts. Pick one to see its next step. Choose **Check live status again** after completing a step, **Back to connections** to try another, or **Finish later and continue** to skip the rest. To return while Jobber runs, reopen setup and approve the live check. This can contact an external Hindsight service. It leaves services running.
+
+- For [Telegram](telegram.md#set-up-a-local-bot), wait for the selected receiver and pair privately. For [Linq](linq.md#choose-your-direct-chat), check the line and direct chat separately. A paired or bound chat needs no repeat enrollment.
+- For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. Setup cannot verify the client. A caller needs a separate receiver to get updates.
+- If you selected [Terminal](terminal.md#start-or-resume-a-conversation), setup offers it last, even when it is your only selection. **Yes** opens a fresh conversation and registers it for updates. Keep the resume command private. With redirected output, setup gives you a command to use in a fresh terminal. It creates no session.
+
 Conversation and delivery checks can use models and incur charges.
 
 1. After starting, find every selected name under `connections` in `npm run status`. Compare `conversation`, `delivery` and `next` with the [connection guide](../README.md#conversation-channels). Stopped status shows your saved choices. Running status describes the active setup. Each [child process](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options) inherits its own environment. The launch receipt records required and missing receiver credential names only. Both Eve and the worker need the input. An older receipt without this information reports `unknown`. Restart after changing credentials. A missing listener can leave other connections and the scheduler working.

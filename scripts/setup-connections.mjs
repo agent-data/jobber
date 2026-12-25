@@ -1,0 +1,141 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { TelegramIssue } from '../notifications/telegram-api.mjs';
+import { assistantNotices, callerAccess } from './connections.mjs';
+import { home } from './settings.mjs';
+import { choose, say } from './setup-prompts.mjs';
+import { ownerCommand } from './setup-commands.mjs';
+
+// Multiple named clients can use one endpoint. Discovery and private
+// registration belong to each client. See docs/mcp.md and patches/MCP.md.
+function callerGuide({ channel, url }, receivers) {
+  if (!url) {
+    say('No current local address. Check Jobber status before supplying credentials.');
+    return;
+  }
+  say(callerAccess);
+  for (const notice of assistantNotices) say(notice);
+  say('Register in your trusted client on this computer. Recheck the address after every restart.');
+  if (channel === 'a2a') {
+    say('Read the public Agent Card without credentials at ' + url);
+    say('Before sending credentials, verify JSONRPC 1.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
+    say('Use A2A-Version 1.0 for requests. A2A push is unavailable.');
+  } else say('Use Streamable HTTP at ' + url);
+  say('Use HTTP Basic with username jobber-local. Enter the password from this private file only in the client.');
+  say(join(home, 'connection.json'));
+  if (channel === 'mcp') say('List the five tools in your client · agent_start, agent_send, agent_get, agent_update and agent_cancel.');
+  say('Discovery alone cannot confirm a reply. A registered client can start work. Confirm a reply separately when ready.');
+  for (const receiver of receivers)
+    say([receiver.kind, receiver.purpose, receiver.delivery, receiver.next].filter(Boolean).join(' · '));
+  say('See docs/mcp.md for client registration and how to connect an update receiver.');
+}
+
+function repair(id) {
+  say('When ready to interrupt service, stop Jobber. Reopen setup, choose Repair a saved connection for ' + id + ', then rebuild and start.');
+}
+
+// A long poll can take 30 seconds. Only the existing poller consumes updates.
+// The owner can wait at the prompt and recheck without repeated service calls.
+function telegramGuide(id, live) {
+  const receiver = live.telegram?.find(item => item.id === id);
+  say('Use only trusted groups. Pairing protects private chats. Group commands, mentions and replies can still reach Jobber.');
+  if (!receiver?.paired)
+    say('When pairing is available, open the private link and press Start within five minutes. Verify the bot, account, chat and any topic here.');
+  if (!receiver) {
+    say('Use a dedicated BotFather bot for polling or keep the registered HTTPS webhook.');
+    return repair(id);
+  }
+  if (receiver.issue || receiver.pairingIssue) {
+    say(receiver.issue ?? receiver.pairingIssue);
+    return;
+  }
+  if (!receiver.ready) {
+    say(receiver.starting ? 'Wait for the first poll (about 30 seconds), then check live status again.'
+      : 'Check the private receiver log and recheck before pairing.');
+    return;
+  }
+  if (receiver.mode === 'webhook') {
+    say('Forward only the registered webhook POST to ' + live.origin + receiver.route);
+    say('Preserve the body and X-Telegram-Bot-Api-Secret-Token. Verify forwarding privately before pairing.');
+  }
+  if (receiver.paired) say('Already paired. Check the reply and any updates in your intended private chat.');
+  else return receiver.registration;
+}
+
+function linqGuide(id, live) {
+  say('Linq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
+  say('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
+  const line = live.linq?.[id];
+  if (!line) {
+    say('Choose an assigned Linq line and direct chat privately. See docs/linq.md for shared contacts and manual webhooks.');
+    return repair(id);
+  }
+  if (line.issue || line.deliveryIssue) say(line.issue ?? line.deliveryIssue);
+  if (line.destinationRef || line.listener?.destinationRef) {
+    say('Your direct chat is already bound. Check delivery there separately.');
+    return;
+  }
+  if (line.issue || line.deliveryIssue) return repair(id);
+  if (live.linqStatusIssue) return say(live.linqStatusIssue);
+  if (!line.manual && !line.listener?.ready) {
+    say('Wait for this listener to connect. Check its private log if it stays unavailable.');
+    return;
+  }
+  // Only this private prompt needs the number. Verify that the same launch
+  // still owns it. Saved settings can describe another pending selection.
+  const receipt = JSON.parse(readFileSync(join(home, 'runtime.json'), 'utf8'));
+  if (receipt.state !== 'ready' || receipt.startedAt !== live.startedAt) {
+    say('The running service changed. Check live status again before texting.');
+    return;
+  }
+  const active = receipt.notifications.connections.find(item => item.id === id)?.linq;
+  if (!active?.pendingId) return repair(id);
+  if (line.manual) say('First verify that your signed webhook is forwarding this line to Jobber. See docs/linq.md.');
+  say('On a shared line, check your contact list first. See docs/linq.md.');
+  say('If you have not texted yet, send one direct text from the selected phone to ' + active.line + '. This can use a model and cost money.');
+  say('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
+}
+
+export async function guideConnections(result, check) {
+  let id;
+  for (;;) {
+    const accounts = result.connections.filter(item => item.channel !== 'terminal');
+    if (!accounts.length) return result;
+    id ??= await choose('Finish a connection', [
+      ['later', 'Finish later and continue'],
+      ...accounts.map(item => [item.id, item.id + ' · ' + item.conversation + ' · ' + item.delivery]),
+    ]);
+    if (id === 'later') break;
+    const item = accounts.find(account => account.id === id);
+    if (!item) {
+      say('This connection is no longer selected.');
+      id = undefined;
+      continue;
+    }
+    say(item.id + '  Conversation · ' + item.conversation + '. Updates · ' + item.delivery + '.');
+    let registration;
+    if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
+    else if (item.channel === 'linq') linqGuide(id, result.live);
+    else callerGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
+    const action = await choose('Next for ' + id, [
+      ...(registration ? [['pair', 'Pair a private chat with this bot']] : []),
+      ['back', 'Back to connections'], ['check', 'Check live status again'], ['later', 'Finish later and continue'],
+    ]);
+    if (action === 'later') break;
+    if (action === 'back') {
+      id = undefined;
+      continue;
+    }
+    if (action === 'pair') {
+      const { pairTelegram } = await import('./telegram-pair.mjs');
+      try { await pairTelegram(id, registration); }
+      catch (error) {
+        say(error instanceof TelegramIssue ? error.message : 'Pairing could not be confirmed. Check storage and live status before retrying.');
+      }
+    }
+    result = check();
+    if (result.status !== 'ready') return result;
+  }
+  say('Return to these connections without restarting. Reopen setup and choose the live check.\n' + ownerCommand(home));
+  return result;
+}
