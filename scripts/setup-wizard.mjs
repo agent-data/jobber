@@ -127,7 +127,10 @@ async function finishRunning(result, check) {
 
 export async function wizard({ inputs, runtime, check, review, prepare, start }) {
   const saved = readSettingsFile();
-  const edits = {};
+  // Picking a chat without a phone number still requires a line lookup.
+  const pickChats = new Set();
+  const deferredPhones = new Set();
+  const edits = { deferredPhones };
   let main = saved.models?.main;
   let explainedKeys = false;
   let prepared = false;
@@ -188,6 +191,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         } }));
       selected.push(channel + ':' + name);
     }
+    for (const id of deferredPhones) if (!selected.includes(id)) deferredPhones.delete(id);
+    for (const id of pickChats) if (!selected.includes(id)) pickChats.delete(id);
     edits.channel = selected.filter(id => !savedIds.includes(id));
     edits.remove = savedIds.filter(id => !selected.includes(id));
     edits.repair = edits.repair?.filter(id => selected.includes(id));
@@ -311,21 +316,21 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         chooseTelegram = false;
         if (edits['telegram-poll'].length || edits['telegram-webhook'].length) view = await review(edits);
       }
-      const phone = collect && view.phones.find(item => item.preparing && item.missing.length && !edits.skipPhones?.has(item.id));
+      const phone = collect && view.phones.find(item => item.preparing && item.missing.length && !pickChats.has(item.id));
       if (phone) {
         const complete = await ask(confirm({ output, message: 'Enter private details for ' + phone.id + '? You can pick a chat with just the account key or repair later.' }));
         if (complete) {
           for (const name of phone.missing) {
             if (name.startsWith('JOBBER_LINQ_OWNER_PHONE') && !process.env[name] &&
                 !await ask(confirm({ output, message: 'Match your phone number? Choose No to pick an existing direct chat privately.' }))) {
-              (edits.skipPhones ??= new Set()).add(phone.id);
+              pickChats.add(phone.id);
               continue;
             }
             await key(name, Boolean(process.env[name]?.trim()));
           }
           continue;
         }
-        (edits.skipPhones ??= new Set()).add(phone.id);
+        deferredPhones.add(phone.id);
         continue;
       }
       if (collect && view.missing.length) {
@@ -352,10 +357,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'channel') await pickChannel();
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
-        edits.skipPhones?.clear();
         const retained = view.connections.filter(item => !edits.channel.includes(item.id));
         edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
           options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
+        for (const { id } of retained) {
+          deferredPhones.delete(id);
+          pickChats.delete(id);
+        }
         // Ask again for selected repairs and discard changes to abandoned ones.
         keepTelegramModes(edits.channel);
       }

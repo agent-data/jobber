@@ -43,6 +43,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const retained = new Set(selectedConnections(saved).map(item => item.id));
   const overview = connectionReview(proposed, undefined, retained);
   const selected = new Set([...(options.channel ?? []), ...(options.repair ?? [])].map(id => id === 'imessage' ? 'linq' : id));
+  for (const id of options.deferredPhones ?? []) selected.delete(id);
   const phones = overview.connections.filter(entry => entry.channel === 'linq').map(entry => {
     const { id } = entry;
     const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id, { config: saved, retained: retained.has(id) }) };
@@ -78,7 +79,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const manualInputs = [];
   // Startup and memory sign-in need service prerequisites only.
   const plan = reviewSoftware
-    ? softwareReview({ feature: options.feature, connections, install: services.install })
+    ? softwareReview({ feature: options.feature, connections: overview.connections, selected, install: services.install })
     : { downloads: services.install };
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
@@ -228,6 +229,9 @@ async function prepare(options, privateInputs, completed, approveInstall) {
   // Re-read the saved state so an interrupted install never needs to replay
   // a removal or a completed registration.
   const remaining = options.feature ? { feature: options.feature } : {};
+  // Keep active line choices through installation. The SDK selects the line
+  // only after downloads, so a saved name alone cannot identify a listener.
+  if (preparingPhone) remaining.repair = phones.filter(item => item.preparing).map(item => item.id);
   review = telegramStatus(await inspect(remaining, privateInputs));
   if (review.downloads.length) {
     const resume = resumeInstallation(review.endpoints, phones, options.feature);
@@ -256,6 +260,7 @@ async function prepare(options, privateInputs, completed, approveInstall) {
       if (result.ready) completed.push(id + ' direct conversation');
       results.set(id, result);
     }
+    delete remaining.repair;
     review = await inspect(remaining, privateInputs);
     for (const item of review.connections) if (results.has(item.id)) item.next = results.get(item.id).next;
     for (const item of review.phones) if (results.has(item.id)) Object.assign(item, results.get(item.id));

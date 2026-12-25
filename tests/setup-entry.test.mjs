@@ -73,6 +73,18 @@ test('prepared settings survive cancelling or declining the separate start', t =
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
 
+test('deferring Linq keeps Terminal usable without the CLI on first setup and return', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with pg0 installed');
+  const { home, env, setup } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python,
+    JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  walkthrough(t, env, 'deferred-linq');
+  const view = JSON.parse(setup('--json').stdout);
+  assert.deepEqual(view.connections.map(item => item.id), ['terminal', 'linq']);
+  assert.deepEqual(view.software, []);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
 test('returning to setup keeps named accounts, explicit removals and blank guidance', t => {
   if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
   const { home, setup, env } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });

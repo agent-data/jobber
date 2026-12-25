@@ -8,7 +8,9 @@ Use an existing Linq account, API key and assigned number. Linq processes phone 
 
 ## Prepare the line
 
-Ordinary setup offers the Linq CLI when Jobber will run a local listener. Several lines can share that tool. Each keeps its own registration and direct chat. An [existing signed webhook](#manual-listeners) alone needs no CLI.
+If you defer a new line at the private details prompt, setup keeps its name and skips account checks and listener downloads for that line. You can start other connections. Choosing an existing chat without entering a phone number still requires an account check.
+
+Setup offers the Linq CLI when Jobber will run a [local listener](https://eve.dev/docs/channels/linq/reference#inbound-messages). Several lines can share that tool. Each keeps its own registration and direct chat. An [existing signed webhook](#manual-listeners) alone needs no CLI.
 
 Use a line you control. Setup reuses the saved [assigned line](https://docs.linqapp.com/channel/imessage/api/resources/phone_numbers/methods/list/), selects the sole line or asks you to choose privately. For structured setup you can save the line first with `jobber setup --credential JOBBER_LINQ_LINE` in your own terminal. Include the plus sign and country code.
 
@@ -40,7 +42,9 @@ For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-star
 
 If your direct chat is already bound, skip the first text. Check your plan before relying on scheduled sends. [SMS has no delivery receipts](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/#protocol-capabilities). A missing receipt alone is no reason to resend.
 
-For [structured setup and repair](../skills/jobber-setup/references/linq.md), review private input names in setup. For a selected connection you can finish choosing the chat in your own terminal with `node scripts/linq-setup.mjs linq:work`. Rebuild and restart after a change.
+To finish a saved line or resolve multiple matches, stop Jobber if running, run `jobber setup` and choose **Repair a saved connection**. Select the line by name and choose the chat privately. Rebuild and restart after a change.
+
+For [structured setup and repair](../skills/jobber-setup/references/linq.md), the manual picker `node scripts/linq-setup.mjs linq:work` requires the [checkout root](https://nodejs.org/api/cli.html#program-entry-point), Node 24+ on your path, the same `JOBBER_HOME` and a saved line. Replace `linq:work` with its connection ID.
 
 | Private input | Default line | Additional line named `work` |
 | --- | --- | --- |

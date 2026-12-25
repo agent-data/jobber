@@ -157,6 +157,25 @@ exact = [(b"Provider connection", down + b"\r"),
          (b"Exact model ID", b"gpt-4.1\r"),
          (b"Reasoning (Eve setting)", b"\r")]
 offer = [] if shutil.which("jobber") else [(b"Add the jobber command", b"y\r")]
+if sys.argv[1:] == ["deferred-linq"]:
+    first = exact + [(b"Choose all connections", down + b" \r"),
+                     (b"Enter private details for linq", b"n")]
+    returning = [(b"Choose all connections", b"\r")]
+    for visit in [first, returning]:
+        _, result = wizard(visit + [(b"Review your choices", b"\r"),
+                                    (b"Build and start Jobber", b"n")], exit_code=0)
+        assert b"Prepared" in result and b"Startup deferred" in result
+        assert b"terminal  Conversation" in result and b"linq  Conversation" in result
+        assert b"Linq CLI" not in result and b"checks assigned lines" not in result
+    review = cancel_at(returning + [(b"Review your choices", down * 5 + b"\r"),
+                                    (b"Which connections need setup again?", down + b" \r"),
+                                    (b"Enter private details for linq", b"y"),
+                                    (b"LINQ_API_KEY", b"local input\r"),
+                                    (b"Match your phone number?", b"n"),
+                                    (b"Review your choices", b"\x1b")])
+    assert b"Linq CLI" in review and b"checks assigned lines" in review
+    sys.exit(0)
+
 if sys.argv[1:] == ["partial"]:
     workspace = os.path.join(os.environ["HOME"], "workspace")
 

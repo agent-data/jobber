@@ -757,7 +757,9 @@ test('one approval covers service and feature downloads and resumes only pending
   assert.deepEqual(result.software.map(item => item.id), ['linq']);
   assert.match(result.next, /--apply --install --repair linq:home --feature linq-contacts$/);
   assert.doesNotMatch(result.next, /--remove|--channel/);
-  assert.deepEqual(inspect().software.map(item => item.id), ['linq']);
+  assert.deepEqual(result.software[0].features.map(item => item.id), ['linq-contacts', 'linq-listener']);
+  assert.deepEqual(inspect().software, []);
+  assert.deepEqual(inspect('--repair', 'linq:home').software.map(item => item.id), ['linq']);
   assert.deepEqual(inspect('--remove', 'linq:home').software, []);
   assert.doesNotMatch(readFileSync(join(home, 'config.json'), 'utf8'), /linq-contacts/);
 });

@@ -7,7 +7,7 @@ import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
-import { command, reviewCommand } from './setup-commands.mjs';
+import { command, ownerCommand, reviewCommand } from './setup-commands.mjs';
 import { selectedConnections } from './connections.mjs';
 import { e164, linqInputs } from './linq-settings.mjs';
 
@@ -17,7 +17,8 @@ const blocked = (next, missing = []) => ({ ready: false, missing, next });
 const fingerprint = value => hash('sha256', value);
 const opaqueId = () => randomBytes(16).toString('hex');
 const legacyState = () => read(join(home, 'linq-enrollment.json'));
-const privateStep = id => 'Run node scripts/linq-setup.mjs ' + id + ' in your own terminal to choose privately.';
+const privateStep = id => 'Choose Repair a saved connection and select ' + id +
+  ' in your private terminal. Run\n' + ownerCommand(home);
 const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
 const firstText = 'After startup, check the listener or verify manual forwarding before texting. Reopen setup for the live connection check.';

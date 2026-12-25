@@ -9,12 +9,13 @@ export const featureChoices = [
     next: 'Choose your Linq line and direct chat privately in setup. Check the listener after startup. See docs/linq.md.' },
 ];
 
-export function softwareReview({ feature = [], connections = [], install = [] }) {
+export function softwareReview({ feature = [], connections = [], selected, install = [] }) {
   const tasks = new Set(feature);
   // A named line can share an API key, never a signing secret. Keep a saved
   // manual line manual even while its owner restores the secret. See docs/linq.md.
-  if (connections.some(({ channel, id, linq }) => channel === 'linq' &&
-      !linq?.manual && !process.env[linqInputs(id).secret]?.trim())) tasks.add('linq-listener');
+  if (connections.some(({ channel, id, listenerMode }) => channel === 'linq' &&
+      (listenerMode === 'local' || (!listenerMode && selected.has(id))) &&
+      !process.env[linqInputs(id).secret]?.trim())) tasks.add('linq-listener');
   const ids = [...tasks];
   const features = ids.map(id => featureChoices.find(item => item.id === id));
   const software = features.length ? [{ ...inspectLinq({ features: ids }), features }] : [];
