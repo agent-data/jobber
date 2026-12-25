@@ -171,11 +171,21 @@ def check_launcher(checkout):
         assert str(owner / "private data") in output
         print("Returning without an override reuses the same private home.")
 
-        (owner / "private data").rename(owner / "moved data")
-        output = terminal(owner, manual, [])
+        moved = owner / "owner's moved data"
+        (owner / "private data").rename(moved)
+        output = terminal(owner, "jobber setup", [], PATH=fresh_path, JOBBER_HOME=str(moved))
         assert "unavailable" in output and "JOBBER_HOME" in output
+        # Replace only the missing location. Keep the printed checkout command.
+        retry = output.strip().splitlines()[-1]
+        assert shlex.split(retry) == ["JOBBER_HOME=" + str(owner / "private data"), "bash", str(checkout / "setup.sh")]
+        retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
+        terminal(owner, retry, [(("Continue",), "n\r")], PATH=fresh_path)
+        assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
+        terminal(owner, retry, [(("Continue",), "y\r"), (("Choose all connections",), "\x1b")], PATH=fresh_path)
+        state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
+        assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
-        print("A missing private home must be located before continuing.")
+        print("The launcher keeps a moved private home only after explicit reselection.")
 
     with tempfile.TemporaryDirectory() as tmp:
         owner = Path(tmp).resolve()

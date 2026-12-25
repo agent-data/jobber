@@ -51,7 +51,7 @@ When the installer asks for an application folder, press Enter for `~/.jobber/ap
 
 **On return**, use [the jobber command](terminal.md#return-from-any-folder) or its printed full path from any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. Retry a failed download with the same command. A completed download stays in place through later setup failures. Running setup again keeps the installed version and local edits.
 
-If a saved location is missing, reconnect the drive or run `bash setup.sh` in the correct checkout with the original `JOBBER_HOME`. Check both paths before accepting the new selection. This does not migrate files. For a preview without `setup.sh`, run `npm run setup` in its existing folder.
+If a saved location is missing, reconnect the drive. If you moved the private home, replace the old `JOBBER_HOME` value in the printed `bash` command with the new path to that existing folder. Quote paths containing spaces. If the checkout also moved, open its folder and use its `setup.sh`. The `jobber` command always uses the remembered home, even with a [shell override](https://www.gnu.org/software/bash/manual/html_node/Environment.html). Check both paths before accepting the new selection. This does not migrate files. For a preview without `setup.sh`, run `npm run setup` in its existing folder.
 
 ### Private tools
 

@@ -96,8 +96,18 @@ home=${JOBBER_HOME-"${saved:-$base}"}
 [[ -n $home ]] || stop 'JOBBER_HOME must name a directory.'
 [[ $home == /* ]] || home="$PWD/$home"
 if [[ $home == "$saved" && ! -d $saved ]]; then
+  # The launcher always uses the recorded home. Reselect with the checkout
+  # directly. Quoting the missing path keeps an unchanged retry harmless.
+  # https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-printf
+  script="$previous/setup.sh"
+  if [[ ! -f $script ]]; then
+    echo 'Also locate the existing Jobber checkout and open its folder first.' >&2
+    script=setup.sh
+  fi
+  printf -v retry 'JOBBER_HOME=%q bash %q' "$saved" "$script"
   stop "The private home is unavailable at $saved." \
-       'Reconnect the drive or set JOBBER_HOME to the existing private folder before retrying.'
+       'Reconnect the drive. If the folder moved, replace the old JOBBER_HOME path below with its existing location.' \
+       "$retry"
 fi
 check_private "$home"
 home=$(folder "$home")
