@@ -319,7 +319,7 @@ def review_and_return(owner, app, retry):
         input=output, text=True)
     for label in ["Base packages and Eve patch verified", "Provider connection", "◼ Terminal",
                   "terminal  Conversation", "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
-                  "External Hindsight" if intel else "CPU"]:
+                  "External Hindsight" if intel else "PyTorch CPU index"]:
         assert label in visible, label
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()
@@ -537,6 +537,8 @@ class Install(unittest.TestCase):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without Python optimization so assertions remain active.")
+    if "JOBBER_TEST_MANAGED" in os.environ and not Path(os.environ["JOBBER_TEST_MANAGED"]).is_absolute():
+        raise SystemExit("Set JOBBER_TEST_MANAGED to an absolute test directory outside the checkout.")
     host = os.uname()
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), host.sysname, host.release, host.machine)
     if host.sysname == "Darwin":

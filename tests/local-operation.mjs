@@ -92,7 +92,7 @@ async function start(t, timezone, expected) {
   assert.equal(current.postgres.running, true);
   assert.equal(current.scheduler.lifecycle.state, 'ready');
   // A nested node --test can skip execution. Check only this launch's bytes here.
-  await checkHindsightLog(current.hindsight.log, offset, current.postgres.port);
+  await checkHindsightLog(current.hindsight.log, offset, current.postgres.port, { verifyCpu: installed });
   const { status: state, schedule, nextRun, observedAt } = current.dailyWakeUp;
   assert.equal(state, 'active');
   assert.ok(schedule.scheduleId);
