@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { quickDecision } from '../agent/lib/quick.ts';
 import { nativeSelection } from '../models/native.mjs';
@@ -8,7 +9,7 @@ import { nativeSelection } from '../models/native.mjs';
 const output = new URL('../.output/', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, output), 'utf8'));
 
-const setupChoice = 'Check --provider and --model in the same setup review or choose a compatible model with npm run setup.';
+const setupChoice = `Check --provider and --model in the same setup review or choose a compatible model with ${command('setup')}.`;
 
 function checkQuick(choice, issue, proposed) {
   if (issue) return { status: 'blocked', next: issue };
@@ -16,14 +17,14 @@ function checkQuick(choice, issue, proposed) {
     quickDecision(choice);
     return { status: 'adapter-constructed' };
   } catch {
-    return { status: 'blocked', next: proposed ? setupChoice : 'Check the quick review provider and exact model ID with npm run models -- show.' };
+    return { status: 'blocked', next: proposed ? setupChoice : `Check the quick review provider and exact model ID with ${command('models', 'show')}.` };
   }
 }
 
 export async function modelReadiness({ effective, saved, quickIssue, quickSource }, { proposedMain = false } = {}) {
   const build = { scope: 'checkout', inspection: 'unverified' };
   const base = { build, authorization: 'unverified', inference: 'unverified', quick: checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
-  const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : 'Rebuild while stopped with npm run build.';
+  const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : `Rebuild while stopped with ${command('build')}.`;
   if (!existsSync(new URL('jobber-config.json', output))) {
     build.inspection = 'pending-build';
     const pending = { status: 'pending-build', next: 'Check again after setup builds Jobber.' };
@@ -47,7 +48,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
     async function resolve(role) {
       const choice = effective[role];
       const proposed = proposedMain && role === 'main';
-      const repair = proposed ? setupChoice : 'Check the provider and exact model ID with npm run models -- pick.';
+      const repair = proposed ? setupChoice : `Check the provider and exact model ID with ${command('models', 'pick')}.`;
       let selection;
       try {
         selection = nativeSelection(choice);
@@ -67,11 +68,11 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
           next: (metadata.fetchedAt === null ? 'Restore access to ai-gateway.vercel.sh. ' : 'The build lacks this context window. ') +
             setupChoice + ' To keep this choice, repeat the review with --context-window set to the provider-verified token limit.' };
         const catalog = metadata.fetchedAt === null
-          ? 'Restore access to ai-gateway.vercel.sh and run npm run build while stopped.'
-          : 'The build catalog lacks this model’s window. Check the exact language model ID or run npm run build while stopped.';
+          ? `Restore access to ai-gateway.vercel.sh and run ${command('build')} while stopped.`
+          : `The build catalog lacks this model’s window. Check the exact language model ID or run ${command('build')} while stopped.`;
         return { status: gateway ? 'blocked' : 'unknown-capacity',
-          next: catalog + ' Choose a compatible model with npm run models -- pick or use a provider-verified limit with ' +
-            'npm run models -- set --role ' + role + ' --provider PROVIDER --model MODEL --context-window TOKENS.' };
+          next: catalog + ` Choose a compatible model with ${command('models', 'pick')} or use a provider-verified limit with ` +
+            `${command('models', 'set --role')} ` + role + ' --provider PROVIDER --model MODEL --context-window TOKENS.' };
       }
     }
     const main = await resolve('main');
@@ -86,7 +87,7 @@ export function conversationNext({ modelReadiness, connections }) {
   if (modelReadiness?.main.status === 'blocked')
     return 'Repair the conversation model before asking Jobber for an answer.';
   if (connections.some(item => item.channel === 'terminal'))
-    return 'Run npm run connect to start a terminal conversation.';
+    return `Run ${command('connect')} to start a terminal conversation.`;
 }
 
 export function showModelReadiness(report) {

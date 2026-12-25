@@ -8,6 +8,17 @@ previous= saved= state= commit= download=
 
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
+  if [[ $2 == command && $offer == pending ]]; then
+    printf 'Yes also adds the jobber command at %s. Type s to continue without it.\n' "$entry" >&2
+    printf '%s [y/s/N] ' "$1" >&2
+    IFS= read -r answer || stop 'Setup stopped.'
+    case $answer in
+      [yY]|yes) offer=add ;;
+      [sS]) offer=skip ;;
+      *) stop 'Setup stopped.' ;;
+    esac
+    return
+  fi
   printf '%s [y/N] ' "$1" >&2
   IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]] || stop 'Setup stopped.'
 }
@@ -77,6 +88,10 @@ if [[ -e $record || -L $record ]]; then
     [[ $previous == /* && $saved == /* && ( $state == installed || $state == downloading ) ]] ||
     stop "Check the installation paths in $record before retrying."
 fi
+if [[ $1 == --jobber ]]; then
+  [[ $state == installed ]] || stop 'Finish installing Jobber with the original install command.'
+  export JOBBER_HOME="$saved"
+fi
 home=${JOBBER_HOME-"${saved:-$base}"}
 [[ -n $home ]] || stop 'JOBBER_HOME must name a directory.'
 [[ $home == /* ]] || home="$PWD/$home"
@@ -102,6 +117,23 @@ for dir in "$home" "$base"; do
   [[ $dir != "$app" && $dir != "$app/"* ]] || stop 'Keep the private home outside the application directory.'
 done
 
+# Inspect the owner's PATH before changing directories or selecting private tools.
+entry="$HOME/.local/bin/jobber"
+lookup=$(command -v jobber || true)
+offer=skip
+if [[ ! -e $entry && ! -L $entry && -z $lookup ]]; then offer=pending; fi
+if [[ $1 == --jobber ]]; then
+  [[ $app == "$previous" && $home == "$saved" ]] && is_jobber "$app" ||
+    stop "Check the selected application and private home in $record."
+  shift
+  if [[ $# != 1 || $1 != setup ]]; then
+    cd -- "$app"
+    . scripts/setup-runtime.sh
+    select_entry
+    run_jobber "$@"
+  fi
+fi
+
 if [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]]; then
   printf 'Remembered application   %s\nRemembered private home  %s\n' "$previous" "$saved" >&2
   echo 'Continuing will remember the new selection. It will not move your files.' >&2
@@ -118,7 +150,8 @@ if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downlo
 elif ! is_jobber "$app"; then
   stop "Check $app or run bash setup.sh in your existing Jobber folder."
 elif [[ -n $previous || -n $commit ]]; then
-  confirm 'Continue with this installation?'
+  [[ -f $app/scripts/jobber ]] || offer=skip
+  confirm 'Continue with this installation?' command
 fi
 mkdir -p "$base" "$home"
 if [[ $download == yes ]]; then

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { softwareCommand } from './setup-commands.mjs';
+import { command, softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
@@ -93,8 +93,8 @@ function linq({ dir, path, pkg }, features = Object.keys(linqCommands)) {
 
 export class LinqSoftwareError extends Error {
   // The receipt survives software-only repair. Status checks today's files separately.
-  startupIssue = 'The listener failed its Linq CLI check at startup. Once npm run setup -- --software-only ' +
-    'confirms the listener software is ready, restart with npm run stop and npm run start. Check npm run status.';
+  startupIssue = `The listener failed its Linq CLI check at startup. Once ${command('setup', '--software-only')} ` +
+    `confirms the listener software is ready, restart with ${command('stop')} and ${command('start')}. Check ${command('status')}.`;
 }
 
 export function linqExecutable(root = checkout) {

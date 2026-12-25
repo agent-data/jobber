@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { hostname, machine, release } from 'node:os';
 import { resolve } from 'node:path';
 import { home } from './settings.mjs';
@@ -40,7 +41,7 @@ export function setupGuidance(values, services, downloads) {
     'Trusted callers can use your files outside the workspace, run commands and access the network. Register assistants separately. Updates need a destination.',
     'Verify a conversation and a visible update separately after startup. Each can work without the other.',
     'Your model receives prompts and tool context. ChatGPT plan usage and API billing are separate. Gateway uses credits.',
-    'ChatGPT  Sign in on this computer with npm run models -- login in your private terminal.',
+    `ChatGPT  Sign in on this computer with ${command('models', 'login')} in your private terminal.`,
     credentialHelp.OPENAI_API_KEY,
     credentialHelp.ANTHROPIC_API_KEY,
     credentialHelp.AI_GATEWAY_API_KEY,

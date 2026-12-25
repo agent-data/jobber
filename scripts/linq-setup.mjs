@@ -7,7 +7,7 @@ import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
-import { reviewCommand } from './setup-commands.mjs';
+import { command, reviewCommand } from './setup-commands.mjs';
 import { selectedConnections } from './connections.mjs';
 import { e164, linqInputs } from './linq-settings.mjs';
 
@@ -60,7 +60,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
   const inspection = inspectLinqSetup(id);
   interactive &&= Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (inspection.missing.some(name => name !== names.phone || !interactive || process.env[name])) return inspection;
-  if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') return blocked('Run npm run stop before setting up Linq.');
+  if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') return blocked(`Run ${command('stop')} before setting up Linq.`);
   const saved = readSettingsFile();
   const entry = selectedConnections(saved).find(item => item.channel === 'linq' && item.id === id);
   if (!entry) return blocked('Choose this Linq connection during setup first.');
@@ -149,22 +149,22 @@ export function managedEnrollment(enrollment) {
   if (!state?.proof || !matches(state, linqInputs()) || process.env.LINQ_WEBHOOK_SECRET?.trim() ||
       saved?.ownerId !== enrollment.ownerId || saved?.line !== enrollment.line ||
       state.proof.ownerId !== enrollment.ownerId || state.proof.line !== enrollment.line)
-    throw new Error('The built Linq connection does not match private setup. Check your credentials and repeat npm run setup.');
+    throw new Error(`The built Linq connection does not match private setup. Check your credentials and repeat ${command('setup')}.`);
   return state.proof;
 }
 
 export async function linqReadiness() {
-  if (!selectedConnections(readSettingsFile()).some(item => item.channel === 'linq')) return blocked('Run npm run setup and choose Linq.');
+  if (!selectedConnections(readSettingsFile()).some(item => item.channel === 'linq')) return blocked(`Run ${command('setup')} and choose Linq.`);
   const { status } = await import('./runtime.mjs');
   const current = await status();
   if (current.state !== 'ready' || !current.connections.some(item => item.channel === 'linq' && item.conversation === 'listener connected'))
-    return blocked('Check npm run status for the Linq listener and Jobber services.');
+    return blocked(`Check ${command('status')} for the Linq listener and Jobber services.`);
   return { ready: true, missing: [], next: 'Send a new direct message. Check for a reply.' };
 }
 
 export function subscriptionClient(listener) {
   const key = process.env[listener?.keyName ?? 'LINQ_API_KEY'];
   if (!key || (listener?.keyHash ?? legacyState()?.keyHash) !== fingerprint(key))
-    throw new Error('Restore the original Linq key before verifying removal. Then run npm run stop.');
+    throw new Error(`Restore the original Linq key before verifying removal. Then run ${command('stop')}.`);
   return linqClient(key).webhookSubscriptions;
 }

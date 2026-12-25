@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# A small locator stays on this computer even when Jobber is on another drive.
+# Keep all operations, including validation, in the selected release.
+set -e
+record="${HOME:?}/.jobber/installation"
+if [[ -f $record && -O $record && ! -L $record && ! -L $HOME/.jobber ]] &&
+   IFS= read -r app < "$record" && [[ $app == /* ]]; then
+  if [[ -f $app/setup.sh && -f $app/scripts/jobber ]]; then
+    exec bash "$app/setup.sh" --jobber "$@"
+  fi
+  printf 'Jobber is unavailable at %s. Reconnect the drive or select your existing checkout.\n' "$app" >&2
+fi
+echo 'Run bash setup.sh in your Jobber checkout to confirm the installation.' >&2
+exit 1

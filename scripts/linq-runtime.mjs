@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { hash } from 'node:crypto';
 import { linqConnections, linqRuntimeKeys } from '../notifications/destination.mjs';
 import { createStorage } from '../scheduling/runtime.mjs';
@@ -24,7 +25,7 @@ export function publicLinqStatus(receipt) {
   for (const item of listeners) {
     if (item.removal) continue;
     if (item.cleanupPending) {
-      cleanup.push({ id: item.id, log: item.log, next: 'Linq removal unverified. Restore the original key and run npm run stop.' });
+      cleanup.push({ id: item.id, log: item.log, next: `Linq removal unverified. Restore the original key and run ${command('stop')}.` });
       continue;
     }
     const status = (receipt.linqStatus ??= {})[item.id] ??= {};
@@ -101,7 +102,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
       catch { status.deliveryIssue = 'Could not bind this direct conversation. Check storage and repair ' + id + '.'; }
     }
     if (listeners.some(item => item.line === linq.line && !item.removal)) {
-      status.issue = 'Linq cleanup is pending on this line. Verify the prior subscription and run npm run stop.';
+      status.issue = `Linq cleanup is pending on this line. Verify the prior subscription and run ${command('stop')}.`;
     } else if (status.manual || secret?.trim()) {
       if (secret?.trim() && status.manual) env[keys.secret] = secret;
       else status.issue = 'The saved Linq mode and webhook secret differ. Repair ' + id + ' before connecting.';

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { chatGptSetup } from '../models/chatgpt.mjs';
-import { featureFlags, reviewCommand } from './setup-commands.mjs';
+import { command, featureFlags, reviewCommand } from './setup-commands.mjs';
 import { downloadConsent, installSoftware, softwareReview } from './setup-software.mjs';
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
@@ -181,7 +181,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const firstKey = missing.find(name => Object.hasOwn(credentials, name));
   let next = advice.length ? advice.join(' ') : services.issue ?? (missing.includes('timezone') ? 'Supply your IANA time zone with --timezone and review again.'
     : missing.includes('memory-provider') ? memory.message
-    : firstKey ? `Enter this privately, then repeat your review with the same choices. In your own terminal run\nnpm run setup -- --credential ${firstKey}`
+    : firstKey ? `Enter this privately, then repeat your review with the same choices. In your own terminal run\n${command('setup', '--credential')} ${firstKey}`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
   if (!missing.length && !services.issue) {
@@ -206,7 +206,7 @@ async function prepare(options, privateInputs, completed, approveInstall) {
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
-    next: 'Check live status privately before stopping this installation to prepare a new build.\nnpm run status' };
+    next: `Check live status privately before stopping this installation to prepare a new build.\n${command('status')}` };
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   completed.push(...privateInputs.save([...privateNames]));
@@ -281,14 +281,14 @@ export async function runSetup(operation, values, completed) {
     if (!review.memory.chatgpt || !review.services.hindsightInstalled || !settings().values.hindsight.model)
       throw new Error('Prepare managed Hindsight with ChatGPT before requesting memory sign-in.');
     if (usesEvePlan(review.models))
-      console.error('If needed, finish Eve sign-in first with npm run models -- login.');
+      console.error(`If needed, finish Eve sign-in first with ${command('models', 'login')}.`);
     console.error(review.memory.message);
     const pending = await checkMemorySignIn(review, settings().values.hindsight, { interactive: true, standalone: true });
     if (pending) {
       console.error(pending.next);
       process.exitCode = 1;
     } else if (review.runtime !== 'stopped')
-      console.error('Check npm run status. Restart Jobber after repairing a running memory service.');
+      console.error(`Check ${command('status')}. Restart Jobber after repairing a running memory service.`);
     else console.error(review.missing.length || review.services.issue ? review.next : startInstructions(review));
     return;
   }

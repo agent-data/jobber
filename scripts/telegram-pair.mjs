@@ -1,3 +1,4 @@
+import { command } from './setup-commands.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
@@ -17,7 +18,7 @@ export async function pairTelegram(id, expectedRegistration) {
   if (runtime.state === 'ready' && !receiver && runtime.connections.some(item => item.id === id && item.channel === 'telegram'))
     throw new Error('No Telegram receiver for this bot. Stop Jobber when ready and choose Repair a saved connection in setup.');
   if (runtime.state !== 'ready' || !receiver?.ready)
-    throw new Error('Start Jobber with the selected Telegram receiver and check npm run status before pairing.');
+    throw new TelegramIssue(`Start Jobber with the selected Telegram receiver and check ${command('status')} before pairing.`);
   if (receiver.pairingIssue) throw new TelegramIssue(receiver.pairingIssue);
   if (expectedRegistration && expectedRegistration !== receiver.registration)
     throw new TelegramIssue('The selected bot changed. Check this receiver again.');

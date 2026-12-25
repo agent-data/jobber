@@ -1,10 +1,21 @@
 import { resolve } from 'node:path';
 
-// Keep the same installer, checkout and private home even outside the project.
 // Bash single quotes cannot contain a quote. Close, escape it and reopen.
 // https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html
+const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+
+// The installer checks the incoming PATH before restoring private tools.
+// Only fixed command names and validated option values belong in these hints.
+const entry = process.env.JOBBER_ENTRY;
+export function command(operation, options = '', silent = false) {
+  if (!entry) return 'npm run ' + (silent ? '--silent ' : '') + operation + (options ? ' -- ' + options : '');
+  const prefix = entry === 'jobber' ? entry : quote(entry);
+  return [prefix, operation === 'connect' ? '' : operation, options].filter(Boolean).join(' ');
+}
+
+// Keep the same installer, checkout and private home even outside the project.
 export function ownerCommand(home, operation = 'setup') {
-  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  if (entry) return command(operation);
   const app = resolve(import.meta.dirname, '..');
   const selected = 'JOBBER_HOME=' + quote(home);
   if (operation === 'setup') return selected + ' bash ' + quote(resolve(app, 'setup.sh'));
@@ -15,7 +26,7 @@ export function ownerCommand(home, operation = 'setup') {
 }
 
 // https://docs.npmjs.com/cli/v11/commands/npm-run/#description
-export const reviewCommand = 'npm run --silent setup -- --json';
+export const reviewCommand = command('setup', '--json', true);
 
 export function featureFlags(features) {
   return [...new Set(features)].map(id => ' --feature ' + id).join('');
