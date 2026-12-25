@@ -165,3 +165,35 @@ with tempfile.TemporaryDirectory() as tmp:
     assert git(app, "rev-parse", "HEAD").decode() == revision
     assert readme.read_text().endswith("Personal note\n") and note.read_text() == "Keep me\n"
     print("The cancellation command works elsewhere without replacing edits or unrelated files.")
+
+    # Reopen with the single command after a drive is removed.
+    unavailable = root / "unavailable"
+    drive.rename(unavailable)
+    output = terminal(owner, command, [], **rewrite)
+    assert str(app) in output and "bash setup.sh" in output
+    assert not drive.exists() and not (owner / ".jobber/app").exists()
+    unavailable.rename(drive)
+    print("A missing drive never creates a second application.")
+
+    # Earlier releases have no setup.sh or install record. Create actual
+    # saved settings through the CLI and select their existing folder.
+    old_owner = root / "before installer"
+    old_owner.mkdir()
+    legacy = root / "original checkout"
+    git(root, "clone", "-q", "--no-local", "-b", "codex/apt584-preview", str(source), str(legacy))
+    (legacy / "setup.sh").unlink()
+    (legacy / "scripts/setup-host.sh").unlink()
+    subprocess.run(["node", "scripts/jobber.mjs", "setup", "--provider", "openai", "--model", "gpt-4.1"],
+                   cwd=legacy, check=True, capture_output=True,
+                   env=dict(local, HOME=str(old_owner), EVE_TELEMETRY_DISABLED="1",
+                            JOBBER_HINDSIGHT_MODE="external"))
+    config = old_owner / ".jobber/config.json"
+    saved = config.read_bytes()
+    output = terminal(old_owner, command, [(("Application folder",), "\r")],
+                      **rewrite)
+    assert "Download" not in output and "existing" in output
+
+    output = terminal(old_owner, command, [(("Application folder",), str(legacy) + "\r"),
+                                          (("Continue",), "y\r"), *cancel], **rewrite)
+    assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
+    print("Saved settings without a location record require selecting the existing app.")

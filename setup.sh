@@ -84,6 +84,9 @@ printf 'Application   %s\nPrivate home  %s\n' "$app" "$home" >&2
 printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
 [[ -t 0 && -t 2 ]] || stop 'Run this command in a private terminal.' "$retry"
 if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downloading ) ]]; then
+  if [[ -e $home/config.json || -e $home/.env || -d $home/workflow ]]; then
+    stop 'Jobber already has private files. Repeat the command and enter your existing application folder.'
+  fi
   confirm "Download Jobber $commit into this folder?"
   download=yes
 elif ! is_jobber "$app"; then
@@ -100,5 +103,11 @@ remember installed
 cd -- "$app"
 export JOBBER_HOME="$home"
 trap 'printf "\nApplication ready. Resume setup from any folder with\n%s\n" "$retry" >&2' EXIT
-bash scripts/setup-host.sh
+if [[ -f scripts/setup-host.sh ]]; then
+  bash scripts/setup-host.sh
+else
+  # Existing previews before setup.sh already have the setup dispatcher.
+  printf -v retry '(cd %q && JOBBER_HOME=%q node scripts/jobber.mjs setup)' "$app" "$home"
+  node scripts/jobber.mjs setup
+fi
 trap - EXIT
