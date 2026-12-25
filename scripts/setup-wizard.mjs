@@ -15,6 +15,7 @@ import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal } from './setup-start.mjs';
 import { guideConnections } from './setup-connections.mjs';
+import { supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaults, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
 
@@ -228,6 +229,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       },
     }));
   }
+  const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
   async function memory() {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
@@ -236,7 +238,12 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     const current = proposed === 'gateway' ? undefined : proposed;
     const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' : current;
     say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
-    const problem = mode !== 'external' && servicePlan({ ...previewSettings(saved).values.hindsight, mode: 'managed' }).memoryIssue;
+    // Inspect the host without applying local bind rules to an external URL.
+    // The chosen mode still passes ordinary settings validation on review.
+    const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
+    const problem = mode !== 'external' && (externalAddress
+      ? 'To run Hindsight locally, change or unset HINDSIGHT_API_URL in your shell or private .env.'
+      : servicePlan({ ...previewSettings(candidate).values.hindsight, mode: 'managed' }).memoryIssue);
     if (problem) say(problem);
     if (problem && mode === 'managed') {
       say('Change JOBBER_HINDSIGHT_MODE at its source to use an existing service.');
@@ -296,7 +303,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     await pickChannel();
-    if (!saved.hindsight && !process.env.JOBBER_HINDSIGHT_MODE)
+    if (!process.env.JOBBER_HINDSIGHT_MODE && (!saved.hindsight || (externalAddress && saved.hindsight.mode !== 'external')))
       await memory();
     let chooseTelegram = true;
     for (;;) {

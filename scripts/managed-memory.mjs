@@ -1,3 +1,4 @@
+import { isHindsightCloudUrl } from '@vectorize-io/hindsight-eve';
 import { command } from './setup-commands.mjs';
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
@@ -11,8 +12,12 @@ export const memoryPlan = 'Hindsight uses a separate ChatGPT sign-in and plan pe
 
 // The managed server binds this address. External Hindsight keeps its
 // operator's URL. Node removes default ports: https://nodejs.org/api/url.html#urlport
+export function supportsManagedAddress(endpoint) {
+  return Boolean(endpoint && endpoint.port !== '0' && endpoint.origin === `http://127.0.0.1:${endpoint.port}` && endpoint.pathname === '/');
+}
+
 export function managedPort(endpoint) {
-  if (endpoint.port === '0' || endpoint.origin !== `http://127.0.0.1:${endpoint.port}` || endpoint.pathname !== '/') {
+  if (!supportsManagedAddress(endpoint)) {
     const override = process.env.HINDSIGHT_API_URL ? 'Correct or unset HINDSIGHT_API_URL first. ' : '';
     throw new Error('Managed Hindsight serves http://127.0.0.1:PORT. Choose a fixed port from 1 to 65535 other than 80. ' + override +
       'Review with --memory managed --memory-url http://127.0.0.1:8888 or use --memory external for an existing service.');
@@ -147,7 +152,12 @@ export function memoryReadiness(saved, launched) {
 }
 
 export function memorySetup(hindsight, main) {
-  if (hindsight.mode === 'external') return { message: 'External Hindsight. Its operator controls memory generation.' };
+  // Use the same Cloud check as the adapter that constructs memory at startup.
+  // See ../docs/managed-memory.md#choosing-a-connection.
+  if (hindsight.mode === 'external') return {
+    message: 'External Hindsight. Its operator controls memory generation.',
+    credential: isHindsightCloudUrl(hindsight.url) ? 'HINDSIGHT_API_KEY' : undefined,
+  };
   const provider = hindsight.provider ?? main.provider;
   const info = readManagedGeneration({ ...hindsight, provider });
   const message = [

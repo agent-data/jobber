@@ -199,6 +199,18 @@ test('before credential entry the review separates retained software from later 
   assert.equal(existsSync(home), false);
 });
 
+test('external memory needs a Cloud key only for Hindsight Cloud', () => {
+  const { home, setup } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const review = url => JSON.parse(setup('--json', '--provider', 'openai', '--model', 'gpt-4.1',
+    '--channel', 'terminal', '--memory', 'external', '--memory-url', url).stdout);
+  const cloud = review('https://api.hindsight.vectorize.io');
+  assert.deepEqual(cloud.missing, ['HINDSIGHT_API_KEY']);
+  assert.equal(cloud.credentials.HINDSIGHT_API_KEY, 'missing');
+  assert.deepEqual(cloud.endpoints, ['HINDSIGHT_API_URL']);
+  assert.deepEqual(review('http://localhost:8888').missing, []);
+  assert.equal(existsSync(home), false);
+});
+
 test('external memory keeps local schedule storage without charging it for managed memory files', () => {
   const { setup } = installation();
   const review = JSON.parse(setup('--json', '--memory', 'external', '--provider', 'openai', '--model', 'gpt-4.1-mini').stdout);

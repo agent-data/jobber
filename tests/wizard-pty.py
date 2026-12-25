@@ -261,6 +261,17 @@ review = cancel_at(exact + [(b"Choose all connections", b"\r"), (b"Memory servic
 assert b"External Hindsight" in review and b"hindsight-api==" not in review
 assert b"pg0-embedded==" in review and b"HINDSIGHT_API_URL" in review
 
+# A preconfigured URL can be external even before a mode has been saved.
+existing = dict(os.environ, HINDSIGHT_API_URL="http://localhost:8888/private-path")
+external = exact + [(b"Choose all connections", b"\r"), (b"Memory service", b"\r")]
+_, review = wizard(external + [*common[-2:], (b"Review your choices", b"\r"),
+                             (b"Approve these destinations", b"\x1b")], env=existing)
+assert b"External Hindsight" in review and b"http://localhost:8888" in review
+assert b"HINDSIGHT_API_URL" in review and b"HINDSIGHT_API_KEY" not in review
+
+cloud = dict(os.environ, HINDSIGHT_API_URL="https://api.hindsight.vectorize.io")
+cancel_at(external + [*common[-2:], (b"HINDSIGHT_API_KEY", b"\x1b")], env=cloud)
+
 # A missing service prerequisite should leave memory editable before private entry.
 blocked = dict(os.environ, JOBBER_HINDSIGHT_PYTHON=os.path.join(os.environ["HOME"], "missing", "python"))
 review = cancel_at(common[:-2] + [(b"Review your choices", b"\x1b")], env=blocked)
