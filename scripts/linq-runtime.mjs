@@ -115,7 +115,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
         }, { id, registration, keyName: names.key });
       } catch (error) {
         if (ownershipFailure) throw ownershipFailure;
-        status.issue = error instanceof LinqSoftwareError ? error.message
+        status.issue = error instanceof LinqSoftwareError ? error.startupIssue
           : 'Listener startup failed. Check the private Linq log and API key. Stop Jobber before restarting.';
       }
     });

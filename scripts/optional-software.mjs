@@ -3,20 +3,26 @@ import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
-const labels = { linq: 'Linq CLI', opencode: 'OpenCode delivery client' };
-const repair = {
-  linq: 'The Linq CLI is missing or needs repair. Review setup before starting the local listener.\n' +
-    'npm run --silent setup -- --json --software-only --feature linq-listener',
-  opencode: 'The OpenCode delivery client needs repair before the next attempt. Review setup.\n' +
-    'npm run --silent setup -- --json --software-only --feature opencode-updates',
+const tools = {
+  linq: {
+    label: 'Linq CLI', files: linqFiles, verify: linq,
+    repair: 'The Linq CLI is missing or needs repair. Review setup before starting the local listener.\n' +
+      softwareCommand(['linq-listener']),
+  },
+  opencode: {
+    label: 'OpenCode delivery client', files: openCodeFiles, verify: openCode,
+    repair: 'The OpenCode delivery client needs repair before the next attempt. Review setup.\n' +
+      softwareCommand(['opencode-updates']),
+  },
 };
 const inputs = ['package.json', 'package-lock.json'];
 
 function project(id, root) {
-  if (!Object.hasOwn(labels, id)) throw new Error('Unknown optional software.');
+  if (!Object.hasOwn(tools, id)) throw new Error('Unknown optional software.');
   return join(realpathSync(root), 'optional', id);
 }
 
@@ -38,22 +44,22 @@ function verifyFiles(id, root, stage) {
     if (realpathSync.native(manifest) !== manifest || JSON.parse(readFileSync(manifest)).version !== pkg.version)
       throw new Error('A local dependency differs from the reviewed installation.');
   }
-  return id === 'linq' ? linqFiles(root, path) : openCodeFiles(path);
+  return tools[id].files(path, root);
 }
 
-function verify(id, root, stage) {
+function verify(id, root, { stage, features } = {}) {
   const files = verifyFiles(id, root, stage);
-  return id === 'linq' ? linq(files) : openCode(files);
+  return tools[id].verify(files, features);
 }
 
 /** Status checks the selected files without running the CLI or importing the client. */
 export function softwareStatus(id) {
-  const label = labels[id];
+  const { label, repair } = tools[id];
   try {
     verifyFiles(id, checkout);
     return { id, label, filesVerified: true };
   } catch {
-    return { id, label, filesVerified: false, next: repair[id] };
+    return { id, label, filesVerified: false, next: repair };
   }
 }
 
@@ -73,7 +79,7 @@ function entry(dir, name, target, sha256) {
   return { path, pkg };
 }
 
-function linqFiles(root, dir) {
+function linqFiles(dir, root) {
   const target = './bin/run.js';
   const { path, pkg } = entry(dir, '@linqapp/cli', target,
     'cf42f058ab23f43022018056dbe9fcc053daf161456a911bd0bc3e8848be9fc7');
@@ -85,22 +91,35 @@ function linqFiles(root, dir) {
   return { dir, path, pkg };
 }
 
-function linq({ dir, path, pkg }) {
-  const result = spawnSync(process.execPath, [path, '--version'], {
-    cwd: dir, env: { HOME: dir, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1' }, encoding: 'utf8',
-  });
+const linqCommands = {
+  'linq-listener': ['webhooks:listen'],
+  'linq-contacts': ['login', 'phonenumbers', 'contacts:list', 'contacts:add'],
+};
+
+// Check the selected feature on reuse. A replacement must serve both roles.
+function linq({ dir, path, pkg }, features = Object.keys(linqCommands)) {
+  const env = { HOME: dir, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1' };
+  const result = spawnSync(process.execPath, [path, '--version'], { cwd: dir, env, encoding: 'utf8' });
   if (result.status !== 0 || !result.stdout.startsWith(pkg.name + '/' + pkg.version + ' '))
     throw new Error('Cannot run the installed Linq CLI.');
+  const commands = features.flatMap(id => linqCommands[id]);
+  const check = join(import.meta.dirname, 'check-linq-commands.mjs');
+  const loaded = spawnSync(process.execPath, [check, path, ...commands], { cwd: dir, env, stdio: 'ignore' });
+  if (loaded.status !== 0) throw new Error('Cannot load the selected Linq commands.');
   return path;
 }
 
-export class LinqSoftwareError extends Error {}
+export class LinqSoftwareError extends Error {
+  // The receipt survives software-only repair. Status checks today's files separately.
+  startupIssue = 'The listener failed its Linq CLI check at startup. Once “Prepare software only” in npm run setup ' +
+    'confirms the listener software is ready, restart with npm run stop and npm run start. Check npm run status.';
+}
 
 export function linqExecutable(root = checkout) {
   try {
-    return verify('linq', root);
+    return verify('linq', root, { features: ['linq-listener'] });
   } catch (cause) {
-    throw new LinqSoftwareError(repair.linq, { cause });
+    throw new LinqSoftwareError(tools.linq.repair, { cause });
   }
 }
 
@@ -127,17 +146,26 @@ export async function openCodeClientFactory(root = checkout) {
   try {
     return await verify('opencode', root);
   } catch (cause) {
-    throw new Error(repair.opencode, { cause });
+    throw new Error(tools.opencode.repair, { cause });
   }
 }
 
-/** Inspect only this installation, without downloads or account access. */
-export async function inspectSoftware(id, root = checkout) {
+/** Check the requested feature IDs (all by default) without downloads or account access. */
+export async function inspectSoftware(id, root = checkout, features) {
   try {
-    await verify(id, root);
-    return { id, label: labels[id], ready: true };
+    await verify(id, root, { features });
+    return { id, label: tools[id].label, ready: true };
   } catch {
-    return { id, label: labels[id], ready: false };
+    return { id, label: tools[id].label, ready: false };
+  }
+}
+
+// Only process outcomes and our own remedies may reach setup. npm can include
+// private registry URLs in its diagnostics. See optional/README.md.
+class InstallerError extends Error {
+  constructor(result, remedy) {
+    const outcome = result.error?.code ?? result.signal ?? 'exit ' + result.status;
+    super(' (' + outcome + '). ' + remedy, { cause: result.error });
   }
 }
 
@@ -145,10 +173,17 @@ function install(cwd) {
   const env = platformEnvironment();
   for (const [name, value] of Object.entries(process.env))
     if (/^npm_config_(cache|offline|registry)$/i.test(name)) env[name] = value;
-  const result = spawnSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier'],
-    { cwd, env, stdio: 'ignore' });
-  if (result.error || result.status !== 0)
-    throw new Error('npm ci failed (' + (result.error?.code ?? result.signal ?? result.status) + ').', { cause: result.error });
+  const result = spawnSync('npm', ['ci', '--json', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier'],
+    { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  if (!result.error && result.status === 0) return;
+  let code;
+  if (!result.error && !result.signal) {
+    try { code = JSON.parse(result.stdout)?.error?.code; }
+    catch { /* npm can fail before it enables JSON output. */ }
+  }
+  throw new InstallerError(result, code === 'ENOTCACHED'
+    ? 'npm is offline and its cache lacks a required package. Use a populated cache or allow registry access before retrying setup.'
+    : 'Check package access, permissions, free space and the private npm log before retrying setup.');
 }
 
 /** Called only after setup has obtained approval to download the requested software. */
@@ -156,31 +191,36 @@ export async function prepareSoftware(id, root = checkout) {
   const review = await inspectSoftware(id, root);
   if (review.ready) return { ...review, reused: true };
   let dir;
-  let step = 'copying the software requirements';
+  let step = 'the initial file copy';
   try {
     const projectDir = project(id, root);
     dir = mkdtempSync(join(projectDir, '.install-'));
     for (const file of inputs) copyFileSync(join(projectDir, file), join(dir, file));
     step = 'npm ci';
+    console.error('Installing ' + review.label + '…');
     install(dir);
     if (id === 'linq') {
-      step = 'applying the listener patch';
+      step = 'the listener patch';
+      console.error('Applying the Linq listener patch…');
       const patch = join(realpathSync(root), 'node_modules/patch-package/index.js');
       const result = spawnSync(process.execPath, [patch, '--patch-dir', relative(dir, join(root, 'patches/linq-cli')),
         '--error-on-fail'], { cwd: dir, env: platformEnvironment(), stdio: 'ignore' });
-      if (result.status !== 0) throw new Error('Linq patch failed.', { cause: result.error });
+      if (result.error || result.status !== 0)
+        throw new InstallerError(result, 'Check the base dependencies and matching Linq patch files before retrying setup.');
     }
     step = 'local verification';
-    await verify(id, root, dir);
-    step = 'activating the verified copy';
+    console.error('Verifying ' + review.label + '…');
+    await verify(id, root, { stage: dir });
+    step = 'activation';
     // One same-filesystem rename switches readers without a gap. A running
     // listener or client may still be using the previous directory.
     symlinkSync(basename(dir), join(dir, 'next'));
     renameSync(join(dir, 'next'), join(projectDir, 'current'));
     return { ...review, ready: true, reused: false };
   } catch (cause) {
-    const failure = new Error('Could not prepare ' + review.label + ' during ' + step +
-      '. Check package access, permissions and free space, then retry npm run setup.', { cause });
+    const detail = cause instanceof InstallerError ? cause.message
+      : '. Check the installation files, permissions and free space, then retry setup.';
+    const failure = new Error('Could not prepare ' + review.label + ' during ' + step + detail, { cause });
     if (dir) {
       try { rmSync(dir, { recursive: true, force: true }); }
       catch (error) {

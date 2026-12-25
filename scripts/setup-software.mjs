@@ -1,4 +1,5 @@
 import { inspectSoftware, prepareSoftware } from './optional-software.mjs';
+import { softwareCommand } from './setup-commands.mjs';
 import { linqInputs } from './linq-settings.mjs';
 
 export const featureChoices = [
@@ -9,10 +10,6 @@ export const featureChoices = [
   { id: 'opencode-updates', tool: 'opencode', label: 'Receive updates in an OpenCode session',
     next: 'Verify the intended existing session privately. See skills/jobber-setup/references/opencode-notifications.md.' },
 ];
-
-export function featureFlags(features) {
-  return [...new Set(features)].map(id => ' --feature ' + id).join('');
-}
 
 export async function softwareReview({ feature = [], connections = [], destinations = [], install = [] }) {
   const tasks = new Set(feature);
@@ -25,7 +22,7 @@ export async function softwareReview({ feature = [], connections = [], destinati
   const requested = [...tasks].map(id => featureChoices.find(item => item.id === id));
   const software = [];
   for (const [tool, features] of Map.groupBy(requested, item => item.tool))
-    software.push({ ...await inspectSoftware(tool), features });
+    software.push({ ...await inspectSoftware(tool, undefined, features.map(item => item.id)), features });
   const downloads = [...install, ...software.filter(item => !item.ready).map(item => item.label)];
   return { featureChoices, software, downloads };
 }
@@ -53,10 +50,10 @@ export async function installSoftware(software, completed, resume) {
   }
 }
 
-export async function softwareOnly({ feature, install }, completed, reviewCommand, approveInstall) {
+export async function softwareOnly({ feature, install }, completed, approveInstall) {
   const review = await softwareReview({ feature });
   if (review.downloads.length) {
-    const resume = 'To approve only these downloads, run\n' + reviewCommand + ' --software-only' + featureFlags(feature) + ' --install';
+    const resume = 'To approve only these downloads, run\n' + softwareCommand(feature) + ' --install';
     const pending = await downloadConsent(review, install, approveInstall, resume);
     if (pending) return pending;
     await installSoftware(review.software, completed, resume);

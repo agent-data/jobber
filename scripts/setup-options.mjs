@@ -1,3 +1,4 @@
+import { reviewCommand, softwareCommand } from './setup-commands.mjs';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 import { parseArgs } from 'node:util';
 
@@ -44,12 +45,11 @@ const descriptions = {
   'accept-endpoints': 'Approve reviewed custom destinations for this apply or start only.',
 };
 
-export const reviewCommand = 'npm run --silent setup -- --json';
 const helpCommand = 'npm run --silent setup -- --help';
 
 function showHelp(json) {
   const examples = ['npm run setup', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
-    reviewCommand + ' --software-only --feature linq-contacts'];
+    softwareCommand(['linq-contacts'])];
   const notes = [
     'Use the wizard in your own terminal or add choices to the JSON review. Repeat ordinary choices with --apply to save.',
     'For a private check, --software-only leaves settings and running services alone. Preparing software grants no access.',
@@ -119,14 +119,14 @@ export async function setupCommand(args) {
     const { values } = parseArgs({ args, options: setupOptions });
     operation = action(values);
     if (operation === 'software-only') {
-      const result = await softwareOnly(values, completed, reviewCommand);
+      const result = await softwareOnly(values, completed);
       console.log(JSON.stringify({ ...result, completed }));
       return;
     }
     let result;
     if (operation === 'wizard') {
       const { beginWizard } = await import('./setup-prompts.mjs');
-      result = await beginWizard(completed, reviewCommand);
+      result = await beginWizard(completed);
     }
     if (!result) {
       const { runSetup } = await import('./setup.mjs');

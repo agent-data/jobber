@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { chatGptSetup } from '../models/chatgpt.mjs';
-import { reviewCommand } from './setup-options.mjs';
-import { downloadConsent, featureFlags, installSoftware, softwareReview } from './setup-software.mjs';
+import { featureFlags, reviewCommand } from './setup-commands.mjs';
+import { downloadConsent, installSoftware, softwareReview } from './setup-software.mjs';
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys, requirePrivateHome } from './setup-credentials.mjs';
@@ -30,7 +30,7 @@ function resumeInstallation(endpoints, phones = [], feature) {
     ' before approving installation.\n' + reviewCommand + ' --apply --install' + pendingChoices(phones, feature) + approval;
 }
 
-async function inspect(options, privateInputs) {
+async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const saved = readSettingsFile();
   const proposed = connectionChanges(saved, options);
   const { connections } = proposed;
@@ -72,7 +72,11 @@ async function inspect(options, privateInputs) {
   const services = servicePlan(values.hindsight);
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
-  const plan = await softwareReview({ feature: options.feature, connections, destinations: overview.destinations, install: services.install });
+  // Startup and memory sign-in need service prerequisites only. Loading a saved
+  // receiver's SDK belongs to a software review or the selected consumer.
+  const plan = reviewSoftware
+    ? await softwareReview({ feature: options.feature, connections, destinations: overview.destinations, install: services.install })
+    : { downloads: services.install };
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
@@ -269,7 +273,7 @@ function startInstructions(review) {
 export async function runSetup(operation, values, completed) {
   const privateInputs = readPrivateInputs();
   if (operation === 'memory-login') {
-    const review = await inspect({}, privateInputs);
+    const review = await inspect({}, privateInputs, { reviewSoftware: false });
     if (!review.memory.chatgpt || !review.services.hindsightInstalled || !settings().values.hindsight.model)
       throw new Error('Prepare managed Hindsight with ChatGPT before requesting memory sign-in.');
     if (usesEvePlan(review.models))
@@ -299,7 +303,7 @@ export async function runSetup(operation, values, completed) {
     return;
   }
   const start = async approve => {
-    const review = await inspect({}, privateInputs);
+    const review = await inspect({}, privateInputs, { reviewSoftware: false });
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
     return confirmation(review, confirmed) ?? startPrepared(review, completed);

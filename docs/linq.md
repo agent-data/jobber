@@ -57,7 +57,7 @@ Keep the computer and services running. Eve needs the listener’s secret before
 
 | Observation | Action |
 | --- | --- |
-| The CLI is missing or needs repair | [Prepare software only](channels.md#prepare-optional-software) for **Receive messages with a local Linq listener**. Check `software.filesVerified` on the line. A running listener may still be connected. If it failed to start, stop and restart after repair. Check outbound updates separately. |
+| The CLI is missing or the listener failed its startup check | [Prepare software only](channels.md#prepare-optional-software) for **Receive messages with a local Linq listener**. Setup checks that the command loads, even when `software.filesVerified` is true. A connected listener can keep running. If it failed at startup, that failure stays in status after repair. Once setup confirms readiness, run `npm run stop`, `npm run start` and `npm run status`. Check outbound updates separately. |
 | A private input is missing | Use the credential command above with the reported name. Repair that connection. |
 | A listener stops or reports `target_update_failed` | Check the network, that connection under `linqStatus` in `npm run status` and `JOBBER_HOME/logs/linq.log` privately. Stop before restarting. |
 | Stop cannot verify removal | Keep the private receipts. Restore the original key and connectivity. Repeat `npm run stop`. Jobber withholds a replacement listener on that line while cleanup remains unresolved. |

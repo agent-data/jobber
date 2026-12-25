@@ -56,13 +56,29 @@ test('prepare the local Linq command and reject a listener that loses its patch'
   assert.ok(executable.startsWith(join(realpathSync(root), 'optional/linq/')));
   // A preview base can still supply @oclif/core after the local dependency disappears.
   const core = join(root, 'optional/linq/current/node_modules/@oclif/core');
-  renameSync(core, join(root, 'saved-core'));
+  const saved = core + '-saved';
+  renameSync(core, saved);
+  const ancestor = join(root, 'optional/node_modules/@oclif');
+  mkdirSync(ancestor, { recursive: true });
+  symlinkSync(saved, join(ancestor, 'core'));
+  const version = spawnSync(process.execPath, [executable, '--version'], {
+    encoding: 'utf8', env: { HOME: root, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1' },
+  });
+  assert.equal(version.status, 0);
+  assert.match(version.stdout, /^@linqapp\/cli\/2\.8\.0 /);
   assert.equal((await inspectSoftware('linq', root)).ready, false);
-  renameSync(join(root, 'saved-core'), core);
+  assert.throws(() => linqExecutable(root), /Linq.*setup/);
+  renameSync(saved, core);
+  assert.equal((await inspectSoftware('linq', root)).ready, true);
+  const prior = realpathSync(join(root, 'optional/linq/current'));
   const listener = join(executable, '../../dist/commands/webhooks/listen.js');
   rmSync(listener);
   assert.equal((await inspectSoftware('linq', root)).ready, false);
   assert.throws(() => linqExecutable(root), /Linq.*setup/);
+  // Withhold the disposable base link, leaving its actual dependencies alone.
+  renameSync(join(root, 'node_modules'), join(root, 'saved-base'));
+  await assert.rejects(prepareSoftware('linq', root), /listener patch.*exit 1.*base dependencies/);
+  assert.equal(realpathSync(join(root, 'optional/linq/current')), prior);
 });
 
 test('an offline repair failure preserves a working copy and allows retry', async t => {
@@ -108,8 +124,35 @@ function setupInstallation(t) {
   const env = { HOME: home, JOBBER_HOME: join(home, 'state'), PATH: process.env.PATH, TMPDIR: tmpdir(),
     npm_config_offline: 'true', npm_config_cache: cache.stdout.trim(), EVE_TELEMETRY_DISABLED: '1' };
   const run = command => spawnSync('npm', command.split(' ').slice(1), { cwd: root, env, encoding: 'utf8' });
-  return { env, run };
+  return { root, env, run };
 }
+
+for (const [feature, module] of [
+  ['linq-contacts', 'commands/contacts/list.js'],
+  ['linq-listener', 'lib/webhook-format.js'],
+]) test('setup repairs a broken ' + feature + ' import without blocking the other feature', t => {
+  const { root, run } = setupInstallation(t);
+  const review = 'npm run --silent setup -- --json --software-only --feature ';
+  const selected = review + feature;
+  assert.equal(JSON.parse(run(selected + ' --install').stdout).status, 'software-ready');
+  const current = join(root, 'optional/linq/current');
+  const before = realpathSync(current);
+  renameSync(join(before, 'node_modules/@linqapp/cli/dist', module), join(root, 'saved.js'));
+  const pending = JSON.parse(run(selected).stdout);
+  assert.equal(pending.status, 'needs-install');
+  assert.deepEqual(pending.downloads, ['Linq CLI']);
+  if (feature === 'linq-contacts') {
+    assert.equal(JSON.parse(run(review + 'linq-listener').stdout).status, 'software-ready');
+    assert.ok(linqExecutable(root).startsWith(before));
+  } else {
+    assert.equal(JSON.parse(run(review + 'linq-contacts').stdout).status, 'software-ready');
+    assert.throws(() => linqExecutable(root), /Linq.*setup/);
+  }
+  const repaired = JSON.parse(run(pending.next.split('\n').at(-1)).stdout);
+  assert.deepEqual(repaired.completed, ['Linq CLI']);
+  assert.notEqual(realpathSync(current), before);
+  assert.equal(JSON.parse(run(selected).stdout).status, 'software-ready');
+});
 
 test('approve only a private check, recover offline and reuse without activating anything', t => {
   const { env, run } = setupInstallation(t);
@@ -122,17 +165,22 @@ test('approve only a private check, recover offline and reuse without activating
   const failure = run(before.next.split('\n').at(-1));
   assert.equal(failure.status, 1, failure.stdout);
   const blocked = JSON.parse(failure.stdout);
-  assert.match(blocked.next, /OpenCode.*npm ci/);
+  assert.match(blocked.next, /OpenCode.*npm ci.*exit 1.*offline.*cache/i);
+  assert.equal(blocked.next.split('\n').at(-1), review + ' --install');
+  assert.equal(failure.stderr.trim(), 'Installing OpenCode delivery client…');
   assert.doesNotMatch(failure.stderr + failure.stdout, /ENOTCACHED|https:|file:|_logs/);
   env.npm_config_cache = cache;
   const retry = run(blocked.next.split('\n').at(-1));
   assert.equal(retry.status, 0, retry.stdout);
+  assert.match(retry.stderr, /Installing OpenCode delivery client.*Verifying OpenCode delivery client/s);
   const ready = JSON.parse(retry.stdout);
   assert.equal(ready.status, 'software-ready');
   assert.deepEqual(ready.completed, ['OpenCode delivery client']);
   assert.match(ready.next, /privately/);
   env.npm_config_cache = join(env.HOME, 'empty');
-  const again = JSON.parse(run(review + ' --install').stdout);
+  const reuse = run(review + ' --install');
+  assert.equal(reuse.stderr, '');
+  const again = JSON.parse(reuse.stdout);
   assert.equal(again.software[0].ready, true);
   assert.deepEqual(again.downloads, []);
   assert.deepEqual(again.completed, []);
@@ -158,10 +206,15 @@ test('ordinary setup approves both tools once, then reuses them on return', { sk
   assert.equal(failure.status, 1, failure.stdout);
   const blocked = JSON.parse(failure.stdout);
   assert.deepEqual(blocked.completed, ['settings']);
-  assert.match(blocked.next, /Linq CLI.*npm ci/);
+  assert.match(blocked.next, /Linq CLI.*npm ci.*exit 1.*offline.*cache/i);
+  assert.equal(blocked.next.split('\n').at(-1), approved);
+  assert.equal(failure.stderr.trim(), 'Installing Linq CLI…');
   assert.doesNotMatch(failure.stdout + failure.stderr, /local input|ENOTCACHED|_logs/);
   env.npm_config_cache = cache;
-  const prepared = JSON.parse(run(blocked.next.split('\n').at(-1)).stdout);
+  const retry = run(blocked.next.split('\n').at(-1));
+  assert.match(retry.stderr, /Installing Linq CLI.*Applying the Linq listener patch.*Verifying Linq CLI/s);
+  assert.doesNotMatch(retry.stderr, /local input|https:|file:|_logs/);
+  const prepared = JSON.parse(retry.stdout);
   assert.equal(prepared.status, 'prepared');
   assert.deepEqual(prepared.completed, ['settings', 'Linq CLI', 'OpenCode delivery client']);
   assert.deepEqual(prepared.downloads, []);
@@ -199,13 +252,17 @@ test('OpenCode delivery ignores a preview client and recognizes a restored insta
   await assert.rejects(openOpenCode(destination, new AbortController().signal), /credential environment variable/);
 });
 
-test('status separates an OpenCode receiver repair from credentials and caller access', t => {
+function stoppedInstallation(t) {
   const { env, run } = setupInstallation(t);
   env.JOBBER_HINDSIGHT_MODE = 'external';
   const setup = run('npm run --silent setup -- --provider openai --model gpt-4.1');
   assert.equal(setup.status, 0, setup.stderr);
   const path = join(env.JOBBER_HOME, 'config.json');
-  const settings = JSON.parse(readFileSync(path));
+  return { env, run, path, settings: JSON.parse(readFileSync(path)) };
+}
+
+test('status separates an OpenCode receiver repair from credentials and caller access', t => {
+  const { env, run, path, settings } = stoppedInstallation(t);
   settings.connections = [{ id: 'mcp:opencode', channel: 'mcp' }];
   settings.notifications.destination = { kind: 'opencode', baseUrl: 'http://127.0.0.1:1', directory: env.HOME,
     sessionId: 'selected-session', passwordEnv: 'SELECTED_OPENCODE_PASSWORD' };
@@ -221,22 +278,35 @@ test('status separates an OpenCode receiver repair from credentials and caller a
   assert.doesNotMatch(JSON.stringify(receiver), /selected-session|127\.0\.0\.1/);
   env.SELECTED_OPENCODE_PASSWORD = 'private local input';
   assert.equal(status().destinations[0].software.filesVerified, false);
+  const missing = JSON.parse(run('npm run --silent setup -- --json --start').stdout);
+  assert.equal(missing.status, 'needs-input');
+  assert.equal(missing.runtime, 'stopped');
+  assert.ok(!missing.downloads.includes(receiver.software.label));
   assert.equal(JSON.parse(run(review + ' --install').stdout).status, 'software-ready');
   const [prepared] = status().destinations;
   assert.equal(prepared.software.filesVerified, true);
   assert.equal(prepared.software.next, undefined);
   assert.equal(prepared.delivery, 'configured, unverified');
   assert.equal(prepared.destination_ref, receiver.destination_ref);
+
+  // Observe real module loads without replacing the client or contacting the host.
+  // https://nodejs.org/api/module.html#moduleregisterhooksoptions
+  env.NODE_OPTIONS = '--import=data:text/javascript,' + encodeURIComponent(`
+    import { registerHooks } from 'node:module';
+    registerHooks({ load(url, context, next) {
+      if (url.includes('/@opencode-ai/sdk/')) console.error('Loading OpenCode SDK');
+      return next(url, context);
+    } });
+  `);
+  assert.match(run(review).stderr, /Loading OpenCode SDK/);
+  const start = run('npm run --silent setup -- --json --start');
+  assert.equal(JSON.parse(start.stdout).status, 'needs-input');
+  assert.doesNotMatch(start.stderr, /Loading OpenCode SDK/);
 });
 
 test('only a local Linq listener needs the CLI on its next start', t => {
-  const { env, run } = setupInstallation(t);
-  env.JOBBER_HINDSIGHT_MODE = 'external';
-  const setup = run('npm run --silent setup -- --provider openai --model gpt-4.1');
-  assert.equal(setup.status, 0, setup.stderr);
-  const path = join(env.JOBBER_HOME, 'config.json');
+  const { env, run, path, settings } = stoppedInstallation(t);
   // Legacy owner input, without a registered line or a listener receipt.
-  const settings = JSON.parse(readFileSync(path));
   settings.linq = { ownerId: 'setup-owner', line: '+15555550101' };
   writeFileSync(path, JSON.stringify(settings));
   const line = () => JSON.parse(run('npm run --silent status').stdout).connections.find(item => item.id === 'linq');
@@ -247,5 +317,13 @@ test('only a local Linq listener needs the CLI on its next start', t => {
   assert.equal(local.delivery, 'not established');
   assert.equal(local.software.filesVerified, false);
   assert.match(local.software.next, /Linq CLI.*\n.*--software-only --feature linq-listener$/);
+  const pending = JSON.parse(run(local.software.next.split('\n').at(-1)).stdout);
+  assert.equal(pending.status, 'needs-install');
+  assert.equal(JSON.parse(run(pending.next.split('\n').at(-1)).stdout).status, 'software-ready');
+  const restored = line();
+  assert.equal(restored.software.filesVerified, true);
+  assert.equal(restored.software.next, undefined);
+  assert.equal(restored.delivery, local.delivery);
+  assert.equal(restored.conversation, local.conversation);
   assert.doesNotMatch(JSON.stringify(local), /setup-owner|5555550101|private local input/);
 });

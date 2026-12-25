@@ -7,7 +7,7 @@ import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
-import { reviewCommand } from './setup-options.mjs';
+import { reviewCommand } from './setup-commands.mjs';
 import { selectedConnections } from './connections.mjs';
 import { e164, linqInputs } from './linq-settings.mjs';
 

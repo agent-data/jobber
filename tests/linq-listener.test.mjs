@@ -17,8 +17,13 @@ test('the base installation loads the native Eve channel without the Linq CLI', 
 test('a missing Linq CLI offers software review before taking listener ownership', async () => {
   const { startLinqListener } = await import('../scripts/linq-listener.mjs');
   const before = readdirSync(suiteHome);
-  await assert.rejects(startLinqListener(suiteHome, 'http://127.0.0.1:3000', '+15555550101', assert.fail),
-    /Linq CLI.*npm run --silent setup -- --json --software-only --feature linq-listener/s);
+  await assert.rejects(startLinqListener(suiteHome, 'http://127.0.0.1:3000', '+15555550101', assert.fail), error => {
+    assert.match(error.message, /Linq CLI.*npm run --silent setup -- --json --software-only --feature linq-listener/s);
+    // This launch evidence survives software-only repair until the next start.
+    assert.match(error.startupIssue, /failed.*startup.*npm run stop.*npm run start.*npm run status/);
+    assert.doesNotMatch(error.startupIssue, /missing|needs repair|--install/);
+    return true;
+  });
   assert.deepEqual(readdirSync(suiteHome), before);
 });
 

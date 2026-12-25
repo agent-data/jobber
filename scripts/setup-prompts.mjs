@@ -38,7 +38,7 @@ export async function approveDownloads(review) {
 }
 
 // Keep this first question independent of settings, account and service checks.
-export async function beginWizard(completed, reviewCommand) {
+export async function beginWizard(completed) {
   try {
     const scope = await choose('Set up Jobber', [
       ['setup', 'Set up or change Jobber'],
@@ -47,7 +47,7 @@ export async function beginWizard(completed, reviewCommand) {
     if (scope === 'setup') return;
     say('This leaves settings, accounts and running services alone.');
     const feature = await pickFeatures([], true);
-    const result = await softwareOnly({ feature }, completed, reviewCommand, approveDownloads);
+    const result = await softwareOnly({ feature }, completed, approveDownloads);
     if (result.status === 'software-ready' && !completed.length)
       say('Reuse ' + result.software.map(item => item.label).join(', '));
     return result;
