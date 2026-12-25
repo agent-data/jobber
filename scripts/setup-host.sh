@@ -8,7 +8,18 @@ confirm() {
   IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]] || stop 'Setup stopped.'
 }
 
-select_runtime
+case $(uname -s) in
+  Darwin|Linux) ;;
+  *) stop 'Use macOS or Linux. On Windows check wsl -l -v in PowerShell. If needed, run wsl --install as administrator, restart, then run setup in your WSL2 Linux terminal.' ;;
+esac
+if ! select_runtime; then
+  echo 'Jobber needs a working Node 24+ and npm. System tools and shell settings stay unchanged.' >&2
+  bash scripts/setup-download.sh check
+  confirm 'Download private Node and npm?'
+  bash scripts/setup-download.sh install
+  export PATH="$JOBBER_HOME/node/bin:$PATH"
+  check_runtime || stop 'Could not use the private Node and npm.'
+fi
 printf 'Node %s\nnpm %s %s\n' "$node_info" "$npm_version" "$(type -P npm)" >&2
 # Preserve the actual tool directories, not the owner's entire PATH.
 remember_runtime() (

@@ -87,6 +87,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if shutil.which(name):
             (tools / name).symlink_to(shutil.which(name))
     clean = str(tools)
+    with tempfile.TemporaryDirectory() as blank:
+        fresh = Path(blank).resolve()
+        output = terminal(fresh, manual, [(("Download private Node",), "n\r")], PATH=clean)
+        assert not (fresh / ".jobber/node").exists() and "24.24.0" in output
+        print("A missing Node/npm pair offers a private runtime. Decline installs nothing.")
     output = terminal(owner, manual, [(("Continue",), "y\r"), *cancel], PATH=clean)
     assert node in output
     assert str(owner / "private data") in output
