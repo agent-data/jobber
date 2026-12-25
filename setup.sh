@@ -84,6 +84,7 @@ check_private "$home"
 home=$(folder "$home")
 if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
   commit=$2
+  retry_download=$3
   app=${previous:-"$home/app"}
   if [[ -z $previous ]]; then
     printf 'Application folder [%s] (Enter to accept or type another path) ' "$app" >&2

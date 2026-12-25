@@ -4,12 +4,16 @@
 {
   set -e
   retry_download='(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)'
-  export retry_download
+  if [[ -n $JOBBER_HOME ]]; then
+    [[ $JOBBER_HOME == /* ]] || JOBBER_HOME="$PWD/$JOBBER_HOME"
+    printf -v retry_download '(export JOBBER_HOME=%q && %s)' "$JOBBER_HOME" "$retry_download"
+  fi
   if [[ ! -t 2 ]] || ! { exec </dev/tty; } 2>/dev/null; then
     echo 'Open a private terminal and run' >&2
     echo "$retry_download" >&2
     exit 1
   fi
+  trap 'printf "Could not open setup. Check Git, curl and your connection, then retry with\n%s\n" "$retry_download" >&2' EXIT
   ref=refs/heads/codex/apt584-preview
   row=$(git ls-remote --exit-code --refs https://github.com/agent-data/jobber.git "$ref")
   commit=${row%%$'\t'*}
@@ -19,5 +23,5 @@
   fi
   installer=$(curl -qfsS "https://raw.githubusercontent.com/agent-data/jobber/$commit/setup.sh")
   [[ -n $installer ]] || exit 1
-  exec bash -c "$installer" jobber --download "$commit"
+  exec bash -c "$installer" jobber --download "$commit" "$retry_download"
 }

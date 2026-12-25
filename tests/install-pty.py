@@ -118,11 +118,21 @@ with tempfile.TemporaryDirectory() as tmp:
     raw = root / revision
     raw.mkdir()
     (raw / "setup.sh").write_bytes(git(source, "show", f"{revision}:setup.sh") + b"\n")
-    bootstrap = root / "install.sh"
+    bootstrap = root / "codex/apt584-preview/install.sh"
+    bootstrap.parent.mkdir(parents=True)
     url = b"https://raw.githubusercontent.com/agent-data/jobber"
-    program = (checkout / "install.sh").read_bytes()
+    program = git(source, "show", f"{revision}:install.sh")
     bootstrap.write_bytes(program.replace(url, root.as_uri().encode()))
-    command = f"set -o pipefail && curl -qfsS {bootstrap.as_uri()} | bash"
+    command = f"(set -o pipefail && curl -qfsS {bootstrap.as_uri()} | bash)"
+    detached = subprocess.run(["bash", "-c", command], cwd=owner, capture_output=True,
+                              stdin=subprocess.DEVNULL, start_new_session=True,
+                              env=dict(local, JOBBER_HOME="private data", **rewrite))
+    assert detached.returncode != 0 and not list(owner.iterdir()), detached.stderr
+    handoff = detached.stderr.decode().strip().splitlines()[-1]
+    assert str(owner) in handoff and command[1:-1] in handoff, handoff
+    output = terminal(owner, handoff, [(("Application folder",), "\r"), (("Download",), "n\r")], **rewrite)
+    assert str(owner / "private data") in output and not list(owner.iterdir())
+    print("Detached pipe gives a usable command and decline leaves no installation.")
 
     # Compatible dependencies already present. Leave package installation
     # to the host-preparation tests. No network or owner credentials.
@@ -147,7 +157,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "retry" in output.lower() and str(app) in output, output
     print("An interrupted Git transfer leaves no partial checkout and gives a retry command.")
     retry = output.strip().splitlines()[-1]
-    retry = retry.replace((root / "codex/apt584-preview/install.sh").as_uri(), bootstrap.as_uri())
+    assert retry == command, retry
     output = terminal(owner, retry, [(("Download",), "y\r"), *cancel], **rewrite)
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
