@@ -33,11 +33,12 @@ function installationGuidance(hindsight, plan) {
   const lines = ['On first use, pg0 extracts bundled PostgreSQL locally for schedules in both memory modes.'];
   if (plan.reuse.length) lines.push('Reusing ' + plan.reuse.join(', ') + '.');
   const host = process.platform + '-' + machine();
-  if (plan.install.includes('hindsight-api==' + versions['hindsight-api'])) {
+  if (plan.torchBackend) {
+    lines.push('Setup installs CPU-only PyTorch packages for local Hindsight.');
     if (host === 'darwin-arm64')
       lines.push('In a macOS Apple silicon installation, the Python environment retained about 2.4 GB and the uv cache about 2.3 GB. They can share disk space.');
     else if (host === 'linux-x86_64')
-      lines.push('A Linux x64 preview retained about 6.9 GB before startup plus 89 MB elsewhere in the home and cache. It included GPU packages even with CPU retrieval.');
+      lines.push('On Linux x64, the Python packages totaled about 0.8 GB compressed in a CPU-only installation plan. Allow several GB to install and cache them.');
     else lines.push('Allow several GB for managed memory. Retained size is unmeasured on this platform.');
   }
   if (plan.install.includes('pg0-embedded==' + versions['pg0-embedded'])) {
@@ -107,6 +108,9 @@ export function servicePlan(hindsight) {
     if (managed && plan.hindsightInstalled) plan.reuse.push('Hindsight ' + plan.packages['hindsight-api']);
     if (plan.pg0) plan.reuse.push(plan.pg0);
   }
+  // Hindsight's CPU settings take effect after installation. Select the CPU
+  // index for both Torch and TorchVision here. See docs/storage.md#installation-size.
+  if (install.includes('hindsight-api==' + versions['hindsight-api'])) plan.torchBackend = 'cpu';
   plan.guidance = installationGuidance(hindsight, plan);
   return plan;
 }
@@ -141,7 +145,8 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     throw new Error('Check the Jobber virtual environment before continuing. Setup only installs packages inside it.');
   const packages = plan.install.filter(name => name.includes('=='));
   if (packages.length) {
-    run(['pip', 'install', '--python', python, ...packages], 'Installing ' + packages.join(', '));
+    const backend = plan.torchBackend ? ['--torch-backend=' + plan.torchBackend] : [];
+    run(['pip', 'install', '--python', python, ...backend, ...packages], 'Installing ' + packages.join(', '));
     completed.push(...packages);
     console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
   }

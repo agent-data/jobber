@@ -57,12 +57,16 @@ If interrupted, review again. `completed` covers the current command. The next r
 
 Review `services.install` for missing software and `services.reuse` for compatible versions. Setup checks the installed software offline. An [external Hindsight service](https://eve.dev/docs/memory#hindsight) skips local memory packages and retrieval models. Both modes need pg0 for schedules.
 
-**Before first start**, allow room for the Python environment and the [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory). These observations use Hindsight 1.3.1 and pg0 0.18.1. They exclude the Jobber checkout and its Node packages. Download traffic and peak disk use remain unknown.
+When setup installs local Hindsight, it selects [CPU-only PyTorch packages](https://docs.astral.sh/uv/reference/settings/#torch-backend) on every platform. Jobber passes `--torch-backend=cpu` to `uv pip install` for both Torch and TorchVision. This [preview option in uv](https://docs.astral.sh/uv/guides/integration/pytorch/#automatic-backend-selection) uses PyTorch’s CPU index for these packages, even if you configured another package index. It follows [Hindsight’s CPU package choices](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/pyproject.toml#L293-L317).
 
-| Managed installation | Retained files |
+If uv does not recognize the option, [update uv](https://docs.astral.sh/uv/getting-started/installation/#upgrading-uv) and repeat setup. Setup reuses compatible environments. It does not remove GPU libraries from an earlier installation.
+
+**Before first start**, allow several GB for the Python environment and the [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory). These figures cover Hindsight 1.3.1 and pg0 0.18.1 with Python 3.12. They exclude the checkout, Node packages and later model downloads. Actual network traffic and peak disk use depend on the machine and cache.
+
+| Platform | What was measured |
 | --- | --- |
-| Apple silicon Mac, Python 3.12 | About 2.4 GB in an existing environment and 2.3 GB in its uv cache. [APFS clones](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html) can share storage. |
-| Linux x64, Python 3.12 | About 6.9 GB in a preview home plus 89 MB elsewhere in the test home and cache. The installation included GPU libraries. Selecting CPU at runtime does not select [CPU packages](https://docs.astral.sh/uv/guides/integration/pytorch/#automatic-backend-selection). |
+| Apple silicon Mac | An existing environment retained about 2.4 GB and its uv cache about 2.3 GB. [APFS clones](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html) can share storage. |
+| Linux x64 | A CPU-only install plan with uv 0.13.15 and glibc 2.35 totaled about 0.8 GB of [compressed package files](https://packaging.python.org/en/latest/specifications/pylock-toml/#packages-wheels-size). Installed size remains unmeasured. |
 
 The [pg0 package on PyPI](https://pypi.org/project/pg0-embedded/0.18.1/#files) alone is 33.4 MB for macOS 14+ on Apple silicon or 37.9 MB for Linux x64 with glibc 2.35+. Setup can reuse an existing compatible `PG0_EXECUTABLE`. Managed [Hindsight also depends on pg0](https://pypi.org/pypi/hindsight-api-slim/1.3.1/json).
 
