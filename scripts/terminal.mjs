@@ -7,6 +7,12 @@ Use /exit to disconnect and leave Jobber running. Use /new to end
 the current session. Run npm run stop to stop Jobber.`;
 
 
+// Eve 1.27 checks both streams after we would have registered a destination.
+// Match that check before opening or resuming a session. See docs/terminal.md.
+export function canOpenTerminal() {
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+
 export function terminalOptions(operation, args) {
   const [flag, value] = args;
   if (args.length === 1 && ['--help', '-h'].includes(flag)) {
@@ -30,6 +36,12 @@ export async function operateTerminal(operation, options, baseUrl, authorization
   const args = ['remote', operation === 'remote-info' ? 'info' : 'connect', '--url', baseUrl, '-H', 'Authorization: ' + authorization];
   if (operation === 'remote-info') return runEveCli([...args, '--json']);
   if (options.prompt) return runEveCli([...args, '--print', '--', options.prompt]);
+  if (operation === 'connect' && !canOpenTerminal()) {
+    const resume = options.sessionId ? ' -- --session ' + options.sessionId : '';
+    console.error('Open an interactive terminal without redirecting input or output and run\nnpm run connect' + resume);
+    process.exitCode = 1;
+    return;
+  }
   const response = await fetch(baseUrl + '/eve/v1/terminal/session', {
     method: 'POST', headers: { authorization, 'content-type': 'application/json' }, redirect: 'error',
     body: JSON.stringify({ sessionId: options.sessionId, usage: operation === 'usage' }),

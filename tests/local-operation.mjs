@@ -174,6 +174,15 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     const before = await session.snapshot();
     assert.equal(before.session.sessionId, session.id);
     assert.deepEqual(before.events, []);
+    // A redirected interactive client must fail before creating a destination
+    // or refreshing a retained one. Eve would otherwise reject it too late.
+    for (const args of [[], ['--resume', session.id]]) {
+      const redirect = spawnSync(process.execPath, ['scripts/jobber.mjs', 'connect', ...args], { encoding: 'utf8' });
+      assert.equal(redirect.status, 1);
+      assert.equal(redirect.stdout, '');
+      assert.match(redirect.stderr, /interactive terminal/i);
+      if (args.length) assert.ok(redirect.stderr.includes('--session ' + session.id));
+    }
     assert.ok(existsSync(join(first.workflowData, 'world.db')), 'The native session must be stored outside source.');
     const readyReceipt = readFileSync(first.scheduler.receipt);
     run('stop');
