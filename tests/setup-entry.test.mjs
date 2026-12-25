@@ -178,23 +178,33 @@ test('review shows the local host, access, costs and downloads before any select
   assert.equal(existsSync(home), false);
 });
 
+// Python can target a different architecture from Node under translation.
+// https://docs.python.org/3/library/platform.html#platform.machine
+function target({ host, services }) {
+  return host.platform + '-' + (services.pythonArchitecture || host.machine);
+}
+
 test('before credential entry the review separates retained software from later model downloads', () => {
   const { home, setup } = installation();
   const review = JSON.parse(setup('--json').stdout);
   const guide = review.guidance.join('\n');
   assert.equal(review.services.torchBackend, 'cpu');
-  assert.match(guide, /PyTorch.*CPU index/i);
-  assert.match(guide, /retrieval.*CPU by default/i);
-  if (review.host.platform === 'darwin' && (review.services.pythonArchitecture || review.host.machine) === 'arm64')
-    assert.match(guide, /MLX.*Metal/);
+  if (target(review) === 'darwin-x86_64') {
+    assert.match(review.services.memoryIssue, /no Intel Mac build.*existing Hindsight service/);
+    assert.doesNotMatch(guide, /CPU index|397 MB|MLX.*Metal/i);
+  } else {
+    assert.match(guide, /PyTorch.*CPU index/i);
+    assert.match(guide, /retrieval.*CPU by default/i);
+    assert.match(guide, /first start.*397 MB.*Hugging Face/i);
+  }
   assert.doesNotMatch(guide, /6\.9 GB/);
   assert.match(guide, /[Pp]eak disk/);
   assert.match(guide, /[Dd]ownload traffic/);
-  if (review.host.platform === 'darwin' && review.host.machine === 'arm64')
+  if (target(review) === 'darwin-arm64') {
+    assert.match(guide, /MLX.*Metal/);
     assert.match(guide, /macOS.*2\.4 GB.*uv cache.*2\.3 GB/i);
-  if (review.host.platform === 'linux' && review.host.machine === 'x86_64')
-    assert.match(guide, /Linux.*0\.8 GB.*compressed/i);
-  assert.match(guide, /first start.*397 MB.*Hugging Face/i);
+  }
+  if (target(review) === 'linux-x86_64') assert.match(guide, /Linux.*0\.8 GB.*compressed/i);
   assert.match(guide, /docs\/storage.md/);
   assert.equal(existsSync(home), false);
 });
@@ -219,9 +229,13 @@ test('external memory keeps local schedule storage without charging it for manag
   assert.doesNotMatch(guide, /PyTorch|MLX|Metal/i);
   assert.match(guide, /pg0.*extract.*PostgreSQL.*schedule/i);
   assert.doesNotMatch(guide, /download PostgreSQL|397 MB|2\.4 GB|6\.9 GB/i);
-  if (review.host.platform === 'darwin' && review.host.machine === 'arm64')
+  if (target(review) === 'darwin-x86_64') {
+    assert.equal(review.services.issue, undefined);
+    assert.match(guide, /PyPI.*34\.0 MB.*macOS 15/);
+  }
+  if (target(review) === 'darwin-arm64')
     assert.match(guide, /PyPI.*33\.4 MB.*macOS 14/);
-  if (review.host.platform === 'linux' && review.host.machine === 'x86_64')
+  if (target(review) === 'linux-x86_64')
     assert.match(guide, /PyPI.*37\.9 MB.*glibc 2\.35/);
 });
 
@@ -230,7 +244,10 @@ test('a different retrieval choice leaves the default model pair estimate out of
   const review = JSON.parse(setup('--json', '--provider', 'openai', '--model', 'gpt-4.1-mini').stdout);
   const guide = [...review.guidance, ...review.notices].join('\n');
   assert.doesNotMatch(guide, /397 MB|runs locally with CPU retrieval/);
-  assert.match(guide, /first start.*retrieval/i);
+  if (target(review) === 'darwin-x86_64') {
+    assert.match(review.services.memoryIssue, /no Intel Mac build/);
+    assert.doesNotMatch(guide, /first start.*retrieval/i);
+  } else assert.match(guide, /first start.*retrieval/i);
 });
 
 test('copying the credential recovery command only requests private input and leaves review passive', () => {

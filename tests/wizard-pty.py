@@ -237,9 +237,13 @@ cancel_at([(b"Provider connection", down * 2 + b"\r"),
 
 # Navigate the masked prompts only. Cancel before preparing or saving anything.
 typed = b"local input\r"
-common = exact + [
-    (b"Choose all connections", b"\r"),
-    (b"Memory service", b"\r"),
+# The interpreter used by setup can differ from this PTY driver.
+host_review = json.loads(subprocess.check_output(["npm", "run", "--silent", "setup", "--", "--json"]))
+target = host_review["services"].get("pythonArchitecture") or host_review["host"]["machine"]
+intel = host_review["host"]["platform"] == "darwin" and target == "x86_64"
+service = exact + [(b"Choose all connections", b"\r"), (b"Memory service", b"\r")]
+address = [(b"Hindsight API URL", b"\r")] if intel else []
+common = service + address + [
     (b"OPENAI_API_KEY", typed),
     (b"AGENT_DATA_API_KEY", typed),
 ]
@@ -247,10 +251,14 @@ search = cancel_at(common[:-1] + [(b"AGENT_DATA_API_KEY", b"\x1b")])
 assert b"https://agent-data.motie.dev/" in search and b"charge" in search, search
 review = cancel_at(common + [(b"Review your choices", b"\x1b")])
 assert b"openai / gpt-4.1 (provider-default)" in review
-assert b"Hindsight will resolve the model for openai" in review
+if intel:
+    assert b"External Hindsight" in review and b"pg0-embedded==" in review
+    assert b"hindsight-api==" not in review and b"CPU index" not in review
+else:
+    assert b"Hindsight will resolve the model for openai" in review and b"CPU" in review
 assert b"terminal  Conversation" in review and b"Linq CLI" not in review
 for evidence in [b"Unsaved", b"Local time zone", b"four hours", b"pauses", b"notification-preferences.md",
-                 b"mobile", b"Quiet checks", b"prompts", b"agent-data", b"CPU", b"Software to install"]:
+                 b"mobile", b"Quiet checks", b"prompts", b"agent-data", b"Software to install"]:
     assert evidence in review, evidence
 assert b"shared owner password" not in review
 
@@ -274,7 +282,7 @@ cancel_at(external + [*common[-2:], (b"HINDSIGHT_API_KEY", b"\x1b")], env=cloud)
 
 # A missing service prerequisite should leave memory editable before private entry.
 blocked = dict(os.environ, JOBBER_HINDSIGHT_PYTHON=os.path.join(os.environ["HOME"], "missing", "python"))
-review = cancel_at(common[:-2] + [(b"Review your choices", b"\x1b")], env=blocked)
+review = cancel_at(service + [(b"Review your choices", b"\x1b")], env=blocked)
 assert b"Change memory service" in review and b"OPENAI_API_KEY (missing)" in review
 assert b"Save choices" not in review
 
@@ -283,13 +291,18 @@ assert b"Save choices" not in review
 gateway = [(b"Provider connection", down * 3 + b"\r"), exact[1],
            (b"Exact model ID", b"openai/gpt-4.1\r"), exact[3],
            (b"Choose all connections", b"\r"), (b"Memory service", b"\r")]
-back = cancel_at(gateway + [(b"Provider for memory generation", b"\r"),
-                            (b"Use my existing Hindsight", b"\x1b")])
-assert b"Memory service" in back
-review = cancel_at(gateway + [(b"Provider for memory generation", down * 3 + b"\r"),
-                              (b"AI_GATEWAY_API_KEY", typed), (b"AGENT_DATA_API_KEY", typed),
-                              (b"Review your choices", b"\x1b")])
-assert b"gateway / openai/gpt-4.1" in review and b"separate ChatGPT sign-in and plan permission" in review
+if intel:
+    review = cancel_at(gateway + address + [(b"AI_GATEWAY_API_KEY", typed), (b"AGENT_DATA_API_KEY", typed),
+                                             (b"Review your choices", b"\x1b")])
+    assert b"gateway / openai/gpt-4.1" in review and b"External Hindsight" in review
+else:
+    back = cancel_at(gateway + [(b"Provider for memory generation", b"\r"),
+                                (b"Use my existing Hindsight", b"\x1b")])
+    assert b"Memory service" in back
+    review = cancel_at(gateway + [(b"Provider for memory generation", down * 3 + b"\r"),
+                                  (b"AI_GATEWAY_API_KEY", typed), (b"AGENT_DATA_API_KEY", typed),
+                                  (b"Review your choices", b"\x1b")])
+    assert b"gateway / openai/gpt-4.1" in review and b"separate ChatGPT sign-in and plan permission" in review
 
 # A custom endpoint from the shell also requires its key there. Keep review
 # editable without requesting a key to save in the wrong place.
