@@ -8,6 +8,16 @@ import { defaults, home } from './settings.mjs';
 import { platformEnvironment, uvExecutable } from './service-environment.mjs';
 
 const versions = { 'hindsight-api': '1.3.1', 'pg0-embedded': '0.18.1' };
+// Keep consent independent of the display text in services.install. Symbol
+// keys stay out of the public JSON. https://tc39.es/ecma262/#sec-serializejsonobject
+const requirements = Symbol('service requirements');
+function covers(approved, next) {
+  const before = approved[requirements];
+  const after = next[requirements];
+  return (!after.uv || before.uv) && (!after.python || before.python) &&
+    (!after.environment || before.environment) && after.pins.every(pin => before.pins.includes(pin));
+}
+
 const probe = `
 import json, platform, sys
 from importlib.metadata import PackageNotFoundError, distribution
@@ -53,7 +63,7 @@ function installationGuidance(hindsight, plan) {
       lines.push('On Linux x64, the Python packages totaled about 0.8 GB compressed in a CPU-only installation plan. Allow several GB to install and cache them.');
     else lines.push('Allow several GB for managed memory. Retained size is unmeasured on this platform.');
   }
-  if (plan.install.includes('pg0-embedded==' + versions['pg0-embedded'])) {
+  if (plan[requirements].pins.includes('pg0-embedded==' + versions['pg0-embedded'])) {
     const wheel = {
       'darwin-arm64': '33.4 MB for macOS 14+ on Apple silicon',
       'darwin-x86_64': '34.0 MB for macOS 15+ on Intel',
@@ -79,7 +89,7 @@ function installationGuidance(hindsight, plan) {
 // target when known. A translated process may differ from the physical Mac.
 // See ../docs/storage.md#private-tools for the matching release files.
 function wheelIssue(plan) {
-  const database = plan.install.includes('pg0-embedded==' + versions['pg0-embedded']);
+  const database = plan[requirements].pins.includes('pg0-embedded==' + versions['pg0-embedded']);
   if (!database && !plan.torchBackend) return;
   const target = plan.pythonArchitecture || machine();
   if (process.platform === 'darwin') {
@@ -111,8 +121,8 @@ export function servicePlan(hindsight) {
   const managed = hindsight.mode === 'managed';
   const binary = process.env.PG0_EXECUTABLE;
   const requested = [...(managed ? ['hindsight-api'] : []), ...(managed || !binary ? ['pg0-embedded'] : [])];
-  const install = [];
-  const plan = { install, packages: {}, managed };
+  const work = { uv: false, python: false, environment: false, pins: [] };
+  const plan = { [requirements]: work, install: [], packages: {}, managed };
   if (process.getuid?.() === 0)
     plan.issue = 'Run setup as your ordinary user. PostgreSQL cannot initialize as root.';
   else {
@@ -138,15 +148,16 @@ export function servicePlan(hindsight) {
       if (plan.uv) plan.basePython = read(uv, find) ?? read(uv, find, privatePython());
       if (plan.basePython)
         plan.pythonArchitecture = read(plan.basePython, ['-I', '-B', '-c', 'import platform; print(platform.machine())']);
-      install.push(plan.basePython ? 'Python 3.12 environment' : 'Python 3.12 and environment');
+      work.environment = true;
+      work.python = !plan.basePython;
     }
     for (const name of requested) {
       if (plan.packages[name] === versions[name]) continue;
       const pin = name + '==' + versions[name];
       if (custom || plan.packages[name]) plan.issue ??= `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
-      else install.push(pin);
+      else work.pins.push(pin);
     }
-    if (install.includes('hindsight-api==' + versions['hindsight-api'])) {
+    if (work.pins.includes('hindsight-api==' + versions['hindsight-api'])) {
       plan.torchBackend = 'cpu';
       if (plan.uv && !read(uv, ['pip', 'install', '--help'])?.includes('--torch-backend')) delete plan.uv;
     }
@@ -158,8 +169,13 @@ export function servicePlan(hindsight) {
     if (!plan.uv && !plan.issue) {
       const check = privateUv('check');
       if (check.status !== 0) plan.issue = check.stderr?.trim() || 'Install Bash and uv and repeat setup.';
-      else install.unshift(check.stdout.trim());
+      else {
+        work.uv = true;
+        plan.install.push(check.stdout.trim());
+      }
     }
+    if (work.environment) plan.install.push(work.python ? 'Python 3.12 and environment' : 'Python 3.12 environment');
+    plan.install.push(...work.pins);
   }
   if (binary || plan.binary) {
     plan.pg0 = read(binary ?? plan.binary, ['--version']);
@@ -186,15 +202,14 @@ export function servicePlan(hindsight) {
 // https://docs.astral.sh/uv/reference/cli/#uv-venv
 export function prepareEnvironment(hindsight, plan, completed, { interactive = false } = {}) {
   const python = hindsight.python;
-  if (!plan.uv && !plan.issue) {
+  if (plan[requirements].uv && !plan.issue) {
     console.error('Preparing ' + plan.install[0]);
     const result = privateUv('install');
     if (result.status !== 0)
       throw new Error(interactive && result.stderr?.trim() || 'Private uv installation failed. Check the host, HTTPS access, checksum and disk space.');
     completed.push('uv');
     const next = servicePlan(hindsight);
-    if (!next.uv || next.issue || next.install.some(item => !plan.install.includes(item) &&
-        !(item === 'Python 3.12 environment' && plan.install.includes('Python 3.12 and environment'))))
+    if (!next.uv || next.issue || !covers(plan, next))
       throw new Error(next.issue || 'The required downloads changed after installing uv. Review setup again.');
     if (!next.install.length) return;
     plan = next;
@@ -212,7 +227,7 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     if (result.status !== 0)
       throw new Error(`${message} failed (${result.error?.code ?? result.signal ?? result.status}). Check platform compatibility, network and disk space. Review saved progress before retrying.`);
   }
-  if (!plan.python) {
+  if (plan[requirements].environment) {
     if (lstatSync(directory, { throwIfNoEntry: false }))
       throw new Error('An environment now exists at the selected path. Review setup again.');
     // venv --python 3.12 can ignore a nearby .venv returned by python find.
@@ -222,13 +237,13 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     completed.push('python');
     console.error('Prepared Python 3.12 environment.');
     const checked = servicePlan(hindsight);
-    if (checked.issue || !checked.python || checked.install.some(item => !plan.install.includes(item)))
+    if (checked.issue || !checked.python || !covers(plan, checked))
       throw new Error(checked.issue || 'The environment changed. Review setup again before installing packages.');
     plan = checked;
   }
   if (!lstatSync(directory).isDirectory() || !existsSync(join(directory, 'pyvenv.cfg')))
     throw new Error('Check the Jobber virtual environment before continuing. Setup only installs packages inside it.');
-  const packages = plan.install.filter(name => name.includes('=='));
+  const packages = plan[requirements].pins;
   if (packages.length) {
     const backend = plan.torchBackend ? ['--torch-backend=cpu', '--only-binary', 'torch', '--only-binary', 'torchvision'] : [];
     run(['--no-python-downloads', 'pip', 'install', '--python', python, '--only-binary', 'pg0-embedded', ...backend, ...packages], 'Installing ' + packages.join(', '));
