@@ -17,8 +17,8 @@ const blocked = (next, missing = []) => ({ ready: false, missing, next });
 const fingerprint = value => hash('sha256', value);
 const opaqueId = () => randomBytes(16).toString('hex');
 const legacyState = () => read(join(home, 'linq-enrollment.json'));
-const privateStep = id => 'Choose Repair a saved connection and select ' + id +
-  ' in your private terminal. Run\n' + ownerCommand(home);
+const privateStep = id => 'To choose privately, select Repair a saved connection, then ' + id +
+  '. Open setup in your terminal with\n' + ownerCommand(home);
 const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
 const firstText = 'After startup, check the listener or verify manual forwarding before texting. Reopen setup for the live connection check.';
