@@ -41,11 +41,11 @@ def terminal(home, command, steps, **options):
     responses = iter(steps)
     prompt = next(responses, None)
     start = 0
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + 300  # Cold installs can take over a minute under translation.
     try:
         while True:
             if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
-                raise AssertionError(f"Timeout. Last output {result[-300:]!r}")
+                raise AssertionError(f"Timeout waiting for {prompt[0] if prompt else 'exit'}")
             try:
                 chunk = os.read(fd, 8192)
             except OSError as error:
@@ -66,16 +66,26 @@ def terminal(home, command, steps, **options):
         os.close(fd)
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     output = result.decode().replace("\r", "")
-    assert not prompt, (prompt[0], output[-500:])
-    assert status != 0, (status, output[-500:])
+    assert not prompt, (prompt[0], status)
+    assert status != 0, status
     return output
 
 
-def shell(owner, command, *, path, executable="bash", code=0):
+def baseline(owner):
+    # Translated Linux executables can populate empty cache directories even
+    # for true. Compare every path with this baseline, including hidden files.
+    subprocess.run(["true"], env=dict(HOME=str(owner), PATH=os.environ["PATH"]), check=True)
+    return set(owner.rglob("*"))
+
+
+def shell(owner, command, *, path, executable="bash", code=0, login=False):
     # Each invocation starts without the installer’s current directory or environment.
     folder = owner / "another folder"
     folder.mkdir(exist_ok=True)
-    result = subprocess.run([executable, "-lc", command], cwd=folder, capture_output=True,
+    # Login shells source /etc/profile, which can replace the controlled PATH.
+    # https://manpages.debian.org/bookworm/bash/bash.1.en.html#INVOCATION
+    flags = "-lc" if login else "-c"
+    result = subprocess.run([executable, flags, command], cwd=folder, capture_output=True,
                             text=True, stdin=subprocess.DEVNULL, timeout=30,
                             env=dict(HOME=str(owner), PATH=path, EVE_TELEMETRY_DISABLED="1",
                                      npm_config_offline="true", npm_config_cache=cache))
@@ -160,11 +170,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
 with tempfile.TemporaryDirectory() as tmp:
     owner = Path(tmp).resolve()
+    before = baseline(owner)
     detached = subprocess.run(["bash", str(checkout / "setup.sh")], capture_output=True,
                               cwd=owner, start_new_session=True, stdin=subprocess.DEVNULL,
                               env=dict(HOME=str(owner), JOBBER_HOME="private data",
                                        EVE_TELEMETRY_DISABLED="1", PATH=os.environ["PATH"]))
-    assert detached.returncode != 0 and not list(owner.iterdir()), detached.stderr
+    assert detached.returncode != 0 and set(owner.rglob("*")) == before, detached.stderr
     retry = detached.stderr.decode().strip().splitlines()[-1]
     output = terminal(owner, retry, [(("Add the jobber command",), "n\r"), *cancel])
     assert not (owner / ".local/bin/jobber").exists()
@@ -248,14 +259,15 @@ with tempfile.TemporaryDirectory() as tmp:
     program = git(source, "show", f"{revision}:install.sh")
     bootstrap.write_bytes(program.replace(url, root.as_uri().encode()))
     command = f"(set -o pipefail && curl -qfsS {bootstrap.as_uri()} | bash)"
+    before = baseline(owner)
     detached = subprocess.run(["bash", "-c", command], cwd=owner, capture_output=True,
                               stdin=subprocess.DEVNULL, start_new_session=True,
                               env=dict(local, JOBBER_HOME="private data", **rewrite))
-    assert detached.returncode != 0 and not list(owner.iterdir()), detached.stderr
+    assert detached.returncode != 0 and set(owner.rglob("*")) == before, detached.stderr
     handoff = detached.stderr.decode().strip().splitlines()[-1]
     assert str(owner) in handoff and command[1:-1] in handoff, handoff
     output = terminal(owner, handoff, [(("Application folder",), "\r"), (("Download",), "n\r")], **rewrite)
-    assert str(owner / "private data") in output and not list(owner.iterdir())
+    assert str(owner / "private data") in output and set(owner.rglob("*")) == before
     print("Detached pipe gives a usable command and decline leaves no installation.")
 
     # npm ci must be able to use the packages cached by the base installation.
@@ -271,7 +283,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Base packages and Eve patch verified" in output
     print("Decline leaves packages absent. The printed command resumes with the real npm cache.")
     assert str(app) in output and "Setup cancelled" in output
-    assert "export PATH" in output and "command -v jobber" in output
+    status = next(line for line in output.splitlines() if line.endswith(" status"))
+    enable = 'export PATH="$PATH:$HOME/.local/bin"'
+    assert enable in output and "command -v jobber" in output
+    assert shlex.split(status) == [str(owner / ".local/bin/jobber"), "status"]
+    for instruction in [status, enable + " && jobber status"]:
+        returned = shell(owner, instruction, path="/usr/bin:/bin:/usr/sbin:/sbin", login=True)
+        state = json.loads(returned.stdout)
+        assert state["state"] == "stopped" and state["home"] == str(owner / ".jobber")
+    print("A login shell runs the full command and the documented PATH instruction.")
     assert git(app, "rev-parse", "HEAD").decode() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     print("Piped installer reaches the checkout wizard at the selected preview commit.")
