@@ -7,6 +7,7 @@ import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
+import { reviewCommand } from './setup-options.mjs';
 import { selectedConnections } from './connections.mjs';
 import { e164, linqInputs } from './linq-settings.mjs';
 
@@ -20,20 +21,24 @@ const privateStep = id => 'Run node scripts/linq-setup.mjs ' + id + ' in your ow
 const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
 
-export function inspectLinqSetup(id = 'linq') {
+export function inspectLinqSetup(id = 'linq', {
+  config = readSettingsFile(), retained = selectedConnections(config).some(entry => entry.id === id),
+} = {}) {
   const names = linqInputs(id);
   const manual = process.env[names.secret]?.trim();
-  const config = readSettingsFile();
+  const resume = retained
+    ? 'To finish this line, review and repeat with --apply after approval.\n' + reviewCommand + ' --repair ' + id
+    : 'Keep --channel ' + id + ' in your review and approved --apply.';
   const prior = config.connections?.find(item => item.id === id)?.linq;
   const saved = prior ?? (id === 'linq' && config.linq);
   const missing = [names.key, ...(saved?.ownerId ? [] : [names.phone])].filter(name => !process.env[name]?.trim());
   if (missing.length) return blocked((manual ? 'Keep your manual listener. ' : '') +
-    'Enter missing Linq settings privately. ' + privateStep(id), missing);
+    'Enter ' + missing.join(', ') + ' privately. ' + resume, missing);
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
-  if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only.', invalid);
+  if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only. ' + resume, invalid);
   if (configuredLinqChat(config.notifications, saved).ambiguous) return chooseChat(id);
   if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked('Send one ordinary direct text from your chosen phone to the selected line.') : selected;
-  return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Continue setup to select the direct conversation.');
+  return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Select the direct conversation. ' + resume);
 }
 
 function matches(prior, names) {

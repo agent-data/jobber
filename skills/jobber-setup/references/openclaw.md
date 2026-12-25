@@ -104,7 +104,7 @@ Record configuration readiness separately from observed delivery.
 
 ## 5. Bind an assistant action
 
-For requested processing on the same Mac, use a separate [local assistant action](notifications.md#local-assistant-actions) with `kind` set to `openclaw-action`. The host controls model and tool use. Check that the Gateway listens on loopback in Jobber’s network environment.
+For requested processing on Jobber’s computer, use a separate [local assistant action](notifications.md#local-assistant-actions) with `kind` set to `openclaw-action`. The host controls model and tool use. Check that the Gateway listens on loopback in Jobber’s network environment.
 
 1. Check [Gateway hooks](https://docs.openclaw.ai/gateway/config-hooks) for the selected profile. Enable hooks only with approval. Use a dedicated strong hook token separate from Gateway login and MCP credentials. Check the intended configured agent and `allowedAgentIds`.
 2. Choose one named path under the actual hooks base, usually `http://127.0.0.1:18789/hooks/<name>`. Inspect the **first** matching mapping. Select `action: "agent"`, a static `agentId` and the host’s instructions with `{{message}}` in `messageTemplate`. Leave external-content protection on. Avoid fan-out and changing dispatch fields such as `{{now}}`. The built-in `agent` and `wake` paths serve different purposes.

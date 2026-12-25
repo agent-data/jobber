@@ -9,7 +9,7 @@ export function localAuthentication(request: Request) {
   return httpBasic({ username: localUsername, password: requiredEnvironment('JOBBER_CONNECTION_PASSWORD') })(request);
 }
 // Declare Basic for MCP challenges and the public A2A card while loading the
-// password only on requests. See https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/a2a.mdx#authentication
+// password only on requests. See https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/a2a.mdx#authentication
 export const trustedCaller = withAuthChallenges(localAuthentication, [
   { scheme: 'Basic', parameters: { realm: 'eve', charset: 'UTF-8' } },
 ]);

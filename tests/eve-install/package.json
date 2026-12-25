@@ -12,10 +12,10 @@
     "build:native": "node scripts/check-eve-patch.mjs && eve build"
   },
   "dependencies": {
-    "eve": "1.11.0",
-    "patch-package": "8.0.0",
-    "@ai-sdk/openai": "4.0.117",
-    "ai": "7.0.188",
+    "eve": "1.27.0",
+    "patch-package": "8.0.1",
+    "@ai-sdk/openai": "4.0.133",
+    "ai": "7.1.4",
     "zod": "4.6.7",
     "@vercel/connect": "2.9.2"
   },

@@ -1,6 +1,6 @@
 # Established destinations and retained routing
 
-Jobber uses Eve 1.11.0, pg-boss 12.41.0 and PostgreSQL 18. The normal public tools are
+Jobber uses Eve 1.27.0, pg-boss 12.41.0 and PostgreSQL 18. The normal public tools are
 `list_notification_destinations`, `notify_user` and `get_notification`. Discovery
 reads [paired Telegram chats](../docs/telegram.md), authorized Linq conversations, [interactive terminal sessions](../docs/terminal.md)
 and every explicitly configured host from local state. It makes no provider query.
@@ -11,7 +11,7 @@ Reachability stays unknown. No model-visible tool can enroll an address.
 Both setup paths use the [same connection choices](../docs/channels.md#choose-connections).
 A named account keeps its owner-selected ID across edits. This follows
 [OpenClaw's account pattern](https://docs.openclaw.ai/cli/channels#second-accounts).
-[Eve's channel files](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/index.mdx#where-channels-live)
+[Eve's channel files](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/index.mdx#where-channels-live)
 define routes independently of account selection. Review does not run installers.
 
 Each entry of `notifications.destinations` identifies an exact host receiver.
@@ -46,7 +46,7 @@ The built Linq connection identifies the line and chosen direct chat or a pendin
 
 Jobber freezes the active connections in the same launch receipt for Eve and the worker. Pending edits cannot grant the running instance access. Listing, selection and dispatch require a matching binding under current authority. Removing a connection hides that destination and blocks dispatch without deleting evidence or redirecting older updates. A legacy installation with just the sender and line uses the exact configured chat or a unique existing binding.
 
-The [awaited Eve 1.11 hook](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L235-L261) keeps [native sender identity](https://github.com/linq-team/linq-chat-sdk/blob/c617693d1f2997f8760116feff1a6885e6e65a44/packages/adapter-linq/src/message-parser.ts#L30-L68). Only a matching direct message from that sender can update binding evidence. The hook records observation time, provider message ID and available protocol before Eve admits the turn. It stores no body. Initial evidence survives later observations. Explicit tool discovery avoids a database read before every model call and accounts for changing authority across turns. See [Eve capability lifetime](https://eve.dev/docs/guides/dynamic-capabilities).
+The [awaited Eve 1.27 hook](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/linq/linqChannel.ts#L291-L317) keeps [native sender identity](https://github.com/linq-team/linq-chat-sdk/blob/c617693d1f2997f8760116feff1a6885e6e65a44/packages/adapter-linq/src/message-parser.ts#L30-L68). Only a matching direct message from that sender can update binding evidence. The hook records observation time, provider message ID and available protocol before Eve admits the turn. It stores no body. Initial evidence survives later observations. Explicit tool discovery avoids a database read before every model call and accounts for changing authority across turns. See [Eve capability lifetime](https://eve.dev/docs/guides/dynamic-capabilities).
 
 ## Trusted setup
 

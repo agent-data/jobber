@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { nativeSelection } from './native.mjs';
 
-// Eve 1.11's portable syntax; availability/mapping remains provider-owned.
+// Eve 1.27's portable syntax; availability/mapping remains provider-owned.
 // https://eve.dev/docs/agent-config#reasoning-effort
 export const reasoningLevels = ['provider-default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 export function modelDefaults() {
@@ -19,7 +19,7 @@ function object(value, name) {
 }
 export function validateSelection(selection, name) {
   object(selection, name);
-  const fields = ['provider', 'model', 'reasoning', 'modelContextWindowTokens'];
+  const fields = ['provider', 'model', 'reasoning', 'speed', 'modelContextWindowTokens'];
   for (const key of Object.keys(selection)) {
     if (!fields.includes(key)) throw new Error(`${name}.${key} is an unrecognized model setting. Supported fields: ${fields.join(', ')}.`);
   }
@@ -27,6 +27,8 @@ export function validateSelection(selection, name) {
     if (typeof selection[field] !== 'string' || !selection[field].trim()) throw new Error(`${name}.${field} must be a nonempty string.`);
   }
   if (!reasoningLevels.includes(selection.reasoning)) throw new Error(`${name}.reasoning must use an Eve reasoning value: ${reasoningLevels.join(', ')}.`);
+  if (selection.speed !== undefined && (selection.provider !== 'gateway' || !['standard', 'fast'].includes(selection.speed)))
+    throw new Error(`${name}.speed accepts standard or fast on Gateway. For other connections choose an exact supported model ID.`);
   if (selection.modelContextWindowTokens !== undefined && (!Number.isInteger(selection.modelContextWindowTokens) || selection.modelContextWindowTokens <= 0)) {
     throw new Error(`${name}.modelContextWindowTokens must be a positive integer from authoritative provider/server metadata.`);
   }
@@ -88,7 +90,10 @@ export function updateModelSettings(role, selection) {
   return updateSettings(saved => {
     const models = { ...modelDefaults(), ...saved.models };
     // Resolve omitted CLI options against the value protected by this write lock.
-    models[role] = typeof selection === 'function' ? selection(models[role]) : selection;
+    const current = models[role];
+    const next = typeof selection === 'function' ? selection(current) : selection;
+    models[role] = next.provider && current?.provider === next.provider && current.model === next.model
+      ? { ...current, ...next } : next;
     return { ...saved, models };
   });
 }

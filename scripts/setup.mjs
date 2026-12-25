@@ -1,37 +1,51 @@
+import { isDeepStrictEqual } from 'node:util';
+import { modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { prepareTelegram } from './telegram-setup.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
-import { publicBase } from '../models/direct-endpoints.mjs';
-import { modelOptions, selection } from './models.mjs';
+import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { chatGptSetup } from '../models/chatgpt.mjs';
+import { reviewCommand } from './setup-options.mjs';
+import { setupGuidance } from './setup-guidance.mjs';
+import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys, requirePrivateHome } from './setup-credentials.mjs';
-import { home, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
+import { configPath, defaults, directKeyIssue, envPath, home, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
-import { memorySetup } from './managed-memory.mjs';
+import { memoryPlan, memorySetup } from './managed-memory.mjs';
+import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
-import { connectionReview, connectionChanges } from './connections.mjs';
+import { connectionReview, connectionChanges, selectedConnections } from './connections.mjs';
 
-// https://nodejs.org/api/util.html#utilparseargsconfig
-const repeated = { type: 'string', multiple: true };
-const string = { type: 'string' };
-const flag = { type: 'boolean' };
-const setupOptions = { ...modelOptions, json: flag, channel: repeated, remove: repeated, repair: repeated,
-  pair: string, 'telegram-poll': repeated, 'telegram-webhook': repeated, 'remove-destination': repeated, credential: string, stdin: flag, replace: flag,
-  memory: string, 'memory-url': string, 'memory-provider': string, timezone: string, apply: flag, install: flag, start: flag,
-  'accept-endpoints': flag };
+function resumeInstallation(endpoints, phones = []) {
+  const repairs = phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('');
+  const approval = endpoints.length ? ' --accept-endpoints' : '';
+  return 'Settings saved. Check the downloads' + (endpoints.length ? ' and ' + endpoints.join(', ') : '') +
+    ' before approving installation.\n' + reviewCommand + ' --apply --install' + repairs + approval;
+}
 
-function inspect(options, privateInputs) {
+async function inspect(options, privateInputs) {
   const saved = readSettingsFile();
   const proposed = connectionChanges(saved, options);
   const { connections } = proposed;
   const channel = connections.length === 1 ? connections[0].channel : undefined;
-  const overview = connectionReview(proposed);
+  const retained = new Set(selectedConnections(saved).map(item => item.id));
+  const overview = connectionReview(proposed, undefined, retained);
+  const selected = new Set([...(options.channel ?? []), ...(options.repair ?? [])].map(id => id === 'imessage' ? 'linq' : id));
+  const phones = overview.connections.filter(entry => entry.channel === 'linq').map(entry => {
+    const { id } = entry;
+    const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id, { config: saved, retained: retained.has(id) }) };
+    if (!phone.ready) entry.next = phone.next;
+    return phone;
+  });
+  const enrollment = phones.find(item => item.id === 'linq');
   const missing = [];
   const current = saved.models?.main;
-  const main = options.provider || options.model ? options.provider && options.model && selection(options, current) : current;
+  const requested = options.provider === undefined && options.model === undefined
+    ? { ...options, provider: current?.provider, model: current?.model } : options;
+  const main = requested.provider && requested.model && selection(requested, current);
   if (!main) {
     if (!options.provider) missing.push('provider');
     if (!options.model) missing.push('model');
@@ -40,87 +54,133 @@ function inspect(options, privateInputs) {
   const path = join(home, 'runtime.json');
   const runtime = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).state : 'stopped';
   const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
-  const result = { ...overview, removing, repairing: options.repair ?? [], status: 'needs-input',
-    channel, runtime, missing, next: 'Choose --provider, --model and --channel.' };
-  if (!main) {
-    const key = providerKeys[options.provider];
-    if (typeof key === 'string') {
-      result.credentials = { [key]: privateInputs.source(key) };
-      if (!process.env[key]?.trim()) missing.push(key);
-    }
-    return result;
-  }
   const candidate = setupCandidate(saved, main, options);
-  const { effective: models, quickIssue } = modelSettingsReport(validateModelSettings(candidate));
-  const { values, sources, generationEndpoints } = settings(candidate);
+  const { values, sources, generationEndpoints, generationShellInputs } = previewSettings(candidate);
+  if (!values.scheduling.timezone) missing.push('timezone');
   const address = new URL(values.hindsight.url);
-  if (!['http:', 'https:'].includes(address.protocol) || address.username || address.password || address.search || address.hash)
-    throw new Error('Use an HTTP or HTTPS Hindsight API URL without credentials, query or fragment. Supply HINDSIGHT_API_KEY privately.');
   for (const [option, path, actual] of [
     ['memory', 'hindsight.mode', values.hindsight.mode], ['memory-url', 'hindsight.url', values.hindsight.url],
     ['memory-provider', 'hindsight.provider', values.hindsight.provider], ['timezone', 'scheduling.timezone', values.scheduling.timezone],
-  ]) if (options[option] && options[option] !== actual)
+  ]) if (options[option] && options[option] !== actual) {
+    if (option === 'memory-url' && URL.parse(options[option])?.href === address.href) continue;
     throw new Error(`${sources[path]} overrides --${option}. Update that setting before changing it here.`);
+  }
   const services = servicePlan(values.hindsight);
   const memory = { mode: values.hindsight.mode, origin: address.origin };
+  const manualInputs = [];
+  const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
+    channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
+    ...setupGuidance(values, services), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
+  if (!main) {
+    if (options.provider === 'chatgpt') result.notices.push(chatGptSetup);
+    const key = providerKeys[options.provider];
+    result.credentials = { AGENT_DATA_API_KEY: privateInputs.source('AGENT_DATA_API_KEY') };
+    if (typeof key === 'string') {
+      result.credentials[key] = privateInputs.source(key);
+      if (!privateInput(key)?.trim()) missing.push(key);
+      const issue = directKeyIssue(key);
+      if (issue) {
+        manualInputs.push(key);
+        result.notices.push(issue);
+      }
+    }
+    return result;
+  }
+  const choices = modelSettingsReport(values.models);
+  const { effective: models, quickIssue, quickSource } = choices;
+  result.modelReadiness = await modelReadiness(choices, { proposedMain: !isDeepStrictEqual(current, main) });
+  // Keep setup's validation before any private input is saved. A rejected
+  // provider ID should still leave the other roles visible.
+  try { validateModelSettings(candidate); }
+  catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
   const provider = values.hindsight.provider ?? main.provider;
   if (services.managed && provider === 'gateway') {
     missing.push('memory-provider');
     memory.message = 'Gateway requires a separate --memory-provider or --memory external.';
   } else if (!services.managed || services.hindsightInstalled)
     Object.assign(memory, memorySetup(values.hindsight, main));
-  else memory.message = `Hindsight will select its installed default for ${provider}. Review the model before starting.`;
+  else {
+    memory.provider = provider;
+    memory.chatgpt = provider.toLowerCase() === 'chatgpt';
+    memory.message = `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
+    if (memory.chatgpt) memory.message += ' ' + memoryPlan;
+  }
   const notices = [...overview.notices,
-    'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Hindsight runs locally with CPU retrieval.' : 'You run the external Hindsight API.'),
-    services.managed ? 'First startup may download PostgreSQL and model weights. Local memory requires disk space and RAM.' : 'First startup may download PostgreSQL.',
-    'Starting resumes background work. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
+    'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Local Hindsight needs disk space and RAM. Retrieval uses CPU by default.' : 'You run the external Hindsight API.'),
+    'Starting may resume scheduled work and pending deliveries. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ];
   if (connections.some(item => item.channel === 'telegram'))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
-  const selected = new Set([...(options.channel ?? []), ...(options.repair ?? [])].map(id => id === 'imessage' ? 'linq' : id));
-  const phones = connections.filter(entry => entry.channel === 'linq').map(({ id }) => {
-    const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id) };
-    if (phone.missing.length) overview.connections.find(entry => entry.id === id).next =
-      'Enter ' + phone.missing.join(', ') + ' privately and repeat setup with --repair ' + id + '.';
-    return phone;
-  });
-  const enrollment = phones.find(item => item.id === 'linq');
   const preparingPhone = phones.some(item => item.preparing);
-  if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Starting registers a message and reaction listener per line unless you manage its webhook. Shared lines need an eligible contact and an inbound text first.');
+  if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
+  if (phones.length) notices.push('Starting can register Linq subscriptions for messages and reactions. Stopping can remove owned subscriptions. If registration is uncertain, compare the private listener receipt with Linq before retrying. See docs/linq.md.');
 
-  const keys = new Set([providerKeys[main.provider], 'AGENT_DATA_API_KEY']);
+  const keys = new Set();
+  for (const model of [models.main, models.quick, models.deep]) {
+    if (!model || model.provider === 'chatgpt') continue;
+    if (!Object.hasOwn(providerKeys, model.provider))
+      throw new Error('Choose an installed provider (ChatGPT, OpenAI, Anthropic or Gateway). Other direct connections require an SDK and adapter.');
+    keys.add(providerKeys[model.provider]);
+  }
+  if (usesEvePlan(models)) notices.push(chatGptSetup);
+  const priority = Object.keys(models).filter(role => models[role]?.speed === 'fast' ||
+    (models[role]?.provider === 'chatgpt' && models[role].model.trim().endsWith('-fast')));
+  if (priority.length) notices.push(`Priority requested for ${priority.join(', ')}. Availability and charges depend on the connection.`);
+  if (quickSource === 'JOBBER_QUICK_MODEL' && models.quick)
+    notices.push('JOBBER_QUICK_MODEL overrides quick review and uses the direct OpenAI connection. Check billing with that provider.');
+  keys.add('AGENT_DATA_API_KEY');
   if (process.env.HINDSIGHT_API_KEY) keys.add('HINDSIGHT_API_KEY');
   if (memory.credential) keys.add(memory.credential);
-  for (const model of [models.quick, models.deep]) if (model) keys.add(providerKeys[model.provider]);
   const required = [...keys];
   for (const item of overview.connections) if (item.channel === 'telegram')
     for (const key of item.credentials) keys.add(key);
   for (const { id } of phones) {
     for (const name of Object.values(linqInputs(id))) keys.add(name);
   }
-  if (keys.has(undefined)) throw new Error('Choose OpenAI, Anthropic or Gateway. ChatGPT login only works in development.');
-  for (const key of required) if (!process.env[key]?.trim()) missing.push(key);
+  for (const key of required) if (!privateInput(key)?.trim()) missing.push(key);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
   if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
   for (const direct of ['openai', 'anthropic']) {
+    const key = providerKeys[direct];
+    const issue = directKeyIssue(key);
+    if (issue && privateInput(key)?.trim()) throw new Error(issue);
     const name = direct.toUpperCase() + '_BASE_URL';
-    if (keys.has(providerKeys[direct]) && !publicBase(direct, process.env[name])) endpoints.push(name);
+    if (keys.has(key) && !publicBase(direct, privateInput(name))) endpoints.push(name);
   }
   for (const name of generationEndpoints) if (!endpoints.includes(name)) endpoints.push(name);
-  if (!services.managed && process.env.HINDSIGHT_API_KEY) endpoints.push('HINDSIGHT_API_URL');
+  // An external server receives conversation data even without an API key.
+  // https://eve.dev/docs/memory#hindsight
+  if (!services.managed && (process.env.HINDSIGHT_API_KEY || address.href !== new URL(defaults().hindsight.url).href))
+    endpoints.push('HINDSIGHT_API_URL');
   if (services.managed && process.env.HINDSIGHT_API_LLM_API_KEY && saved.hindsight?.provider && provider !== saved.hindsight.provider)
     endpoints.push('the new Hindsight provider');
-  if (endpoints.length) notices.push('Check the custom destinations before using your keys with ' + endpoints.join(', ') + '.');
+  if (endpoints.length) notices.push('Check where data and any keys will go before approving ' + endpoints.join(', ') + '.');
   if (memory.missing?.length) missing.push(...memory.missing);
   if (!missing.length) result.status = services.issue ? 'blocked' : 'review';
+  const advice = [];
+  for (const name of missing) {
+    const issue = directKeyIssue(name) ?? memoryInputIssue(name, generationShellInputs);
+    if (issue) {
+      manualInputs.push(name);
+      advice.push(issue);
+    }
+  }
   const firstKey = missing.find(name => Object.hasOwn(credentials, name));
-  const next = services.issue ?? (missing.includes('memory-provider') ? memory.message
-    : firstKey ? `In your own terminal, run npm run setup -- --credential ${firstKey}. Then review setup again.`
+  let next = advice.length ? advice.join(' ') : services.issue ?? (missing.includes('timezone') ? 'Supply your IANA time zone with --timezone and review again.'
+    : missing.includes('memory-provider') ? memory.message
+    : firstKey ? `Enter this privately, then repeat your review with the same choices. In your own terminal run\nnpm run setup -- --credential ${firstKey}`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
-  return { ...result, models, quickIssue, credentials, enrollment, phones, preparingPhone, memory, services, notices, endpoints, timezone: values.scheduling.timezone,
-    next: endpoints.length && !missing.length && !services.issue ? `Check ${endpoints.join(', ')} privately. Add --accept-endpoints to --apply and --start to approve these connections.` : next };
+  if (!missing.length && !services.issue) {
+    if (services.install.length && runtime === 'stopped' && Object.keys(options).every(name => name === 'json'))
+      next = resumeInstallation(endpoints);
+    else if (memory.chatgpt && saved.hindsight?.model && Object.keys(options).every(name => name === 'json'))
+      next = signInSteps(models);
+    else if (endpoints.length)
+      next = `Check ${endpoints.join(', ')} privately. Include --accept-endpoints separately when you approve --apply and --start.`;
+  }
+  return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
 function confirmation(review, approved) {
@@ -128,18 +188,17 @@ function confirmation(review, approved) {
   if (review.endpoints.length && !approved) return { ...review, status: 'needs-confirmation' };
 }
 
-async function prepare(options, privateInputs, completed) {
-  let review = inspect(options, privateInputs);
+async function prepare(options, privateInputs, completed, approveInstall) {
+  let review = await inspect(options, privateInputs);
   const { preparingPhone, phones } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
-    next: 'Run npm run status. Stop your instance with npm run stop before preparing a new build.' };
+    next: 'Check live status privately before stopping this installation to prepare a new build.\nnpm run status' };
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   completed.push(...privateInputs.save([...privateNames]));
-  setup(review.models.main, options, review.memory);
-  completed.push('settings');
+  setup(review.models.main, options, review.memory, completed);
   const issues = await prepareTelegram(options, completed);
   function telegramStatus(value) {
     for (const item of value.connections) if (issues.has(item.id)) {
@@ -148,13 +207,14 @@ async function prepare(options, privateInputs, completed) {
     }
     return value;
   }
-  if (review.connections.some(item => item.channel === 'telegram')) review = telegramStatus(inspect({}, privateInputs));
+  // Re-read the saved state so an interrupted install never needs to replay
+  // a removal or a completed registration.
+  review = telegramStatus(await inspect({}, privateInputs));
   if (review.services.install.length) {
-    if (!options.install) return { ...review, status: 'needs-install',
-      next: 'Review the downloads. To approve, run npm run --silent setup -- --json --apply --install' +
-        phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('') + (review.endpoints.length ? ' --accept-endpoints.' : '.') };
-    prepareEnvironment(settings().values.hindsight, review.services, completed);
-    review = inspect({}, privateInputs);
+    if (!options.install && !await approveInstall?.(review)) return { ...review, status: 'needs-install',
+      next: resumeInstallation(review.endpoints, phones) };
+    prepareEnvironment(settings().values.hindsight, review.services, completed, { interactive: !options.json });
+    review = await inspect({}, privateInputs);
     if (review.services.issue || review.services.install.length || review.missing.length) return review;
     setup(undefined, {}, review.memory);
   }
@@ -166,58 +226,83 @@ async function prepare(options, privateInputs, completed) {
       if (result.ready) completed.push(id + ' direct conversation');
       results.set(id, result);
     }
-    review = inspect({}, privateInputs);
+    review = await inspect({}, privateInputs);
     for (const item of review.connections) if (results.has(item.id)) item.next = results.get(item.id).next;
     for (const item of review.phones) if (results.has(item.id)) Object.assign(item, results.get(item.id));
   }
   telegramStatus(review);
-  const startFlags = review.endpoints.length ? '--start --accept-endpoints' : '--start';
-  return { ...review, status: 'prepared', next: `Review the memory model and costs. Run npm run --silent setup -- --json ${startFlags} to build and start.` };
+  if (options.json && review.memory.chatgpt) {
+    const pending = await checkMemorySignIn(review, settings().values.hindsight);
+    if (pending) return pending;
+  }
+  return { ...review, status: 'prepared', next: startInstructions(review) };
 }
 
-export async function setupCommand(args) {
-  const completed = [];
-  try {
-    const { values } = parseArgs({ args, options: setupOptions });
-    const privateInputs = readPrivateInputs();
-    if (values.install && !values.apply) throw new Error('Review the downloads first. Use --apply --install together to approve installation.');
-    if (values.start && Object.keys(values).some(key => !['start', 'json', 'accept-endpoints'].includes(key)))
-      throw new Error('Use --json --start by itself after reviewing and applying your setup.');
-    const start = () => {
-      const review = inspect({}, privateInputs);
-      return confirmation(review, !args.length || values['accept-endpoints']) ?? startPrepared(review, completed);
-    };
-    if (values.pair) {
-      if (values.json || !process.stdin.isTTY || !process.stderr.isTTY || Object.keys(values).length !== 1)
-        throw new Error('Use --pair with the connection ID alone in your private terminal after starting Jobber.');
-      const { pairTelegram } = await import('./telegram-pair.mjs');
-      await pairTelegram(values.pair);
-      return;
-    }
-    if (values.credential) {
-      if (!values.stdin) console.error('Use your own private terminal. Jobber stores these values as plaintext in your private .env file.');
-      if (!await privateInputs.collect(values.credential, values)) throw new Error('Cancelled. No credentials changed.');
-      console.log(JSON.stringify({ saved: privateInputs.save([values.credential]) }));
-      return;
-    }
-    if (!args.length) {
-      const { wizard } = await import('./setup-wizard.mjs');
-      const result = await wizard({ inputs: privateInputs, review: options => inspect(options, privateInputs),
-        prepare: options => prepare(options, privateInputs, completed), start });
-      if (completed.length) console.log('Completed steps  ' + completed.join(', '));
-      console.log(result.next);
-      if (result.status === 'cancelled') process.exitCode = 1;
-      return;
-    }
-    const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : inspect(values, privateInputs);
-    console.log(JSON.stringify({ ...report, completed }, null, 2));
-  } catch (error) {
-    const next = error.code?.startsWith('ERR_PARSE_ARGS') ? 'Check the setup options. Pass only the name to --credential and enter the value privately.' : error.message;
-    if (args.includes('--json')) console.log(JSON.stringify({ status: 'blocked', completed, next }));
-    else {
-      if (completed.length) console.error('Completed steps  ' + completed.join(', '));
-      console.error(next);
-    }
-    process.exitCode = 1;
+function startInstructions(review) {
+  const startFlags = review.endpoints.length ? '--start --accept-endpoints' : '--start';
+  const endpoints = review.endpoints.length ? 'Check ' + review.endpoints.join(', ') + ' privately. ' : '';
+  return endpoints + `Review memory, costs and destinations. To approve building and starting scheduled work and deliveries, run\n${reviewCommand} ${startFlags}`;
+}
+
+export async function runSetup(operation, values, completed) {
+  const privateInputs = readPrivateInputs();
+  if (operation === 'memory-login') {
+    const review = await inspect({}, privateInputs);
+    if (!review.memory.chatgpt || !review.services.hindsightInstalled || !settings().values.hindsight.model)
+      throw new Error('Prepare managed Hindsight with ChatGPT before requesting memory sign-in.');
+    if (usesEvePlan(review.models))
+      console.error('If needed, finish Eve sign-in first with npm run models -- login.');
+    console.error(review.memory.message);
+    const pending = await checkMemorySignIn(review, settings().values.hindsight, { interactive: true, standalone: true });
+    if (pending) {
+      console.error(pending.next);
+      process.exitCode = 1;
+    } else if (review.runtime !== 'stopped')
+      console.error('Check npm run status. Restart Jobber after repairing a running memory service.');
+    else console.error(review.missing.length || review.services.issue ? review.next : startInstructions(review));
+    return;
   }
+  if (operation === 'configure') {
+    const main = selection(values, readSettingsFile().models?.main);
+    const memory = setup(main, undefined, undefined, completed);
+    const { models, workspace } = settings().values;
+    const { quickIssue } = modelSettingsReport(models);
+    if (quickIssue) console.error('Quick review unavailable. ' + quickIssue);
+    console.log(`Saved main model  ${main.provider} / ${main.model} (${main.reasoning}). Access and inference are unverified.`);
+    console.log(memory);
+    console.log('Jobber settings  ' + configPath);
+    console.log('Provider secrets  ' + envPath);
+    console.log('Notification preferences  ' + join(workspace, 'notification-preferences.md'));
+    console.log('Setup preserves existing files. No services or model calls were started.');
+    return;
+  }
+  const start = async approve => {
+    const review = await inspect({}, privateInputs);
+    const confirmed = approve ? await approve(review) : values['accept-endpoints'];
+    if (approve && !confirmed) return;
+    return confirmation(review, confirmed) ?? startPrepared(review, completed);
+  };
+  if (operation === 'pair') {
+    const { pairTelegram } = await import('./telegram-pair.mjs');
+    await pairTelegram(values.pair);
+    return;
+  }
+  if (operation === 'credential') {
+    if (!values.stdin) console.error('Use your own terminal. Jobber masks input and stores it as plaintext in your private .env file. Shell values take precedence.');
+    if (!await privateInputs.collect(values.credential, values)) throw new Error('Cancelled. No credentials changed.');
+    console.log(JSON.stringify({ saved: privateInputs.save([values.credential]), next: 'Repeat the review with your previous choices. To review saved settings, run\n' + reviewCommand }));
+    return;
+  }
+  if (operation === 'wizard') {
+    const { wizard } = await import('./setup-wizard.mjs');
+    const result = await wizard({ inputs: privateInputs, review: options => inspect(options, privateInputs),
+      prepare: (options, approveInstall) => prepare(options, privateInputs, completed, approveInstall), start });
+    if (completed.length) console.log('Completed steps  ' + completed.join(', '));
+    if (completed.includes('build')) showModelReadiness(result.modelReadiness);
+    console.log(result.next);
+    if (['cancelled', 'needs-memory-login'].includes(result.status)) process.exitCode = 1;
+    return;
+  }
+  const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : await inspect(values, privateInputs);
+  console.log(JSON.stringify({ ...report, completed }, null, 2));
 }

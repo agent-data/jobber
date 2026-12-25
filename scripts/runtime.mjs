@@ -1,3 +1,4 @@
+import { conversationNext, modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
@@ -6,7 +7,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkManagedLaunch, generationEnvironment } from './managed-memory.mjs';
+import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
 import { eveEnvironment, home, settings } from './settings.mjs';
 import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSettings } from '../models/settings.mjs';
 import { databaseOperation, storageSettings } from './postgres.mjs';
@@ -41,7 +42,9 @@ async function dailyWakeUp(url, method) {
   if (result.outcome !== 'completed') throw new Error(`Wake-up operation ${result.outcome}: ${JSON.stringify(result.error ?? result.reason)}. Inspect the Eve log.`);
   return result.output;
 }
-async function health(url, headers) {
+async function health(service, path, headers) {
+  // Match @vectorize-io/hindsight-eve 0.3.1 for external prefixes and older receipts.
+  const url = service.url.trim().replace(/\/$/, '') + path;
   try {
     const response = await fetch(url, { headers });
     await response.arrayBuffer();
@@ -124,7 +127,7 @@ async function waitReady(service, path, headers, message) {
   console.error(message);
   for (;;) {
     if (service.process && !ownedProcess(service.process)) throw new Error(`Service exited before readiness. Inspect ${service.log}. Run npm run stop to clean up owned resources.`);
-    const result = await health(`${service.url}${path}`, headers);
+    const result = await health(service, path, headers);
     if (result.healthy) return;
     if (!service.process) throw new Error(`External Hindsight is not ready (${result.httpStatus ?? result.error}); start or repair that service first.`);
     await delay(250);
@@ -152,16 +155,19 @@ export async function status() {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
     : { state: 'not-configured', next: 'Run npm run setup to prepare shared model settings.' };
+  const readiness = modelSettings.effective ? await modelReadiness(modelSettings) : undefined;
   const requested = connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) });
-  if (!existsSync(receiptPath)) return { state: 'stopped', home, modelSettings, ...requested };
+  const stopped = () => ({ modelSettings, modelReadiness: readiness, ...requested,
+    memoryReadiness: saved ? memoryReadiness(saved) : undefined });
+  if (!existsSync(receiptPath)) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
   const { dailyWakeUp: startupWakeUp, notifications, receiverCredentials: launched, ...receipt } = readJson(receiptPath);
   publicLinqStatus(receipt);
-  if (receipt.state === 'stopped') return { ...receipt, modelSettings, ...requested };
+  if (receipt.state === 'stopped') return { ...receipt, ...stopped() };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
   const hindsightRunning = receipt.hindsight?.mode === 'external' || (receipt.hindsight?.process && ownedProcess(receipt.hindsight.process));
-  const eve = eveRunning ? await health(`${receipt.eve.url}/eve/v1/health`) : { healthy: false };
-  const hindsight = hindsightRunning ? await health(`${receipt.hindsight.url}/health/ready`, process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
+  const eve = eveRunning ? await health(receipt.eve, '/eve/v1/health') : { healthy: false };
+  const hindsight = hindsightRunning ? await health(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
   const postgresRunning = receipt.postgres?.process ? Boolean(ownedProcess(receipt.postgres.process)) : null;
   const schedulerRunning = receipt.scheduler ? Boolean(ownedProcess(receipt.scheduler.process)) : null;
   const schedulerState = schedulerLifecycle(receipt.scheduler);
@@ -191,14 +197,14 @@ export async function status() {
   const active = connectionStatus({ notifications, linq: notifications?.linq,
     connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
     { ...receipt, state, receiverCredentials: launched });
-  return { ...receipt, modelSettings, state, ...active,
+  return { ...receipt, modelSettings, modelReadiness: readiness, memoryReadiness: memoryReadiness(saved, receipt.hindsight), state, ...active,
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
     ...(receipt.scheduler ? { scheduler: { ...receipt.scheduler, running: schedulerRunning, lifecycle: schedulerState } } : {}),
     ...(receipt.postgres ? { postgres: { ...receipt.postgres, running: postgresRunning } } : {}),
     eve: { ...receipt.eve, ...eve }, hindsight: { ...receipt.hindsight, ...hindsight } };
 }
 function bindWorkflowData(appRoot, dataDirectory) {
-  // Eve 1.11 explicitly supplies its app-local path to Workflow, overriding the SDK env.
+  // Eve 1.27 explicitly supplies its app-local path to Workflow, overriding the SDK env.
   // The self-hosting contract supports mounting this native path on persistent storage.
   const nativePath = join(appRoot, '.eve', '.workflow-data');
   if (resolve(nativePath) === resolve(dataDirectory)) return;
@@ -232,10 +238,13 @@ export function buildState(appRoot) {
 }
 function reportStart(current, alreadyRunning) {
   if (current.state !== 'ready') throw new Error('Jobber is not ready. Run npm run status and inspect the service logs it lists.');
+  if (alreadyRunning) showModelReadiness(current.modelReadiness);
+  const conversation = conversationNext(current) ?? 'Check your selected connections in status.';
   console.log(`
 ${alreadyRunning ? 'Jobber is already running.' : 'Jobber is ready.'}
 
-${current.connections.some(item => item.channel === 'terminal') ? 'Start chatting: npm run connect' : 'Check your selected connections in status.'}
+${conversation}
+Memory authorization and generation are unverified. ${current.memoryReadiness.next}
 Diagnostics:    npm run status`);
   for (const item of current.connections.filter(entry => entry.channel === 'linq' || entry.channel === 'telegram'))
     console.log(item.id + '  ' + item.conversation + '. Updates ' + item.delivery + '. ' + item.next);
@@ -254,21 +263,20 @@ async function start(appRoot) {
     throw new Error(`The recorded runtime is incomplete. Inspect npm run status and the recorded logs, then npm run stop before restarting. No replacement services were started.`);
   }
   const { config, nativeModels, pendingBuild } = buildState(appRoot);
+  showModelReadiness(await modelReadiness(modelSettingsReport(readModelSettings())));
   const eveEnv = eveEnvironment();
   const linqListeners = existsSync(receiptPath) ? ownedListeners(readJson(receiptPath)).filter(item => !item.removal) : [];
   if (pendingBuild) console.error('Settings have pending changes. Starting the recorded build; rebuild and restart to apply requested settings.');
-  if (config.hindsight.mode === 'managed') checkManagedLaunch(config.hindsight);
+  const managedMemory = config.hindsight.mode === 'managed';
+  const chatgpt = managedMemory ? checkManagedLaunch(config.hindsight) : undefined;
   const port = await availablePort(config.runtime.port, 'Eve');
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
   const receipt = { state: 'starting', home, appRoot, startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
-    memory: config.memory, notifications: launchAuthority(config), linqListeners, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight } };
-  const managedMemory = config.hindsight.mode === 'managed';
+    memory: config.memory, notifications: launchAuthority(config), linqListeners, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight, chatgpt } };
   if (managedMemory) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
-    const endpoint = new URL(config.hindsight.url);
-    if (endpoint.origin !== `http://127.0.0.1:${endpoint.port}` || endpoint.pathname !== '/') throw new Error('Managed Hindsight serves http://127.0.0.1:PORT. For an existing remote or differently hosted API, select hindsight.mode=external.');
-    await availablePort(Number(endpoint.port), 'Managed Hindsight');
+    await availablePort(managedPort(new URL(config.hindsight.url)), 'Managed Hindsight');
   } else {
     await waitReady(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}, 'Connecting to memory...');
   }
@@ -301,9 +309,9 @@ async function start(appRoot) {
       WORKFLOW_LOCAL_DATA_DIR: config.runtime.workflowData, JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'eve.log')) };
   saveReceipt(receipt);
   await waitReady(receipt.eve, '/eve/v1/health', {}, 'Starting Jobber...');
-  const admitted = await health(`${receipt.eve.url}/eve/v1/info`, { Authorization: authorization() });
+  const admitted = await health(receipt.eve, '/eve/v1/info', { Authorization: authorization() });
   if (!admitted.healthy) throw new Error(`Eve is live but native authenticated info failed (${admitted.httpStatus}). Inspect ${receipt.eve.log}.`);
-  const schedulesReady = await health(`${receipt.eve.url}/eve/v1/schedules/health`, { Authorization: authorization() });
+  const schedulesReady = await health(receipt.eve, '/eve/v1/schedules/health', { Authorization: authorization() });
   if (!schedulesReady.healthy) throw new Error(`Schedule delivery route is not ready (${schedulesReady.httpStatus}). Inspect ${receipt.eve.log}.`);
   receipt.dailyWakeUp = await dailyWakeUp(receipt.eve.url, 'POST');
   saveReceipt(receipt);

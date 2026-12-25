@@ -1,4 +1,7 @@
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
+import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { chatGptSetup } from '../models/chatgpt.mjs';
+import { accountProgress, login } from './chatgpt-login.mjs';
 import { ModelDiscoveryError, discoverModels, languageModels } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
 
@@ -36,22 +39,27 @@ export async function pickSelection(current, { input = process.stdin, output = p
       ...(!current ? [{ value: 'cancel', label: 'Cancel setup without saving' }] : []),
       { value: 'openai', label: 'OpenAI (direct API)' }, { value: 'anthropic', label: 'Anthropic (direct API)' },
       { value: 'gateway', label: 'Vercel AI Gateway' },
-      ...(!beforeList ? [{ value: 'chatgpt', label: 'ChatGPT (native development only)' }] : []),
+      { value: 'chatgpt', label: 'ChatGPT (eligible plan, separate from API billing)' },
     ] });
     if (isCancel(provider) || provider === 'cancel') return null;
-    if (beforeList) await beforeList(provider);
+    const plan = provider === 'chatgpt';
+    if (plan) output.write(chatGptSetup + '\n');
+    let refresh = !plan;
     const sameProvider = provider === current?.provider;
     let inventory;
     let model;
     while (true) {
-      try {
-        inventory = await discoverModels(provider, { signal });
-        output.write(`Listed ${inventory.models.length} models from ${inventory.source}. Access and inference are unverified.\n`);
-      } catch (error) {
-        if (signal?.aborted) return null;
-        if (!(error instanceof ModelDiscoveryError)) throw error;
-        output.write(`${error.message}\n`);
-        if (inventory) output.write(`Using the retained list from ${inventory.observedAt}.\n`);
+      if (refresh) {
+        try {
+          const list = signal => discoverModels(provider, { signal });
+          inventory = plan ? await accountProgress('Reading ChatGPT account models', list, signal) : await list(signal);
+          output.write(`Listed ${inventory.models.length} models from ${inventory.source}. Access and inference are unverified.\n`);
+        } catch (error) {
+          if (signal?.aborted) return null;
+          if (!(error instanceof ModelDiscoveryError)) throw error;
+          output.write(`${error.message}\n`);
+          if (inventory) output.write(`Using the retained list from ${inventory.observedAt}.\n`);
+        }
       }
       // Gateway identifies model types. The menu shows language models, while
       // exact IDs and the current choice remain available outside that view.
@@ -61,15 +69,35 @@ export async function pickSelection(current, { input = process.stdin, output = p
       const rows = new Map(available.map(row => [row.id, row]));
       if (sameProvider && !rows.has(current.model)) rows.set(current.model, { id: current.model, name: current.model });
       const choices = [...rows.values()].map(row => ({ value: { model: row.id }, label: row.id,
-        hint: [sameProvider && row.id === current.model ? 'current' : '', row.name !== row.id ? row.name : '', row.type ?? ''].filter(Boolean).join(' · ') }));
+        hint: [sameProvider && row.id === current.model ? (available.includes(row) ? 'current' : 'saved, not in this list') : '', row.name !== row.id ? row.name : '', row.type ?? ''].filter(Boolean).join(' · ') }));
       const currentChoice = choices.find(choice => choice.value.model === current?.model)?.value;
       const picked = await autocomplete({ ...io, message: 'Model ID (type to search)', initialValue: sameProvider ? currentChoice : undefined,
         filter: (query, option) => Boolean(option.value.action) || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase()),
         options: [{ value: { action: 'exact' }, label: 'Enter exact model ID' }, ...choices,
-          { value: { action: 'refresh' }, label: 'Refresh provider list' }, { value: { action: 'back' }, label: 'Back to providers' }],
+          { value: { action: 'refresh' }, label: plan ? 'Refresh account models (may renew login)' : 'Refresh provider list' },
+          ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),
+          { value: { action: 'back' }, label: 'Back to providers' }],
       });
       if (isCancel(picked)) return null;
-      if (picked.action === 'refresh') continue;
+      if (picked.action === 'refresh') {
+        // Exact entry needs no account call. Ask for a missing direct key
+        // only on explicit public discovery. See docs/model-controls.md.
+        if (!plan && provider !== 'gateway' && publicBase(provider, privateInput(provider.toUpperCase() + '_BASE_URL')))
+          await beforeList?.(provider);
+        refresh = true;
+        continue;
+      }
+      if (picked.action === 'login') {
+        try {
+          await login();
+          output.write('ChatGPT sign-in complete. The connection remains if you cancel setup. Hindsight authorization is separate.\n');
+          refresh = true;
+        } catch (error) {
+          output.write(error.message + '\n');
+          refresh = false;
+        }
+        continue;
+      }
       if (picked.action === 'back') break;
       if (picked.action === 'exact') {
         model = await text({ ...io, message: 'Exact model ID', validate: value => value?.trim() ? undefined : 'Enter the exact model ID.' });
@@ -84,6 +112,15 @@ export async function pickSelection(current, { input = process.stdin, output = p
     if (metadata?.contextWindow) output.write(`Provider-listed context window: ${metadata.contextWindow} tokens.\n`);
     if (metadata?.effort) output.write(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.\n`);
     else output.write('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.\n');
+    output.write('Choose a model that supports this API, tools and structured output for quick review. Listing alone cannot verify support.\n');
+    let speed;
+    if (provider === 'gateway' && (metadata?.priority || (sameModel && current.speed))) {
+      speed = await select({ ...io, message: 'Gateway speed', initialValue: sameModel ? current.speed : 'standard',
+        options: [{ value: 'standard', label: 'Standard' },
+          { value: 'fast', label: 'Fast (request priority, may cost more)' }] });
+      if (isCancel(speed)) return null;
+    }
+    if (plan && model.trim().endsWith('-fast')) output.write('Eve requests priority for this ChatGPT ID. Plan usage can differ.\n');
     const reasoning = await autocomplete({ ...io, message: 'Reasoning (Eve setting)',
       initialValue: sameModel ? current.reasoning : 'provider-default',
       options: reasoningLevels.map(value => ({ value, label: value,
@@ -93,7 +130,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
     // Keep ordinary selection focused. Explicit metadata remains in models set.
     // https://www.nngroup.com/articles/progressive-disclosure/
     if (sameModel && current.modelContextWindowTokens) output.write('Keeping this model\'s explicit context override.\n');
-    return { provider, model, reasoning,
+    return { provider, model, reasoning, ...(speed ? { speed } : {}),
       ...(sameModel && current.modelContextWindowTokens ? { modelContextWindowTokens: current.modelContextWindowTokens } : {}) };
   }
 }

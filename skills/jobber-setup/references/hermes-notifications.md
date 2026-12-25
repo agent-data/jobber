@@ -55,7 +55,7 @@ These checks do not establish notification delivery or a model-driven conversati
 
 ## 3. Choose a route
 
-For same-Mac delivery, check the selected Hermes profile and set `platforms.webhook.extra.host` to `127.0.0.1`. The [native listener](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/gateway/platforms/webhook.py#L68-L84) defaults to all interfaces. Verify the effective port and prefix, usually `http://127.0.0.1:8644/webhooks/<route>` or `/p/<profile>/webhooks/<route>`. Keep the gateway running.
+For delivery to Hermes on Jobber’s computer, check the selected Hermes profile and set `platforms.webhook.extra.host` to `127.0.0.1`. The [native listener](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/gateway/platforms/webhook.py#L68-L84) defaults to all interfaces. Verify the effective port and prefix, usually `http://127.0.0.1:8644/webhooks/<route>` or `/p/<profile>/webhooks/<route>`. Keep the gateway running.
 
 Use a separate stable route and dedicated signing secret for each purpose. Choose `signature: generic` and keep the clock synchronized. Jobber uses Standard Webhooks with a base64 `whsec_` key or an existing raw UTF-8 secret. Never share the signing key with the MCP connection. A health check cannot verify the route mode.
 

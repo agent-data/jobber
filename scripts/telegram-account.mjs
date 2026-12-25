@@ -19,7 +19,7 @@ export function selectTelegramModes(connections, edits) {
   }
 }
 
-export function telegramReview({ id, telegram }, runtime) {
+export function telegramReview({ id, telegram }, runtime, retained = true) {
   const mode = telegram?.mode;
   const credentials = telegramKeys(id, mode);
   const receiver = runtime?.telegram?.find(item => item.id === id);
@@ -28,14 +28,16 @@ export function telegramReview({ id, telegram }, runtime) {
       receiver.ready ? mode === 'poll' ? 'polling' : 'webhook configured, inbound unverified' : 'unavailable';
     const next = receiver.issue ?? receiver.pairingIssue ?? (!receiver.ready ? 'Check npm run status and the private receiver log.' :
       receiver.paired ? 'Send a private message to check for a reply.' :
-      'In your private terminal run npm run setup -- --pair ' + id + '.');
+      'In your private terminal run\nnpm run setup -- --pair ' + id);
     return { id, channel: 'telegram', mode, credentials, conversation, delivery: receiver.pairingIssue ? 'unknown' :
       receiver.paired ? 'paired, delivery unverified' : 'not established', next };
   }
   const missing = credentials.filter(key => !process.env[key]?.trim());
-  const next = !mode ? 'Select --telegram-poll ' + id + ' for a dedicated bot or --telegram-webhook ' + id + ' for an existing HTTPS webhook.'
-    : missing.length ? 'Enter ' + missing.join(', ') + ' privately, then repeat setup with --repair ' + id + '.'
-    : !telegram.botId ? 'Apply setup with --repair ' + id + ' to verify this bot.' : 'Start Jobber and check the receiver in status.';
+  const flags = (retained ? '--repair ' : '--channel ') + id + (mode ? ' --telegram-' + mode + ' ' + id : '');
+  const repeat = 'Keep ' + flags + ' in your review and approved --apply.';
+  const next = !mode ? 'Select --telegram-poll ' + id + ' for a dedicated bot or --telegram-webhook ' + id + ' for an existing HTTPS webhook. ' + repeat
+    : missing.length ? 'Enter ' + missing.join(', ') + ' privately. ' + repeat
+    : !telegram.botId ? 'Verify this bot during setup. ' + repeat : 'Start Jobber and check the receiver in status.';
   return { id, channel: 'telegram', mode, credentials, conversation: telegram?.botId ? 'configured, unverified' : 'setup needed',
     delivery: 'not established', next };
 }

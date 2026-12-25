@@ -1,6 +1,10 @@
+import { modelSettingsReport } from '../models/settings.mjs';
+import { conversationNext, modelReadiness } from './model-readiness.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { openAIEnvironment } from '../models/direct-endpoints.mjs';
+import { checkMemorySignIn } from './setup-memory.mjs';
 import { fromShell, home, settings } from './settings.mjs';
 
 const app = resolve(import.meta.dirname, '..');
@@ -9,7 +13,7 @@ const app = resolve(import.meta.dirname, '..');
 // values as shell variables would change endpoint and credential precedence.
 // Capture native banners separately from the machine-readable setup result.
 function run(operation) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => fromShell(key)));
+  const env = Object.fromEntries(Object.entries({ ...process.env, ...openAIEnvironment() }).filter(([key]) => fromShell(key)));
   const result = spawnSync(process.execPath, ['scripts/jobber.mjs', operation], { cwd: app, env, encoding: 'utf8' });
   if (result.status !== 0) {
     // A failed external health check happens before there's a local service
@@ -22,7 +26,7 @@ function run(operation) {
       throw new Error(`${conflict[1]} cannot use port ${conflict[2]} (EADDRINUSE). Check which process owns the port. Choose a free port with ${setting} and rerun setup.`);
     }
     const remedy = operation === 'build' ? 'Run npm run build in your own terminal to inspect the build error.'
-      : 'Check npm run status and the local service logs. Use npm run stop to clean up an incomplete start before retrying.';
+      : 'Startup or registration may have partially completed. Check live status and private logs. Compare uncertain Linq subscriptions with the saved receipt before stopping or retrying.\nnpm run status';
     throw new Error(`Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). ${remedy}`);
   }
   return result.stdout;
@@ -32,9 +36,12 @@ export async function startPrepared(review, completed) {
   if (review.missing.length || review.services.issue) return review;
   const { values } = settings();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
-    return { ...review, status: 'needs-preparation', next: 'Run npm run setup to finish preparing local services first.' };
+    return { ...review, status: 'needs-preparation',
+      next: review.services.install.length ? review.next : 'Resolve the memory model in your own terminal.\nnpm run setup' };
   if (review.runtime !== 'stopped' || existsSync(join(home, 'runtime-operation.json')))
     return { ...review, status: 'stop-required', next: 'Check npm run status. Stop the running instance with npm run stop before rebuilding. A running service can still use earlier settings or credentials.' };
+  const pending = await checkMemorySignIn(review, values.hindsight);
+  if (pending) return pending;
   const native = join(app, '.eve', '.workflow-data');
   const entry = lstatSync(native, { throwIfNoEntry: false });
   if (entry && native !== values.runtime.workflowData && (!entry.isSymbolicLink() || resolve(dirname(native), readlinkSync(native)) !== values.runtime.workflowData))
@@ -43,16 +50,23 @@ export async function startPrepared(review, completed) {
   run('build');
   completed.push('build');
   console.error('Starting Jobber and checking the services…');
-  run('start');
-  completed.push('start');
-  const current = JSON.parse(run('status'));
-  const checked = { ...review, connections: current.connections, destinations: current.destinations, runtime: current.state, heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  let current;
+  try {
+    run('start');
+    completed.push('start');
+    current = JSON.parse(run('status'));
+  } catch (error) {
+    // The successful build can differ from the review. Child output is
+    // private, so preserve the new model check even if a service failed.
+    error.modelReadiness = await modelReadiness(modelSettingsReport(values.models));
+    throw error;
+  }
+  const checked = { ...review, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
   if (current.dailyWakeUp?.code === 'missing_preferences')
     return { ...checked, status: 'incomplete', next: current.dailyWakeUp.reason };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
       !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
     return { ...checked, status: 'incomplete', next: 'Check npm run status for service health and schedule identity. Stop the instance before rebuilding.' };
-  const terminal = current.connections.some(item => item.channel === 'terminal');
-  return { ...checked, status: 'ready', next: (terminal ? 'Run npm run connect to start a terminal conversation. ' : '') +
-    'Check each connection in npm run status. Use npm run stop to stop background work.' };
+  return { ...checked, status: 'ready', next: [conversationNext(current),
+    'Check each connection in npm run status. Use npm run stop to stop background work.'].filter(Boolean).join(' ') };
 }

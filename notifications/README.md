@@ -35,7 +35,7 @@ current enrollment, custody-first selection and queue compatibility.
 
 ## Capture and identity
 
-Jobber uses [Eve 1.11’s conditional turn completion](https://eve.dev/docs/tools#end-the-turn-after-a-tool-call).
+Jobber uses [Eve 1.27’s conditional turn completion](https://eve.dev/docs/tools#end-the-turn-after-a-tool-call).
 The predicate receives only the successful tool result. The original therefore
 keeps the serving channel kind alongside the native session, turn, call and
 schedule. It excludes channel metadata and continuation tokens.
@@ -44,7 +44,7 @@ schedule. It excludes channel metadata and continuation tokens.
   model step. A [handler schedule](https://eve.dev/docs/schedules#handler-form-run)
   can also post its reply to an ordinary channel.
 - A save ends unattended work on [Jobber’s private channel](../agent/channels/schedules.ts)
-  or an [Eve schedule without a channel](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/schedule.ts#L241-L258),
+  or an [Eve schedule without a channel](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channel/schedule.ts#L236-L253),
   including when delivery is blocked. We require schedule provenance and match
   the [serving channel](https://eve.dev/docs/guides/hooks#scope-side-effects-to-a-channel).
   A missing source leaves the turn open. The destination never controls the reply.
@@ -52,7 +52,7 @@ schedule. It excludes channel metadata and continuation tokens.
   and creates no original. [Delegated helpers](https://eve.dev/docs/tools#hide-a-tool-from-delegated-agents)
   return findings to the main agent, which decides whether to send an update.
 
-Finish evidence saves and schedule changes first. [Eve runs sibling calls](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/tools/_parts/tools/labels-streaming-deferral-ctx-to.mdx#L119-L129)
+Finish evidence saves and schedule changes first. [Eve runs sibling calls](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/tools/_parts/tools/labels-streaming-deferral-ctx-to.mdx#L119-L129)
 but can end the turn before the model sees their results. A failed call cannot
 end the turn on its own. If a save throws, inspect `get_notification` before
 retrying. A lost database acknowledgment can leave admission uncertain.
@@ -61,7 +61,7 @@ One session and turn identify one combined update. The same text and ordered
 finding IDs return its latest state even if the proposed destination changes.
 A correction requires a new turn. This follows [Eve’s outbox pattern](https://eve.dev/docs/patterns/durable-cross-channel-notifications)
 and [safe retry guidance](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/).
-[Direct tool calls](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/invoke-tool.ts#L245-L263)
+[Direct tool calls](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/execution/invoke-tool.ts#L230-L248)
 each create a virtual turn. The [local checks](../tests/notifications/README.md)
 exercise persistence and source decisions separately from live model behavior.
 

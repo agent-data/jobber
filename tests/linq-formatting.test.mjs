@@ -6,8 +6,10 @@ import { resolve } from 'node:path';
 // Render authored text locally without contacting the provider.
 // Import the adapter actually bundled by Eve, not a second top-level adapter.
 const eveRoot = process.env.JOBBER_EVE_RENDERER_ROOT ?? fileURLToPath(new URL('../node_modules/eve/', import.meta.url));
-const { createLinqAdapter } = await import(pathToFileURL(resolve(eveRoot, 'dist/src/compiled/@linqapp/chat-sdk-adapter/index.js')));
-const adapter = createLinqAdapter({ apiKey: 'unused-local-rendering', signingSecret: 'unused-local-rendering' });
+const { createLinqAdapter } = await import(pathToFileURL(resolve(eveRoot, 'dist/vendor/linqapp-chat-sdk-adapter.js')));
+const adapter = createLinqAdapter({
+  credentials() { throw new Error('Rendering must not request Linq credentials.'); },
+});
 
 test('native Linq rendering preserves paragraphs, list items, emphasis and visible URLs', () => {
   const markdown = '**Search status**\n\nI am checking the roles.\n\n- Browser automation\n- **Login reliability**\n\nI will summarize the relevant evidence.\n\nRead https://eve.dev/docs/channels/custom#run-platform-calls-in-the-background';

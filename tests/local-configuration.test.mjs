@@ -15,15 +15,6 @@ function run(home, operation, overrides = {}, root = appRoot) {
   });
 }
 
-test('noninteractive first setup requires an explicit provider and exact model before writing', () => {
-  const home = mkdtempSync(join(tmpdir(), 'jobber-no-choice-'));
-  const first = run(home, 'setup');
-  assert.notEqual(first.status, 0);
-  assert.match(first.stderr, /setup .*--provider .*--model/);
-  assert.equal(existsSync(join(home, 'config.json')), false);
-  assert.equal(existsSync(join(home, '.env')), false);
-});
-
 test('agent setup can ask for a scoped list before choosing a model and recover without a key', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-discovery-'));
   const listed = run(home, ['models', 'list', '--provider', main.provider, '--search', main.model]);
@@ -40,7 +31,7 @@ test('setup supplies accepted defaults and preserves saved settings and secrets 
   assert.equal(readFileSync(preferenceFile, 'utf8'), readFileSync(join(appRoot, 'notifications/preferences-default.md'), 'utf8'));
   for (const guidance of ['Use the terminal for this project.\n', '']) {
     writeFileSync(preferenceFile, guidance);
-    assert.equal(run(home, 'setup').status, 0);
+    assert.equal(run(home, setupArgs).status, 0);
     assert.equal(readFileSync(preferenceFile, 'utf8'), guidance);
   }
   const configFile = join(home, 'config.json');
@@ -56,7 +47,7 @@ test('setup supplies accepted defaults and preserves saved settings and secrets 
   writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   writeFileSync(join(home, '.env'), '# Keep this user-owned comment.\n');
   const saved = readFileSync(configFile, 'utf8');
-  assert.equal(run(home, 'setup').status, 0);
+  assert.equal(run(home, setupArgs).status, 0);
   assert.equal(readFileSync(configFile, 'utf8'), saved);
   assert.equal(readFileSync(join(home, '.env'), 'utf8'), '# Keep this user-owned comment.\n');
   const displayed = run(home, 'config');
@@ -99,7 +90,7 @@ test('unknown saved setting paths fail before defaults and preserve user files',
   // Native provider/service settings remain open-ended in the separate environment file.
   const environment = 'OPENAI_BASE_URL=https://api.openai.com/v1\nHINDSIGHT_API_LOG_LEVEL=warning\n';
   writeFileSync(envFile, environment);
-  for (const operation of ['config', 'setup', 'build']) {
+  for (const operation of ['config', setupArgs, 'build']) {
     const result = run(home, operation);
     assert.notEqual(result.status, 0, operation + ' silently accepted an unknown setting');
     assert.ok(result.stderr.includes(configFile), 'The diagnostic must identify the user file');
@@ -132,4 +123,50 @@ test('custom direct connections skip public discovery and still accept exact IDs
     assert.ok(!listed.stderr.includes(endpoint));
     if (provider === main.provider) assert.equal(run(home, setupArgs, env).status, 0);
   }
+});
+
+test('launch isolates the ChatGPT base while keeping direct discovery and memory on their selected routes', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-plan-'));
+  const checkout = mkdtempSync(join(tmpdir(), 'jobber-model-project-'));
+  const local = 'http://localhost:11434';
+  writeFileSync(join(checkout, '.env.local'), 'OPENAI_BASE_URL=http://localhost:11434/v1\n');
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { eveEnvironment } from './scripts/settings.mjs';
+    import { generationEnvironment } from './scripts/managed-memory.mjs';
+    import { spawnSync } from 'node:child_process';
+    import assert from 'node:assert/strict';
+    const local = process.argv[1];
+    assert.equal(generationEnvironment({ provider: 'openai' }).OPENAI_BASE_URL, local);
+    assert.equal(eveEnvironment().OPENAI_BASE_URL, 'https://api.openai.com/v1');
+    const server = spawnSync(process.execPath, ['--input-type=module', '-e', \`
+      import assert from 'node:assert/strict';
+      import { loadDevelopmentEnvironmentFiles } from './node_modules/eve/dist/src/internal/development-environment.js';
+      await loadDevelopmentEnvironmentFiles(process.argv[1]);
+      const { listModels } = await import('./models/discovery.mjs');
+      assert.equal(process.env.OPENAI_BASE_URL, 'https://api.openai.com/v1');
+      assert.match((await listModels('openai')).next, /Custom OPENAI_BASE_URL/);
+    \`, process.argv[2]], { env: eveEnvironment(), encoding: 'utf8' });
+    assert.equal(server.status, 0, server.stderr);
+  `, local, checkout], { cwd: appRoot, env: { JOBBER_HOME: home, OPENAI_BASE_URL: local }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a project override cannot supply a private API key while Jobber pins the public base for ChatGPT', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-no-openai-key-'));
+  const launch = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { eveEnvironment } from './scripts/settings.mjs';
+    const env = eveEnvironment();
+    console.log(JSON.stringify([env.OPENAI_BASE_URL, env.OPENAI_API_KEY === '']));
+  `], { cwd: appRoot, env: { JOBBER_HOME: home }, encoding: 'utf8' });
+  assert.equal(launch.status, 0, launch.stderr);
+  assert.deepEqual(JSON.parse(launch.stdout), ['https://api.openai.com/v1', true]);
+});
+
+test('model usage errors do not repeat private input', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-model-usage-'));
+  const listed = run(home, ['models', 'list', '--provider', 'openai', 'private-input']);
+  assert.equal(listed.status, 1);
+  assert.doesNotMatch(listed.stderr + listed.stdout, /private-input|file:\/\//);
+  assert.match(listed.stderr, /option|models list/i);
+  assert.equal(existsSync(join(home, 'config.json')), false);
 });

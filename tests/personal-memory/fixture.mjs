@@ -37,6 +37,7 @@ export async function startFixture(t, stage, { development = false, memory = tru
     if (delay) await delay;
     request.socket.destroy();
   });
+  const nextRequest = signal => once(transport, 'request', { signal });
   transport.listen(0, host);
   await once(transport, 'listening');
   t.after(() => transport.close());
@@ -111,7 +112,7 @@ export async function startFixture(t, stage, { development = false, memory = tru
       assert.ok(server.exitCode === null && Date.now() < deadline, 'Inspect eve.log');
       try {
         await client.health();
-        return { root, requests, client, env, url, holdDisconnect, restart: launch };
+        return { root, requests, client, env, url, holdDisconnect, nextRequest, restart: launch };
       } catch (error) {
         if (error.cause?.code !== 'ECONNREFUSED') throw error;
       }

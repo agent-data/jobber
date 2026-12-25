@@ -2,7 +2,7 @@
 
 This is a separate stdio endpoint using **@modelcontextprotocol/server 2.5.0**, protocol **2026-07-28**,
 and beta **io.modelcontextprotocol/events** at spec commit `20c68d9b665e4c3325295246fcf5789002cd2352`.
-Claude retains SDK 1.29.0. Ordinary Eve conversation MCP is unchanged.
+[Claude Channels](CLAUDE.md) uses a separate SDK and protocol version. Ordinary Eve conversation MCP is unchanged.
 
 ## Supported native surface
 

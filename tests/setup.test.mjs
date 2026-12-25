@@ -5,7 +5,7 @@ import { parseEnv } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { main, setupArgs } from './model-catalog.mjs';
+import { first, main, setupArgs } from './model-catalog.mjs';
 
 const hasUv = spawnSync('uv', ['--version'], { env: { PATH: process.env.PATH } }).status === 0;
 
@@ -22,6 +22,250 @@ function installation(extra = {}) {
   };
   return { home, run, inspect };
 }
+
+test('setup applies modifiers to the saved main model and reports requested priority for each role', () => {
+  const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  const saved = run(['setup', '--provider', 'gateway', '--model', first.slug, '--speed', 'fast', '--reasoning', 'high']);
+  assert.equal(saved.status, 0, saved.stderr);
+  const standard = inspect('--speed', 'standard');
+  for (const role of ['main', 'quick', 'deep']) {
+    assert.equal(standard.models[role].speed, 'standard');
+    assert.equal(standard.models[role].reasoning, 'high');
+  }
+  assert.doesNotMatch(standard.notices.join(' '), /Priority requested/);
+  const reasoning = inspect('--reasoning', 'provider-default');
+  assert.equal(reasoning.models.main.reasoning, 'provider-default');
+  assert.equal(reasoning.models.main.speed, 'fast');
+  const context = inspect('--context-window', String(first.contextWindowTokens));
+  assert.equal(context.models.main.modelContextWindowTokens, first.contextWindowTokens);
+  assert.equal(context.modelReadiness.main.windowSource, 'explicit');
+  assert.deepEqual(inspect().models.main, { provider: 'gateway', model: first.slug, speed: 'fast', reasoning: 'high' });
+  assert.ok(inspect('--provider', main.provider).missing.includes('model'));
+  assert.ok(inspect('--model', '').missing.includes('model'));
+  assert.deepEqual(inspect(...setupArgs.slice(1)).models.main, main);
+  assert.equal(run(['setup', '--provider', 'gateway', '--model', first.slug, '--speed', 'standard']).status, 0);
+  assert.match(inspect('--speed', 'fast').notices.join(' '), /Priority requested/);
+  assert.equal(run(setupArgs).status, 0);
+  assert.equal(run(['setup', '--json', '--speed', 'fast']).status, 1);
+});
+
+test('setup reports ChatGPT priority after Eve trims the model ID', () => {
+  const { inspect } = installation();
+  const review = inspect('--provider', 'chatgpt', '--model', 'openai/gpt-6-luna-fast ');
+  assert.match(review.notices.join(' '), /Priority requested for main, deep, quick/);
+});
+
+test('readiness recommends setup for an unsaved model and model controls for a saved one', () => {
+  const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  const choice = ['--provider', 'chatgpt', '--model', 'gpt-6-luna-fast'];
+  function checkProposed() {
+    const { main, deep } = inspect(...choice).modelReadiness;
+    assert.equal(main.status, 'unknown-capacity');
+    assert.match(main.next, /setup.*--context-window/);
+    assert.doesNotMatch(main.next, /npm run (models|build)/);
+    assert.deepEqual(deep, main);
+  }
+  checkProposed();
+  assert.equal(run(setupArgs).status, 0);
+  checkProposed();
+  assert.equal(run(['setup', ...choice]).status, 0);
+  assert.match(inspect().modelReadiness.main.next, /npm run models -- pick/);
+});
+
+test('phone recovery keeps new choices through first apply and repairs only saved connections', () => {
+  const { inspect, run, home } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  const channels = ['--channel', 'imessage', '--channel', 'telegram', '--telegram-poll', 'telegram',
+    '--channel', 'telegram:work', '--telegram-webhook', 'telegram:work'];
+  for (const review of [inspect(...channels), inspect(...channels, ...setupArgs.slice(1))]) {
+    assert.doesNotMatch(JSON.stringify(review.connections), /--repair/);
+    assert.match(review.connections[0].next, /--channel linq/);
+    assert.match(review.connections[1].next, /--channel telegram --telegram-poll telegram/);
+    assert.match(review.connections[2].next, /--channel telegram:work --telegram-webhook telegram:work/);
+    if (review.models) {
+      assert.equal(review.enrollment.next, review.connections[0].next);
+      assert.equal(review.phones[0].next, review.enrollment.next);
+    }
+  }
+  assert.equal(run(setupArgs).status, 0);
+  const path = join(home, 'config.json');
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  saved.connections = [{ id: 'linq', channel: 'linq' }, { id: 'telegram', channel: 'telegram', telegram: { mode: 'poll' } }];
+  writeFileSync(path, JSON.stringify(saved));
+  const reopened = inspect();
+  for (const connection of reopened.connections) {
+    const repair = '--repair ' + connection.id;
+    assert.ok(connection.next.includes(repair), connection.next);
+    assert.deepEqual(inspect(...repair.split(' ')).repairing, [connection.id]);
+  }
+  assert.match(reopened.enrollment.next, /npm run --silent setup -- --json --repair linq/);
+  assert.equal(reopened.preparingPhone, false);
+});
+
+test('Telegram repair advice preserves a proposed receiving mode through review and blocked apply', () => {
+  const { inspect, run, home } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  assert.equal(run(setupArgs).status, 0);
+  const path = join(home, 'config.json');
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  const id = 'telegram:work';
+  for (const [before, mode] of [['poll', 'webhook'], ['webhook', 'poll'], [undefined, 'poll']]) {
+    saved.connections = [{ id, channel: 'telegram', ...(before && { telegram: { mode: before } }) }];
+    writeFileSync(path, JSON.stringify(saved));
+    const [bot] = inspect('--repair', id, '--telegram-' + mode, id).connections;
+    assert.equal(bot.mode, mode);
+    const flags = bot.next.match(/Keep (.+) in your review/)[1].split(' ');
+    for (const review of [inspect(...flags), inspect(...flags, '--apply')]) {
+      assert.deepEqual(review.repairing, [id]);
+      assert.equal(review.connections[0].mode, mode);
+      assert.equal(review.connections[0].credentials.length, mode === 'poll' ? 1 : 3);
+      assert.deepEqual(review.completed, []);
+    }
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), saved);
+  }
+});
+
+function saveManagedAddress(home, url) {
+  const { run } = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' });
+  assert.equal(run(setupArgs).status, 0);
+  const path = join(home, 'config.json');
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  saved.hindsight = { mode: 'managed', url };
+  writeFileSync(path, JSON.stringify(saved));
+  return saved;
+}
+
+test('setup and config resolve a saved managed origin with a trailing slash', () => {
+  const url = 'http://127.0.0.1:8889';
+  const { home, run, inspect } = installation();
+  const path = join(home, 'config.json');
+  const saved = saveManagedAddress(home, url + '/');
+  assert.equal(inspect('--memory-url', url + '/').memory.origin, url);
+  const config = run(['config']);
+  assert.equal(config.status, 0, config.stderr);
+  assert.equal(JSON.parse(config.stdout).requested.hindsight.url, url);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), saved);
+  const override = installation({ HINDSIGHT_API_URL: url + '/' });
+  assert.equal(override.inspect('--memory-url', url).memory.origin, url);
+  const changed = override.run(['setup', '--json', '--memory-url', 'http://127.0.0.1:8888']);
+  assert.match(JSON.parse(changed.stdout).next, /HINDSIGHT_API_URL overrides/);
+  const query = run(['setup', '--json', '--memory-url', url + '/?x=1']);
+  assert.match(JSON.parse(query.stdout).next, /without credentials, query or fragment/);
+});
+
+test('setup requires a fixed managed port before preparation and can repair an old selection', () => {
+  const { home, run, inspect } = installation();
+  const url = 'http://127.0.0.1:0';
+  const path = join(home, 'config.json');
+  const flags = ['--memory', 'managed', '--memory-url', url];
+  for (const args of [flags, [...flags, '--apply']]) {
+    const result = run(['setup', '--json', ...args, ...setupArgs.slice(1), '--channel', 'terminal']);
+    assert.equal(result.status, 1);
+    const review = JSON.parse(result.stdout);
+    assert.match(review.next, /fixed port.*--memory-url http:\/\/127\.0\.0\.1:8888/);
+    assert.deepEqual(review.completed, []);
+    assert.equal(existsSync(path), false);
+  }
+  saveManagedAddress(home, url);
+  assert.match(JSON.parse(run(['setup', '--json']).stdout).next, /fixed port/);
+  assert.match(run(['config']).stderr, /fixed port/);
+  const repaired = 'http://127.0.0.1:8889';
+  assert.equal(inspect('--memory-url', repaired).memory.origin, repaired);
+});
+
+test('setup checks the managed address before saving and resets a previous external URL on a switch', () => {
+  const remote = 'https://api.hindsight.vectorize.io';
+  const { inspect, run, home } = installation();
+  const rejected = run(['setup', '--json', '--memory', 'managed', '--memory-url', remote, '--apply']);
+  assert.equal(rejected.status, 1);
+  const result = JSON.parse(rejected.stdout);
+  assert.match(result.next, /--memory managed --memory-url http:\/\/127\.0\.0\.1:8888/);
+  assert.match(result.next, /--memory external/);
+  assert.deepEqual(result.completed, []);
+  assert.equal(existsSync(join(home, 'config.json')), false);
+  const overridden = installation({ HINDSIGHT_API_URL: remote });
+  const invalid = overridden.run(['setup', '--json']);
+  assert.equal(invalid.status, 1);
+  assert.match(JSON.parse(invalid.stdout).next, /HINDSIGHT_API_URL/);
+  assert.equal(overridden.inspect('--memory', 'external').memory.origin, remote);
+  const path = join(home, 'config.json');
+  const previous = { hindsight: { mode: 'external', url: remote } };
+  writeFileSync(path, JSON.stringify(previous));
+  assert.equal(inspect().memory.origin, remote);
+  assert.equal(inspect('--memory', 'managed').memory.origin, 'http://127.0.0.1:8888');
+  const local = 'http://127.0.0.1:8889';
+  assert.equal(inspect('--memory', 'managed', '--memory-url', local).memory.origin, local);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), previous);
+  writeFileSync(path, JSON.stringify({ hindsight: { mode: 'managed', url: local } }));
+  assert.equal(inspect('--memory', 'managed').memory.origin, local);
+});
+
+test('custom direct recovery keeps credentials with the original endpoint', () => {
+  for (const [provider, model] of [['openai', main.model], ['anthropic', 'claude-sonnet-5']]) {
+    const base = provider.toUpperCase() + '_BASE_URL';
+    const key = provider.toUpperCase() + '_API_KEY';
+    const url = 'http://localhost:11434/v1';
+    const flags = ['--provider', provider, '--model', model, '--channel', 'terminal', '--memory', 'external'];
+    const shell = installation({ [base]: url });
+    const review = shell.inspect(...flags);
+    assert.deepEqual(review.manualInputs, [key]);
+    assert.ok(review.next.includes(base) && review.next.includes(key));
+    assert.match(review.next, /same private environment/);
+    assert.doesNotMatch(review.next, /--credential|localhost/);
+    const write = shell.run(['setup', '--credential', key, '--stdin'], '');
+    assert.match(write.stderr, /same private environment/);
+    assert.equal(existsSync(join(shell.home, '.env')), false);
+    const file = installation();
+    writeFileSync(join(file.home, '.env'), base + '=' + url + '\n', { mode: 0o600 });
+    const prompt = file.inspect(...flags);
+    if (!prompt.services.issue) assert.ok(prompt.next.endsWith('--credential ' + key));
+    assert.deepEqual(prompt.endpoints, [base]);
+  }
+  const quick = installation({ OPENAI_BASE_URL: 'http://localhost:11434/v1', JOBBER_QUICK_MODEL: main.model });
+  const review = quick.inspect('--provider', 'chatgpt', '--model', 'gpt-6-luna-fast', '--memory', 'external');
+  assert.deepEqual(review.manualInputs, ['OPENAI_API_KEY']);
+});
+
+test('managed memory directs operation overrides and shell generation keys to their source',
+  { skip: !process.env.JOBBER_HINDSIGHT_PYTHON }, () => {
+    const env = { JOBBER_HINDSIGHT_PYTHON: process.env.JOBBER_HINDSIGHT_PYTHON };
+    const flags = ['--provider', 'chatgpt', '--model', 'gpt-6-luna-fast', '--channel', 'terminal'];
+    const retain = 'HINDSIGHT_API_RETAIN_LLM_API_KEY';
+    const operation = installation({ ...env, HINDSIGHT_API_RETAIN_LLM_PROVIDER: 'anthropic' });
+    const view = operation.inspect(...flags);
+    assert.deepEqual(view.manualInputs, [retain]);
+    assert.match(view.next, /HINDSIGHT_API_RETAIN_LLM_API_KEY.*shell/);
+    assert.doesNotMatch(view.next, /--credential/);
+    assert.match(operation.run(['setup', '--credential', retain, '--stdin'], '').stderr, /private environment/);
+    const file = installation(env);
+    writeFileSync(join(file.home, '.env'), 'HINDSIGHT_API_RETAIN_LLM_PROVIDER=anthropic\n', { mode: 0o600 });
+    assert.match(file.inspect(...flags).next, /HINDSIGHT_API_RETAIN_LLM_API_KEY.*\.env/);
+    const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
+    const custom = installation({ ...env, HINDSIGHT_API_LLM_BASE_URL: 'http://localhost:11434/v1' });
+    const review = custom.inspect(...flags, '--memory-provider', 'openai');
+    assert.deepEqual(review.manualInputs, [dedicated]);
+    assert.match(review.next, /HINDSIGHT_API_LLM_API_KEY.*shell/);
+    assert.match(custom.run(['setup', '--credential', dedicated, '--stdin'], '').stderr, /shell/);
+    assert.equal(existsSync(join(custom.home, '.env')), false);
+  });
+
+test('stopped status separates memory authorization and generation from service configuration',
+  { skip: !process.env.JOBBER_HINDSIGHT_PYTHON }, () => {
+    const { run, home } = installation({ JOBBER_HINDSIGHT_PYTHON: process.env.JOBBER_HINDSIGHT_PYTHON,
+      HINDSIGHT_API_LLM_PROVIDER: 'chatgpt' });
+    assert.equal(run(setupArgs).status, 0);
+    const result = run(['status']);
+    assert.equal(result.status, 0, result.stderr);
+    const { state, memoryReadiness } = JSON.parse(result.stdout);
+    assert.equal(state, 'stopped');
+    assert.equal(memoryReadiness.source, 'settings');
+    assert.equal(memoryReadiness.authorization, 'unverified');
+    assert.equal(memoryReadiness.generation, 'unverified');
+    assert.match(memoryReadiness.next, /npm run setup -- --memory-login/);
+    assert.equal(existsSync(join(home, 'runtime.json')), false);
+    const external = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' });
+    const remote = JSON.parse(external.run(['status']).stdout).memoryReadiness;
+    assert.match(remote.next, /operator/);
+    assert.doesNotMatch(remote.next, /--memory-login/);
+  });
 
 test('assisted review reports the next inputs without installing, writing or choosing a model', () => {
   const { home, inspect } = installation();
@@ -73,7 +317,7 @@ test('missing software needs explicit installation consent and supports resuming
   const { inspect, home } = installation(env);
   const saved = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--apply');
   assert.equal(saved.status, 'needs-install');
-  assert.match(saved.next, /--apply --install/);
+  assert.equal(saved.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install');
   assert.deepEqual(inspect().models.main, main);
   assert.equal(existsSync(join(home, 'hindsight')), false);
   assert.ok(!readFileSync(join(home, '.env'), 'utf8').includes('local input'));
@@ -336,6 +580,9 @@ test('Telegram setup distinguishes dedicated polling from an existing webhook wi
   const conflict = run(['setup', '--json', '--channel', 'telegram', '--telegram-poll', 'telegram', '--telegram-webhook', 'telegram']);
   assert.equal(conflict.status, 1);
   assert.match(JSON.parse(conflict.stdout).next, /exactly one receiving mode/);
+  const unselected = run(['setup', '--json', '--channel', 'terminal', '--telegram-webhook', 'telegram']);
+  assert.equal(unselected.status, 1);
+  assert.match(JSON.parse(unselected.stdout).next, /exactly one receiving mode/);
   const view = inspect(...setupArgs.slice(1), '--channel', 'telegram', '--channel', 'telegram:work',
     '--telegram-poll', 'telegram', '--telegram-webhook', 'telegram:work');
   assert.deepEqual(view.connections.map(item => [item.id, item.mode, item.delivery]), [
@@ -408,4 +655,67 @@ test('adding Telegram to the host list cannot bypass private pairing', () => {
   const result = run(['setup', '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).next, /pair.*Telegram/i);
+});
+
+test('custom external memory requires separate data consent for save and launch without an API key', { skip: !hasUv }, () => {
+  const { inspect, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const flags = [...setupArgs.slice(1), '--channel', 'terminal', '--memory', 'external',
+    '--memory-url', 'http://127.0.0.1:8889', '--apply'];
+  const confirm = inspect(...flags);
+  assert.equal(confirm.status, 'needs-confirmation');
+  assert.ok(confirm.endpoints.includes('HINDSIGHT_API_URL'));
+  assert.equal(existsSync(join(home, 'config.json')), false);
+  const saved = inspect(...flags, '--accept-endpoints');
+  assert.equal(saved.status, 'needs-install');
+  assert.deepEqual(saved.completed, ['settings']);
+  assert.equal(saved.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install --accept-endpoints');
+  assert.equal(inspect('--start').status, 'needs-confirmation');
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
+test('after a partial save, review preserves completed selections and names the next approved install', { skip: !hasUv }, () => {
+  const { inspect, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const input = [...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'mcp:work'];
+  inspect(...input, '--apply');
+  const path = join(home, 'config.json');
+  const removed = inspect('--remove', 'mcp:work', '--channel', 'linq:home', '--apply');
+  const before = readFileSync(path, 'utf8');
+  assert.equal(removed.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install --repair linq:home');
+  const again = inspect();
+  assert.equal(again.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install');
+  assert.equal(again.runtimeSource, 'local record only');
+  assert.match(again.connections[1].next, /npm run --silent setup -- --json --repair linq:home$/);
+  assert.equal(again.phones[0].next, again.connections[1].next);
+  assert.deepEqual(again.connections.map(entry => entry.id), ['terminal', 'linq:home']);
+  assert.deepEqual(again.completed, []);
+  assert.equal(readFileSync(path, 'utf8'), before);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
+test('an interrupted workspace write identifies the saved settings and resumes from them', { skip: !hasUv }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'jobber-recovery-'));
+  const workspace = join(root, 'occupied');
+  writeFileSync(workspace, 'keep this file');
+  const { home, run } = installation({ JOBBER_WORKDIR: workspace, OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const attempt = run(['setup', '--json', ...setupArgs.slice(1), '--channel', 'terminal', '--apply']);
+  assert.equal(attempt.status, 1);
+  const failure = JSON.parse(attempt.stdout);
+  assert.equal(failure.operation, 'apply');
+  assert.deepEqual(failure.completed, ['settings']);
+  assert.match(failure.next, /workspace/i);
+  assert.equal(readFileSync(workspace, 'utf8'), 'keep this file');
+  const { inspect } = installation({ JOBBER_HOME: home, OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  assert.deepEqual(inspect().models.main, main);
+  assert.equal(inspect('--apply').status, 'needs-install');
+  assert.ok(existsSync(join(home, 'workspace', 'notification-preferences.md')));
+});
+
+test('a saved line still explains registration, uncertain outcomes and how to verify them before launch', { skip: !hasUv }, () => {
+  const { inspect } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  inspect(...setupArgs.slice(1), '--channel', 'terminal', '--channel', 'linq:home', '--apply');
+  const review = inspect('--start');
+  assert.equal(review.status, 'needs-preparation');
+  assert.match(review.notices.join(' '), /subscription/);
+  assert.match(review.notices.join(' '), /receipt/);
+  assert.match(review.next, /npm run --silent setup -- --json --apply --install$/);
 });

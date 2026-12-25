@@ -4,6 +4,14 @@ Jobber starts PostgreSQL through pg0 before starting local memory and the schedu
 
 Managed Hindsight uses the `hindsight` database with pgvector. The scheduler uses `jobber_scheduler` on the same server. Database names separate migrations and data. Roles and outages still span the cluster. External Hindsight owns its API and storage independently. Changing memory mode leaves the local scheduler database in place. See [scheduler lifecycle](../scheduling/RUNTIME.md).
 
+## Upgrading Eve
+
+Stop Jobber and preserve the checkout, home, PostgreSQL data and [local Workflow state](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world) together before upgrading. Keep custom storage paths with this backup. Follow [Eve’s self-hosted upgrade guidance](https://eve.dev/docs/guides/deployment/self-hosted-operations#upgrade-a-self-hosted-agent). Test a private copy before relying on recovery.
+
+Restarting the same release can resume a retained session. Changing releases can leave a [stranded session](https://eve.dev/docs/concepts/execution-model-and-durability#stranded-sessions). In an isolated upgrade from 1.11 to 1.27, MCP still read an earlier cancelled turn. Sending to that invocation returned a conflict. Start a new conversation explicitly. Do not assume earlier work will resume or resend an uncertain request.
+
+Keep the application name, schedule collection and scope stable. Changing any of them changes the storage namespace. [New schedule payloads](../scheduling/NOTIFICATION-POLICY.md) can contain fields an older release rejects. Reverting package versions alone cannot restore an earlier state.
+
 ## Paths and access
 
 Keep the checkout and `JOBBER_HOME` together across restarts. The home defaults to `~/.jobber`. Changing this setting alone cannot move existing state.
@@ -20,13 +28,47 @@ Keep the checkout and `JOBBER_HOME` together across restarts. The home defaults 
 | `logs/` | Local service output |
 | Checkout `.eve/` | Native logs, traces, and the workflow link |
 
-`runtime.port` selects Eve's port (default 3000, where 0 selects an available port). `runtime.workflowData` selects persistent Workflow storage, normally `~/.jobber/workflow`. Environment overrides are `JOBBER_PORT` and `WORKFLOW_LOCAL_DATA_DIR`. The launcher binds Eve 1.11's native `.eve/.workflow-data` path to that directory with a filesystem link because [this Eve version supplies its own dataDir](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/internal/nitro/host/compiled-artifacts.ts#L189-L211) and ignores the SDK variable alone. Existing native state is never overwritten: preserve and explicitly relocate it, or select it deliberately, before changing that binding. Use one running Eve server per native state directory.
+`runtime.port` selects Eve's port (default 3000, where 0 selects an available port). `runtime.workflowData` selects persistent Workflow storage, normally `~/.jobber/workflow`. Environment overrides are `JOBBER_PORT` and `WORKFLOW_LOCAL_DATA_DIR`. The launcher binds Eve 1.27's native `.eve/.workflow-data` path to that directory with a filesystem link because [this Eve version supplies its own dataDir](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/nitro/host/compiled-artifacts.ts#L214-L237) and ignores the SDK variable alone. Existing native state is never overwritten: preserve and explicitly relocate it, or select it deliberately, before changing that binding. Use one running Eve server per native state directory.
 
 HostSandbox runs as the Eve process's operating-system user. It provides no filesystem, process, or network isolation. It preserves files in `JOBBER_WORKDIR`. Eve places skills in a session directory exposed as `$EVE_SKILLS_DIR`. Jobber and its posting reviewer disable [host environment inheritance](https://eve.dev/docs/sandbox/host#environment-options) and pass only `HOME`, `PATH`, `LANG`, `TMPDIR` and `TZ` to shell tools. Eve adds its agent and skills variables. A tool that needs another setting may need separate configuration. This limits routine credential exposure. Commands still have your account's access to local files and processes.
 
 The local connection uses a generated HTTP Basic credential. Use `npm run remote-info` for authenticated inspection. Keep the checkout and diagnostics private. Jobber leaves external services running on stop. It does not install a login service.
 
 [Automatic recall](automatic-memory.md) and [deliberate memory](deliberate-memory.md) share a configured personal scope with [opportunity history](find-jobs.md#retained-opportunity-history). Keep `HINDSIGHT_BANK_ID` unset to preserve native bank separation. Local files alone cannot restore records that an external Hindsight service holds.
+
+### Review and resume setup
+
+Return to the same checkout and private home. From that folder, run either command without changing personal settings.
+
+```sh
+npm run --silent setup -- --help
+npm run --silent setup -- --json
+```
+
+[npm forwards flags after `--`](https://docs.npmjs.com/cli/v11/commands/npm-run/#description). The [setup command](../scripts/setup-options.mjs) handles help before [loading settings](https://nodejs.org/api/esm.html#import-expressions). It opens the wizard only when input and the [prompt stream](https://nodejs.org/api/tty.html) are terminals. This keeps [redirected commands](https://clig.dev/#interactivity) from waiting for invisible prompts. Run `npm run setup` privately for the wizard.
+
+A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services` and `next` before acting. Review reads the local runtime record. A live status check can contact your external memory service. Verify a conversation and a visible update separately after startup.
+
+With `--json`, repeat reviewed choices with `--apply` to save. Approve installation with `--apply --install` and launch separately with `--start`. Approve custom destinations for each action because even a keyless [Hindsight server](https://eve.dev/docs/memory#hindsight) receives private content. The [contributor command](../CONTRIBUTING.md#run-the-local-checks) with only model flags writes settings directly.
+
+If interrupted, review again. `completed` covers the current command. The next review reads saved settings and installed software. Continue from those choices and avoid repeating completed removals. Check [uncertain Linq registrations](linq.md#listener-ownership) before retrying.
+
+### Installation size
+
+Review `services.install` for missing software and `services.reuse` for compatible versions. Setup checks the installed software offline. An [external Hindsight service](https://eve.dev/docs/memory#hindsight) skips local memory packages and retrieval models. Both modes need pg0 for schedules.
+
+**Before first start**, allow room for the Python environment and the [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory). These observations use Hindsight 1.3.1 and pg0 0.18.1. They exclude the Jobber checkout and its Node packages. Download traffic and peak disk use remain unknown.
+
+| Managed installation | Retained files |
+| --- | --- |
+| Apple silicon Mac, Python 3.12 | About 2.4 GB in an existing environment and 2.3 GB in its uv cache. [APFS clones](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html) can share storage. |
+| Linux x64, Python 3.12 | About 6.9 GB in a preview home plus 89 MB elsewhere in the test home and cache. The installation included GPU libraries. Selecting CPU at runtime does not select [CPU packages](https://docs.astral.sh/uv/guides/integration/pytorch/#automatic-backend-selection). |
+
+The [pg0 package on PyPI](https://pypi.org/project/pg0-embedded/0.18.1/#files) alone is 33.4 MB for macOS 14+ on Apple silicon or 37.9 MB for Linux x64 with glibc 2.35+. Setup can reuse an existing compatible `PG0_EXECUTABLE`. Managed [Hindsight also depends on pg0](https://pypi.org/pypi/hindsight-api-slim/1.3.1/json).
+
+**On first start**, pg0 [extracts bundled PostgreSQL](https://github.com/hindsightai/pg0/blob/b9a5e3ad46b8beb8c66f8a30cd3e5bff78b4a96b/src/main.rs#L564-L586) and creates local data. Managed Hindsight may [fetch retrieval files](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/local_device.py#L97-L124). Cached [BGE](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) and [reranker](https://huggingface.co/hindsight-ai/hs-rerank-1/tree/6bc7caf42bfcd5873ed76309cd0785cb1f550f51) snapshots totaled about 397 MB. Model choices, revisions and cache hits affect actual traffic.
+
+**If interrupted**, [review again](#review-and-resume-setup). Setup checks which steps remain. The private wizard shows [uv progress](https://github.com/astral-sh/uv/blob/0.12.3/crates/uv/src/printer.rs#L34-L45) during installation. Keep terminal output private. Assisted setup reports [stage progress](https://clig.dev/#robustness) on stderr and keeps raw [installer output](https://nodejs.org/api/child_process.html#child_processspawnsynccommand-args-options) out of the JSON result.
 
 ### Private input
 

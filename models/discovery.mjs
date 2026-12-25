@@ -1,4 +1,5 @@
-import { publicBase } from './direct-endpoints.mjs';
+import { privateInput, publicBase } from './direct-endpoints.mjs';
+import { chatGptRecovery } from './chatgpt.mjs';
 
 // Public listings describe inventory, not inference access or Eve runtime metadata.
 // https://developers.openai.com/api/reference/resources/models/methods/list
@@ -31,14 +32,26 @@ async function page(url, headers, signal) {
 }
 
 export async function discoverModels(provider, { signal } = {}) {
-  if (provider === 'chatgpt') throw new ModelDiscoveryError('ChatGPT uses native development login. Public model discovery is unavailable here. Keep the current choice or enter an exact ID.');
+  if (provider === 'chatgpt') {
+    // Eve filters hidden models. Keep the account's order. This is an explicit
+    // refresh and can renew a login. See docs/model-controls.md.
+    const { availableHelperModels } = await import(new URL('dist/src/models/auth/available-models.js', import.meta.resolve('eve/package.json')));
+    try {
+      const ids = await availableHelperModels('chatgpt', signal);
+      return { provider, source: 'Eve ChatGPT account', observedAt: new Date().toISOString(),
+        models: ids.map(id => ({ id, name: id })) };
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new ModelDiscoveryError(chatGptRecovery(error) + ' You can also enter an exact model ID.');
+    }
+  }
   const origin = { openai: 'https://api.openai.com', anthropic: 'https://api.anthropic.com', gateway: 'https://ai-gateway.vercel.sh' }[provider];
-  if (!origin) throw new ModelDiscoveryError(`No model discovery is configured for ${provider}. Enter an exact ID with an installed provider.`);
+  if (!origin) throw new ModelDiscoveryError(`No model discovery is configured for this provider. Enter an exact ID with an installed provider.`);
   const url = new URL('/v1/models', origin);
   const headers = {};
   if (provider !== 'gateway') {
     const base = provider.toUpperCase() + '_BASE_URL';
-    if (!publicBase(provider, process.env[base]))
+    if (!publicBase(provider, privateInput(base)))
       throw new ModelDiscoveryError(`Custom ${base} configured. Public discovery is disabled for this connection. Enter an exact model ID.`);
     const name = provider.toUpperCase() + '_API_KEY';
     if (!process.env[name]) throw new ModelDiscoveryError(`${name} is missing. Configure this provider, or enter an exact model ID without checking access.`);
@@ -60,14 +73,15 @@ export async function discoverModels(provider, { signal } = {}) {
           : undefined;
       models.push({ id: row.id, name: row.display_name ?? row.name ?? row.id,
         ...(row.type ? { type: row.type } : {}),
+        ...(provider === 'gateway' && Object.hasOwn(row.pricing?.service_tiers ?? {}, 'priority') ? { priority: true } : {}),
         ...(row.context_window ?? row.max_input_tokens ? { contextWindow: row.context_window ?? row.max_input_tokens } : {}),
         ...(effort ? { effort } : {}),
       });
     }
-    more = provider === 'anthropic' && result.has_more;
+    more = provider !== 'gateway' && result.has_more;
     if (more) {
-      if (!result.last_id) throw new ModelDiscoveryError('Anthropic returned another page without its required cursor. Retry or enter an exact ID.');
-      url.searchParams.set('after_id', result.last_id);
+      if (!result.last_id) throw new ModelDiscoveryError('The provider returned another page without its required cursor. Retry or enter an exact ID.');
+      url.searchParams.set(provider === 'openai' ? 'after' : 'after_id', result.last_id);
     }
   } while (more);
   return { provider, source: `${origin}/v1/models`, observedAt: new Date().toISOString(),
@@ -75,5 +89,19 @@ export async function discoverModels(provider, { signal } = {}) {
 }
 
 export function languageModels({ provider, models }) {
-  return models.filter(row => provider !== 'gateway' || !row.type || row.type === 'language');
+  // Gateway identifies batch-only IDs separately from model type.
+  // https://vercel.com/docs/ai-gateway/models-and-providers#filtering-models-by-type
+  return models.filter(row => provider !== 'gateway' || (row.type === 'language' && !row.id.endsWith('-batch')));
+}
+
+export async function listModels(provider, search, signal) {
+  try {
+    const inventory = await discoverModels(provider, { signal });
+    const query = search?.toLowerCase();
+    const models = languageModels(inventory).filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
+    return { ...inventory, models, access: 'Listing only. Account access and inference are unverified.' };
+  } catch (error) {
+    if (!(error instanceof ModelDiscoveryError)) throw error;
+    return { provider, status: 'unavailable', next: error.message };
+  }
 }

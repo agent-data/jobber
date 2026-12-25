@@ -1,0 +1,111 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { quickDecision } from '../agent/lib/quick.ts';
+import { nativeSelection } from '../models/native.mjs';
+
+// Use the sidecar from the packaged server, never a newer picker list or
+// mutable compiler cache. Recheck these Eve internals on each upgrade.
+// See docs/model-controls.md#eve-127-build-inspection.
+const output = new URL('../.output/', import.meta.url);
+const read = path => JSON.parse(readFileSync(new URL(path, output), 'utf8'));
+
+const setupChoice = 'Check --provider and --model in the same setup review or choose a compatible model with npm run setup.';
+
+function checkQuick(choice, issue, proposed) {
+  if (issue) return { status: 'blocked', next: issue };
+  try {
+    quickDecision(choice);
+    return { status: 'adapter-constructed' };
+  } catch {
+    return { status: 'blocked', next: proposed ? setupChoice : 'Check the quick review provider and exact model ID with npm run models -- show.' };
+  }
+}
+
+export async function modelReadiness({ effective, saved, quickIssue, quickSource }, { proposedMain = false } = {}) {
+  const build = { scope: 'checkout', inspection: 'unverified' };
+  const base = { build, authorization: 'unverified', inference: 'unverified', quick: checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
+  const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : 'Rebuild while stopped with npm run build.';
+  if (!existsSync(new URL('jobber-config.json', output))) {
+    build.inspection = 'pending-build';
+    const pending = { status: 'pending-build', next: 'Check again after setup builds Jobber.' };
+    return { ...base, main: pending, deep: pending };
+  }
+  try {
+    build.inspection = read('jobber-native-models.json').evidence.status;
+    const { summary, diagnostics } = read('.eve/discovery/diagnostics.json');
+    build.diagnostics = { ...summary, codes: diagnostics.map(item => item.code) };
+  } catch {
+    build.next = 'Build diagnostics are incomplete. ' + rebuild;
+  }
+  try {
+    const eve = import.meta.resolve('eve/package.json');
+    const { parseModelMetadata } = await import(new URL('dist/src/compiler/model-catalog.js', eve));
+    const { resolveRuntimeModelSelection, InvalidRuntimeModelSelectionError } =
+      await import(new URL('dist/src/models/resolve-model.js', eve));
+    const metadata = parseModelMetadata(read('.eve/compile/model-metadata.json'));
+    build.fetchedAt = metadata.fetchedAt;
+    build.catalogEntries = metadata.models.length;
+    async function resolve(role) {
+      const choice = effective[role];
+      const proposed = proposedMain && role === 'main';
+      const repair = proposed ? setupChoice : 'Check the provider and exact model ID with npm run models -- pick.';
+      let selection;
+      try {
+        selection = nativeSelection(choice);
+        const { reference } = await resolveRuntimeModelSelection({
+          durability: 'live', selection, modelMetadata: async () => metadata,
+        });
+        return { status: 'resolved', windowSource: choice.modelContextWindowTokens ? 'explicit' : 'catalog',
+          contextWindowTokens: reference.contextWindowTokens, maxOutputTokens: reference.maxOutputTokens };
+      } catch (error) {
+        if (!selection) return { status: 'blocked', next: repair };
+        if (!(error instanceof InvalidRuntimeModelSelectionError && error.message.includes('has no context window')))
+          return { status: 'unverified', next: repair };
+        // Eve's live host retains a constructed provider instance on a
+        // lookup failure. A Gateway string cannot take that path.
+        const gateway = typeof selection.model === 'string';
+        if (proposed) return { status: gateway ? 'blocked' : 'unknown-capacity',
+          next: (metadata.fetchedAt === null ? 'Restore access to ai-gateway.vercel.sh. ' : 'The build lacks this context window. ') +
+            setupChoice + ' To keep this choice, repeat the review with --context-window set to the provider-verified token limit.' };
+        const catalog = metadata.fetchedAt === null
+          ? 'Restore access to ai-gateway.vercel.sh and run npm run build while stopped.'
+          : 'The build catalog lacks this model’s window. Check the exact language model ID or run npm run build while stopped.';
+        return { status: gateway ? 'blocked' : 'unknown-capacity',
+          next: catalog + ' Choose a compatible model with npm run models -- pick or use a provider-verified limit with ' +
+            'npm run models -- set --role ' + role + ' --provider PROVIDER --model MODEL --context-window TOKENS.' };
+      }
+    }
+    const main = await resolve('main');
+    return { ...base, main, deep: saved.deep.followMain ? main : await resolve('deep') };
+  } catch {
+    const unknown = { status: 'unverified', next: 'Cannot inspect this build’s model metadata. ' + rebuild };
+    return { ...base, main: unknown, deep: unknown };
+  }
+}
+
+export function conversationNext({ modelReadiness, connections }) {
+  if (modelReadiness?.main.status === 'blocked')
+    return 'Repair the conversation model before asking Jobber for an answer.';
+  if (connections.some(item => item.channel === 'terminal'))
+    return 'Run npm run connect to start a terminal conversation.';
+}
+
+export function showModelReadiness(report) {
+  if (!report) return;
+  const { build, main, deep, quick } = report;
+  const count = build.catalogEntries === undefined ? '' : `, ${build.catalogEntries} catalog entries`;
+  console.error('Checkout build inspection  ' + build.inspection + count + '. Authorization and inference are unverified.');
+  if (build.diagnostics?.codes.includes('compile/model-metadata-unavailable'))
+    console.error('Eve could not read the model catalog (compile/model-metadata-unavailable).');
+  if (build.next) console.error(build.next);
+  function role(name, result, previous) {
+    const outcome = result.status === 'resolved'
+      ? `resolved, ${result.contextWindowTokens} context tokens (${result.windowSource})`
+      : result.status === 'unknown-capacity' ? 'provider retained, context window unknown'
+      : result.status.replaceAll('-', ' ');
+    console.error(name + '  ' + outcome);
+    if (result.next && result.next !== previous?.next) console.error(result.next);
+  }
+  role('Conversation and scheduled work', main);
+  role('Deep review', deep, main);
+  role('Quick review', quick);
+}

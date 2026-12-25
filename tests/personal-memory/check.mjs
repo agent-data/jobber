@@ -5,7 +5,7 @@ import test from 'node:test';
 import { startFixture } from './fixture.mjs';
 
 test('automatic memory through an isolated Eve session', async t => {
-  const { root, requests, client, holdDisconnect } = await startFixture(t, ({ root }) => {
+  const { root, requests, client, env, holdDisconnect, nextRequest, restart } = await startFixture(t, ({ root }) => {
     cpSync(join(import.meta.dirname, 'context.ts'), join(root, 'agent/channels/eve.ts'));
     // Withhold one real hook delivery. Eve's stream still records both messages.
     const hook = join(root, 'agent/hooks/automatic-memory.ts');
@@ -70,28 +70,74 @@ test('automatic memory through an isolated Eve session', async t => {
     assert.deepEqual(requests.slice(before).map(r => r.body.query ?? r.body.items[0].content), [first, last]);
   });
 
-  async function queued(correction) {
+  async function queued(owner, correction) {
     const before = requests.length;
     const release = holdDisconnect();
     const signal = AbortSignal.timeout(12000);
-    let pending;
+    let session, pending;
     try {
-      const { session, delivery } = await client.sessions.create({ message: 'What can I change?', signal });
+      // Wait for the first recall itself. Two send receipts alone cannot prove batching.
+      const [, opening] = await Promise.all([
+        nextRequest(signal), owner.sessions.create({ message: 'What can I change?', signal }),
+      ]);
+      session = opening.session;
       const first = await session.send('Send updates weekly.', { turnPolicy: 'queue', signal });
       const second = await session.send(correction, { turnPolicy: 'queue', signal });
-      pending = [delivery, first, second];
+      pending = [opening.delivery, first, second];
     } finally {
       release();
     }
     for (const sent of pending) assert.equal((await sent.result({ signal })).outcome, 'handled');
-    return requests.slice(before).map(r => r.body.query);
+
+    const { events } = await session.snapshot({ signal });
+    const consumed = events.filter(e => e.type === 'delivery.consumed').map(e => e.data);
+    assert.deepEqual(consumed.map(d => d.deliveryId), pending.map(d => d.deliveryId));
+    assert.deepEqual(consumed.map(d => d.parts.map(p => p.text)), [
+      ['What can I change?'], ['Send updates weekly.'], [correction],
+    ]);
+    const [opening, first, last] = consumed.map(d => d.turnId);
+    assert.notEqual(first, opening);
+    assert.notEqual(last, opening);
+    assert.ok(!events.some(e => e.type === 'model.started'));
+    const warnings = readFileSync(join(root, 'eve.log'), 'utf8').split('\n')
+      .filter(line => line.includes('hindsight.failed')).map(line => JSON.parse(line))
+      .filter(row => row.sessionId === session.id && row.phase === 'recall');
+    const queries = requests.slice(before).map(r => r.body.query);
+    assert.equal(warnings.length, queries.length);
+    const recalls = warnings.map(({ turnId }, i) => [turnId, queries[i]]);
+    t.diagnostic('Consumed ' + [opening, first, last].join(', ') + ' · recall ' + JSON.stringify(recalls));
+    return { opening, first, last, recalls };
   }
 
+  await t.test('default queue recalls exactly the words each turn consumed', async () => {
+    const { opening, first, last, recalls } = await queued(client, 'Only on Mondays.');
+    const expected = first === last
+      ? [[first, 'Send updates weekly. Only on Mondays.']]
+      : [[first, 'Send updates weekly.'], [last, 'Only on Mondays.']];
+    assert.deepEqual(recalls, [[opening, 'What can I change?'], ...expected]);
+  });
+
+  await t.test('default queue suppresses exactly the turn missing a hook', async () => {
+    const { opening, first, last, recalls } = await queued(client, 'Actually, pause updates.');
+    const expected = [[opening, 'What can I change?']];
+    if (first !== last) expected.push([first, 'Send updates weekly.']);
+    assert.deepEqual(recalls, expected);
+  });
+
+  // Disable speculative steps on the second disposable server only, so the two
+  // queued inputs arrive before the held step completes. Verify grouping explicitly.
+  // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/CHANGELOG.md#L431-L433
+  env.WORKFLOW_ALLOW_SPECULATIVE_DECISIONS = '0';
+  const comparison = await restart();
   await t.test('queued corrections reach automatic recall together in delivery order', async () => {
-    assert.deepEqual(await queued('Only on Mondays.'), ['What can I change?', 'Send updates weekly. Only on Mondays.']);
+    const { opening, first, last, recalls } = await queued(comparison.client, 'Only on Mondays.');
+    assert.equal(first, last);
+    assert.deepEqual(recalls, [[opening, 'What can I change?'], [first, 'Send updates weekly. Only on Mondays.']]);
   });
 
   await t.test('missing a queued correction suppresses a partial automatic query', async () => {
-    assert.deepEqual(await queued('Actually, pause updates.'), ['What can I change?']);
+    const { opening, first, last, recalls } = await queued(comparison.client, 'Actually, pause updates.');
+    assert.equal(first, last);
+    assert.deepEqual(recalls, [[opening, 'What can I change?']]);
   });
 });

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Native eve_auth: checks both requesters and catches its own errors. It
 // delivers no session input. Observe only this callback's API operations.
-// https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/telegram/authorization-callback.ts#L15-L69
+// https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/telegram/authorization-callback.ts#L15-L69
 type Evidence = { id: string; sender: string; attempted: number; sent: number; completed: boolean; declined: boolean };
 export const signIn = new AsyncLocalStorage<Evidence>();
 

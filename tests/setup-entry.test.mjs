@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+// Run before build. Like a setup assistant, use only the documented npm entry.
+function installation(overrides = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'jobber-entry-'));
+  const home = join(root, 'state');
+  const env = { HOME: root, PATH: process.env.PATH, TMPDIR: tmpdir(), JOBBER_HOME: home,
+    EVE_TELEMETRY_DISABLED: '1', npm_config_offline: 'true', ...overrides };
+  const run = (...args) => spawnSync('npm', args, { env, encoding: 'utf8' });
+  const setup = (...args) => run('run', '--silent', 'setup', '--', ...args);
+  return { home, setup, run, env };
+}
+
+test('help precedes settings and actions in both output formats', () => {
+  const { home, setup } = installation({ JOBBER_HOME: '' });
+  const help = setup('-h', '--apply', '--install');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /npm run --silent setup -- --json/);
+  assert.match(help.stdout, /--channel.*repeat/i);
+  assert.match(help.stdout, /--start.*scheduled/i);
+  const machine = setup('--json', '--help', '--start');
+  assert.equal(machine.status, 0, machine.stderr);
+  const result = JSON.parse(machine.stdout);
+  assert.equal(result.status, 'help');
+  assert.ok(result.options['--apply']);
+  assert.ok(result.options['--credential']);
+  assert.equal(existsSync(home), false);
+});
+
+test('the setup wizard handles exact IDs, discovery credentials and Telegram deselection', t => {
+  const { home, env } = installation({ TERM: 'xterm-256color' });
+  const result = spawnSync('python3', ['tests/wizard-pty.py'], { env, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('Python 3 required for terminal input');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(home), false);
+});
+
+test('closed setup points to one read-only review, even after a partial save', () => {
+  const { home, setup, run } = installation();
+  const recover = () => {
+    const bare = setup();
+    assert.notEqual(bare.status, 0);
+    assert.equal(bare.stdout, '');
+    const lines = bare.stderr.trim().split('\n');
+    assert.match(lines[0], /terminal/i);
+    const command = lines.at(-1);
+    assert.equal(command, 'npm run --silent setup -- --json');
+    const reviewed = run(...command.split(' ').slice(1));
+    assert.equal(reviewed.status, 0, reviewed.stderr);
+    return JSON.parse(reviewed.stdout);
+  };
+  assert.deepEqual(recover().missing, ['provider', 'model', 'channel']);
+  assert.equal(existsSync(home), false);
+  const save = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' });
+  assert.equal(save.setup('--provider', 'openai', '--model', 'gpt-4.1-mini').status, 0);
+  const otherWorkspace = join(home, 'other');
+  const partial = installation({ JOBBER_HOME: home, JOBBER_WORKDIR: otherWorkspace });
+  assert.notEqual(partial.setup().status, 0);
+  assert.equal(JSON.parse(partial.setup('--json').stdout).models.main.model, 'gpt-4.1-mini');
+  assert.equal(existsSync(otherWorkspace), false);
+});
+
+test('usage errors and broken settings have one safe result without echoing input', () => {
+  const { setup } = installation({ JOBBER_HOME: '' });
+  for (const flags of [['--unknown=private-input'], ['--apply', '--start'], ['--install'], ['--replace'],
+    ['--credential', 'OPENAI_API_KEY', '--apply'], ['--provider']]) {
+    const invalid = setup('--json', ...flags);
+    assert.equal(invalid.status, 1);
+    assert.doesNotMatch(invalid.stderr + invalid.stdout, /private-input|JOBBER_HOME|file:\/\//);
+    const error = JSON.parse(invalid.stdout);
+    assert.equal(error.operation, 'usage');
+    assert.deepEqual(error.completed, []);
+    assert.match(error.next, /\nnpm run --silent setup -- --help$/);
+  }
+  const broken = setup('--json');
+  assert.equal(broken.status, 1);
+  assert.match(JSON.parse(broken.stdout).next, /JOBBER_HOME/);
+  assert.doesNotMatch(broken.stderr, /file:\/\//);
+});
+
+test('review shows the local host, access, costs and downloads before any selection or credential', () => {
+  const { home, setup } = installation({ JOBBER_TIMEZONE: 'America/Chicago' });
+  const first = setup('--json');
+  assert.equal(first.status, 0, first.stderr);
+  const view = JSON.parse(first.stdout);
+  assert.equal(view.host.home, home);
+  assert.equal(view.host.workspace, join(home, 'workspace'));
+  assert.equal(view.host.platform, process.platform);
+  assert.equal(view.host.nodeArchitecture, process.arch);
+  assert.ok(view.host.machine && view.host.release && view.host.name);
+  assert.equal(view.timezone, 'America/Chicago');
+  assert.equal(view.memory.mode, 'managed');
+  assert.ok(view.services.install.some(item => item.startsWith('hindsight-api')));
+  assert.equal(view.credentials.AGENT_DATA_API_KEY, 'missing');
+  const guidance = view.guidance.join('\n');
+  for (const topic of [/four hours/, /quiet/i, /pause/i, /workspace/, /network/, /billing/, /ChatGPT/,
+    /agent-data\.motie\.dev/, /platform\.openai\.com\/api-keys/, /platform\.claude\.com/, /vercel\.com/,
+    /linqapp\.com/, /telegram\.org/, /Hindsight/, /PostgreSQL/, /plaintext/]) assert.match(guidance, topic);
+  const remote = JSON.parse(setup('--json', '--memory', 'external', '--channel', 'terminal', '--channel', 'mcp:work').stdout);
+  assert.equal(remote.memory.mode, 'external');
+  assert.equal(remote.services.install.some(item => item.startsWith('hindsight-api')), false);
+  assert.equal(remote.services.install.some(item => item.startsWith('pg0-embedded')), true);
+  assert.deepEqual(remote.connections.map(item => item.id), ['terminal', 'mcp:work']);
+  assert.equal(existsSync(home), false);
+});
+
+test('before credential entry the review separates retained software from later model downloads', () => {
+  const { home, setup } = installation();
+  const review = JSON.parse(setup('--json').stdout);
+  const guide = review.guidance.join('\n');
+  assert.match(guide, /[Pp]eak disk/);
+  assert.match(guide, /[Dd]ownload traffic/);
+  if (review.host.platform === 'darwin' && review.host.machine === 'arm64')
+    assert.match(guide, /macOS.*2\.4 GB.*uv cache.*2\.3 GB/i);
+  if (review.host.platform === 'linux' && review.host.machine === 'x86_64')
+    assert.match(guide, /Linux.*6\.9 GB.*89 MB/);
+  assert.match(guide, /first start.*397 MB.*Hugging Face/i);
+  assert.match(guide, /docs\/storage.md/);
+  assert.equal(existsSync(home), false);
+});
+
+test('external memory keeps local schedule storage without charging it for managed memory files', () => {
+  const { setup } = installation();
+  const review = JSON.parse(setup('--json', '--memory', 'external', '--provider', 'openai', '--model', 'gpt-4.1-mini').stdout);
+  const guide = [...review.guidance, ...review.notices].join('\n');
+  assert.match(guide, /pg0.*extract.*PostgreSQL.*schedule/i);
+  assert.doesNotMatch(guide, /download PostgreSQL|397 MB|2\.4 GB|6\.9 GB/i);
+  if (review.host.platform === 'darwin' && review.host.machine === 'arm64')
+    assert.match(guide, /PyPI.*33\.4 MB.*macOS 14/);
+  if (review.host.platform === 'linux' && review.host.machine === 'x86_64')
+    assert.match(guide, /PyPI.*37\.9 MB.*glibc 2\.35/);
+});
+
+test('a different retrieval choice leaves the default model pair estimate out of the review', () => {
+  const { setup } = installation({ HINDSIGHT_API_RERANKER_PROVIDER: 'rrf' });
+  const review = JSON.parse(setup('--json', '--provider', 'openai', '--model', 'gpt-4.1-mini').stdout);
+  const guide = [...review.guidance, ...review.notices].join('\n');
+  assert.doesNotMatch(guide, /397 MB|runs locally with CPU retrieval/);
+  assert.match(guide, /first start.*retrieval/i);
+});
+
+test('copying the credential recovery command only requests private input and leaves review passive', () => {
+  const { home, setup, run } = installation();
+  const flags = ['--json', '--provider', 'openai', '--model', 'gpt-4.1-mini', '--channel', 'terminal'];
+  const first = JSON.parse(setup(...flags).stdout);
+  if (!first.services.issue) {
+    const command = first.next.split('\n').at(-1);
+    assert.equal(command, 'npm run setup -- --credential OPENAI_API_KEY');
+    const entry = run(...command.split(' ').slice(1));
+    assert.equal(entry.status, 1);
+    assert.match(entry.stderr, /private terminal/);
+    assert.deepEqual(JSON.parse(setup(...flags).stdout).missing, first.missing);
+  }
+  const save = setup(...flags.slice(1, 5));
+  assert.equal(save.status, 1);
+  assert.match(save.stderr, /managed Hindsight/i);
+  assert.match(save.stderr, /\nnpm run --silent setup -- --json\n$/);
+  assert.equal(existsSync(home), false);
+});
+
+test('a missing host time zone can be supplied during review without choosing a model', () => {
+  const { home, setup } = installation({ TZ: 'Invalid/Zone' });
+  const first = setup('--json');
+  assert.equal(first.status, 0, first.stderr || first.stdout);
+  const review = JSON.parse(first.stdout);
+  assert.ok(review.missing.includes('timezone'));
+  assert.match(review.next, /--timezone/);
+  const repaired = JSON.parse(setup('--json', '--timezone', 'America/New_York').stdout);
+  assert.equal(repaired.timezone, 'America/New_York');
+  assert.equal(repaired.missing.includes('timezone'), false);
+  assert.equal(existsSync(home), false);
+});
+
+test('review names the files a save would touch and separates prepared settings from proof of service', () => {
+  const { home, setup } = installation();
+  const review = JSON.parse(setup('--json', '--channel', 'mcp:work').stdout);
+  assert.match(review.guidance.join('\n'), /config\.json/);
+  assert.match(review.guidance.join('\n'), /notification-preferences\.md/);
+  assert.match(review.guidance.join('\n'), /verify.*conversation.*visible update/i);
+  assert.equal(review.connections[0].delivery, 'not established');
+  assert.equal(existsSync(home), false);
+});
+
+test('before Hindsight installation review explains separate plan consent and leaves login to a private terminal', () => {
+  const { home, setup } = installation();
+  const flags = ['--json', '--provider', 'openai', '--model', 'gpt-4.1-mini', '--memory-provider', 'chatgpt'];
+  const review = JSON.parse(setup(...flags).stdout);
+  assert.match(review.memory.message, /ChatGPT sign-in and plan permission/);
+  assert.match(review.memory.message, /npm run setup -- --memory-login/);
+  assert.equal(review.memory.provider, 'chatgpt');
+  assert.ok(!review.memory.model);
+  const remote = JSON.parse(setup(...flags, '--memory', 'external').stdout);
+  assert.doesNotMatch(remote.memory.message, /--memory-login/);
+  const closed = setup('--memory-login');
+  assert.equal(closed.status, 1);
+  assert.match(closed.stderr, /private terminal/);
+  assert.equal(closed.stdout, '');
+  assert.equal(JSON.parse(setup('--json', '--memory-login').stdout).operation, 'usage');
+  assert.equal(existsSync(home), false);
+});

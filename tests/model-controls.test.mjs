@@ -66,8 +66,8 @@ async function pickerInputs(t, entries) {
   return { input, output, signal: AbortSignal.timeout(5000), transcript: () => transcript };
 }
 
-test('first setup asks for the connection and accepts an exact ID without credentials', async t => {
-  const { setupChoice } = await import('../scripts/models.mjs');
+test('the model picker accepts an exact ID without credentials', async t => {
+  const { pickSelection } = await import('../scripts/model-picker.mjs');
   const key = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
@@ -75,14 +75,14 @@ test('first setup asks for the connection and accepts an exact ID without creden
     ['Provider connection', '\x1b[B\r'], ['Model ID', '\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
-  assert.deepEqual(await setupChoice([], undefined, ui), main, ui.transcript());
+  assert.deepEqual(await pickSelection(undefined, ui), main, ui.transcript());
   assert.match(ui.transcript(), /OPENAI_API_KEY/);
 });
 
-test('first setup accepts no provider or model on Enter alone', async t => {
-  const { setupChoice } = await import('../scripts/models.mjs');
+test('the model picker accepts no provider or model on Enter alone', async t => {
+  const { pickSelection } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [['Provider connection', '\r']]);
-  assert.equal(await setupChoice([], undefined, ui), null);
+  assert.equal(await pickSelection(undefined, ui), null);
 });
 
 test('picker saves an exact model ID when provider discovery lacks credentials', async t => {
@@ -151,4 +151,90 @@ test('conversational control surfaces unsupported providers without replacing th
     selection: { provider: 'uninstalled-provider', model: main.model, reasoning: 'medium' } });
   assert.throws(() => tool.execute(input), /has no installed Jobber model adapter/);
   assert.deepEqual(show(home), before);
+});
+
+test('setup reviews a ChatGPT plan without an API key and identifies a separate quick review override', t => {
+  const home = installation(t);
+  const env = { JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external', PATH: process.env.PATH };
+  function review(options) {
+    return JSON.parse(execFileSync(process.execPath, [join(appRoot, 'scripts/jobber.mjs'), 'setup', '--json',
+      '--provider', 'chatgpt', '--model', main.model, '--channel', 'terminal'], {
+      env: { ...env, ...options }, encoding: 'utf8',
+    }));
+  }
+  const plan = review();
+  assert.deepEqual(plan.missing, ['AGENT_DATA_API_KEY']);
+  assert.match(plan.notices.join(' '), /npm run models -- login/);
+  assert.deepEqual(plan.models.quick, plan.models.main);
+  assert.deepEqual(plan.models.deep, plan.models.main);
+  assert.equal('OPENAI_API_KEY' in plan.credentials, false);
+  const mixed = review({ JOBBER_QUICK_MODEL: switched.model });
+  assert.equal(mixed.models.quick.provider, 'openai');
+  assert.ok(mixed.missing.includes('OPENAI_API_KEY'));
+  assert.match(mixed.notices.join(' '), /JOBBER_QUICK_MODEL/);
+  assert.deepEqual(show(home).effective.main, main);
+});
+
+test('ChatGPT sign-in requires a private interactive terminal and keeps the saved choice', t => {
+  const home = installation(t);
+  const before = show(home);
+  assert.throws(() => execFileSync(process.execPath, [join(appRoot, 'scripts/jobber.mjs'), 'models', 'login'], {
+    env: { ...process.env, JOBBER_HOME: home }, encoding: 'utf8', stdio: 'pipe',
+  }), error => /private terminal.*npm run models -- login/s.test(error.stderr) && !error.stdout);
+  assert.deepEqual(show(home), before);
+});
+
+test('conversational model search reports a missing direct key and preserves the saved choice', async t => {
+  const home = installation(t);
+  const before = show(home);
+  const key = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
+  const { default: tool } = await import('../agent/tools/model_settings.ts');
+  const result = await tool.execute(tool.inputSchema.parse({ operation: 'list', provider: 'openai', search: main.model }));
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.next, /OPENAI_API_KEY.*exact model ID/);
+  assert.deepEqual(show(home), before);
+});
+
+test('setup can enter a ChatGPT ID without opening the credential store or listing the account', async t => {
+  const { pickSelection } = await import('../scripts/model-picker.mjs');
+  const ui = await pickerInputs(t, [
+    ['Provider connection', '\x1b[A\r'], ['Model ID', '\r'],
+    ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
+  ]);
+  const selection = await pickSelection(undefined, { ...ui, beforeList() {
+    assert.fail('ChatGPT exact entry does not require an API key');
+  } });
+  assert.deepEqual(selection, { ...main, provider: 'chatgpt' }, ui.transcript());
+  assert.match(ui.transcript(), /Sign in.*ChatGPT/i);
+  assert.match(ui.transcript(), /account models/i);
+});
+
+test('a Gateway speed request and context limit survive a reasoning change from a conversation', async t => {
+  const home = installation(t);
+  const cli = [join(appRoot, 'scripts/jobber.mjs'), 'models', 'set', '--role', 'main',
+    '--provider', 'gateway', '--model', first.slug];
+  execFileSync(process.execPath, [...cli, '--context-window', String(first.contextWindowTokens), '--speed', 'fast']);
+  const { default: tool } = await import('../agent/tools/model_settings.ts');
+  const choice = { provider: 'gateway', model: first.slug, reasoning: 'medium' };
+  const result = await tool.execute(tool.inputSchema.parse({ operation: 'set', role: 'main', selection: choice }));
+  assert.deepEqual(result.effective.main, { ...choice, modelContextWindowTokens: first.contextWindowTokens, speed: 'fast' });
+  assert.deepEqual(show(home).effective.quick, result.effective.main);
+  assert.deepEqual(show(home).effective.deep, result.effective.main);
+  execFileSync(process.execPath, [...cli, '--speed', 'standard']);
+  assert.equal(show(home).effective.main.speed, 'standard');
+});
+
+test('a plan review gives the private sign-in and account list actions before model selection', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-choose-plan-'));
+  const result = JSON.parse(execFileSync(process.execPath, [join(appRoot, 'scripts/jobber.mjs'), 'setup',
+    '--json', '--provider', 'chatgpt'], {
+    env: { JOBBER_HOME: home, PATH: process.env.PATH }, encoding: 'utf8',
+  }));
+  assert.ok(result.missing.includes('model'));
+  assert.match(result.notices.join(' '), /npm run models -- login/);
+  assert.match(result.notices.join(' '), /secret-tool/);
+  assert.match(result.notices.join(' '), /npm run models -- list --provider chatgpt/);
+  assert.equal('OPENAI_API_KEY' in result.credentials, false);
 });

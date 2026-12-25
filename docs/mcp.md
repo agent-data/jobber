@@ -12,13 +12,13 @@ Jobber exposes its complete agent to trusted local callers. Each conversation ha
 | Connection | What to check |
 | --- | --- |
 | [MCP](https://eve.dev/docs/channels/mcp#configure-the-channel) | Use Streamable HTTP at `/eve/v1/mcp`. Discover `agent_start`, `agent_send`, `agent_get`, `agent_update` and `agent_cancel`. See the [caller skill](../skills/jobber/SKILL.md) for following a selected message. |
-| [A2A 1.0](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/channels/a2a.mdx#configure-the-channel) | Read `/.well-known/agent-card.json` without credentials. Verify its JSONRPC interface advertises exactly the running local origin plus `/eve/v1/a2a` before sending Basic. The public, cacheable card includes skill descriptions. Keep them free of private details. Use [the A2A procedure](../skills/jobber/references/a2a.md) for tasks, questions and cancellation. |
+| [A2A 1.0](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/a2a.mdx#configure-the-channel) | Read `/.well-known/agent-card.json` without credentials. Verify its JSONRPC interface advertises exactly the running local origin plus `/eve/v1/a2a` before sending Basic. The public, cacheable card includes skill descriptions. Keep them free of private details. Use [the A2A procedure](../skills/jobber/references/a2a.md) for tasks, questions and cancellation. |
 
 Follow the MCP guides for [Claude Code](../skills/jobber-setup/references/claude-mcp.md), [Codex](../skills/jobber-setup/references/codex-mcp.md) or [OpenCode](../skills/jobber-setup/references/opencode-notifications.md). Use MCP for [OpenClaw](../skills/jobber-setup/references/openclaw.md) and [Hermes](../skills/jobber-setup/references/hermes-notifications.md) too. The [OpenClaw](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/a2a/src/outbound.ts#L58-L96) and [Hermes](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/plugins/platforms/a2a/tools.py#L49-L66) A2A clients reviewed use Bearer authentication. Other clients need verification of local access, Basic support and the selected protocol.
 
 ## Repair or remove one connection
 
-- **After restart**, check status before reconnecting. Port `0` selects an available port. A previous port can belong to another service. Refresh each affected host entry privately, reload its connection and rediscover the card or tools. Reuse the original conversation references with the same installation. Never replay an uncertain MCP submission just because the transport closed.
+- **After restart**, check status before reconnecting. Port `0` selects an available port. A previous port can belong to another service. Refresh each affected host entry privately, reload its connection and rediscover the card or tools. Reuse the original conversation references on the same release and installation. After an [upgrade](storage.md#upgrading-eve), start a new conversation if the old release is unavailable, even if the conflict is marked retryable. Never replay an uncertain MCP submission just because the transport closed.
 - **In setup**, repair or deselect only the intended connection. Review the changes, rebuild and restart. Jobber leaves clients’ private settings alone. To disconnect a host, disable or remove the matching entry in that host’s own scope. Preserve unrelated entries and recheck the remaining clients. Copies of the owner password stay valid.
 - **For updates**, [withdraw the exact receiver separately](../skills/jobber-setup/references/notifications.md). Calling Jobber grants no proactive destination. A2A push is unavailable.
 
@@ -32,7 +32,7 @@ flowchart LR
   E --> C
 ```
 
-Eve 1.11.0 supplies start, get, update and cancel. The [maintained MCP patch](../patches/MCP.md) adds ordinary follow-ups and selected reads. Use update for pending answers.
+Eve 1.27.0 supplies start, get, update and cancel. The [maintained MCP patch](../patches/MCP.md) adds ordinary follow-ups and selected reads. Use update for pending answers.
 
 ## Guidance ownership
 
@@ -78,7 +78,7 @@ In the [isolated contributor checkout](../CONTRIBUTING.md#run-the-local-checks) 
 
 The check recovered an earlier selected MCP turn after a follow-up on a new port. Repeating an A2A message with its original ID recovered the same task. A new message continued that context as a second task. These observations cover settled turns. Test live answers, approvals, sign-in and actual host removal separately with permission.
 
-For the built service, [the managed restart check](../CONTRIBUTING.md#check-a-managed-restart) uses the [MCP client](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect) to [list tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools) and reads the [Eve 1.11 Agent Card](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/a2a/agent-card.ts#L65-L90). It checks every selected name against live status and queries each shared interface once per launch. A local restart recovered both interfaces at the new address while caller delivery stayed `not established`. This checks discovery without registering a host or requesting inference.
+For the built service, [the managed restart check](../CONTRIBUTING.md#check-a-managed-restart) uses the [MCP client](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect) to [list tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools) and reads the [Eve 1.27 Agent Card](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/a2a/agent-card.ts#L65-L90). It checks every selected name against live status and queries each shared interface once per launch. A local restart recovered both interfaces at the new address while caller delivery stayed `not established`. This checks discovery without registering a host or requesting inference.
 
 ## Caller skill and limits
 

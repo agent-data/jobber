@@ -33,8 +33,8 @@ type Update = z.infer<typeof updateSchema>;
 
 // Only explain a native no-op after dispatch. No matching admission for an
 // addressed message is a failure. Recheck on upgrades, including Telegram's
-// substring mention and reply-to-any-bot behavior in Eve 1.11.
-// https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/telegram/defaults.ts#L169-L204
+// substring mention and reply-to-any-bot behavior in Eve 1.27.
+// https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/telegram/defaults.ts#L169-L204
 function nativeSkip(update: Update, username: string) {
   const item = update.message;
   if (!item) return update.callback_query?.data?.startsWith('eve:') ? 'unconfirmed' : 'unsupported_action';

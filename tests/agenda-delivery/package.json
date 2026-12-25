@@ -1,1 +1,18 @@
-{"name":"jobber-agenda-delivery-qualification","version":"0.0.0","private":true,"type":"module","dependencies":{"eve":"1.11.0","agenda":"6.2.8","@agendajs/postgres-backend":"3.0.8","zod":"4.6.7","@ai-sdk/openai":"4.0.117"},"devDependencies":{"@types/node":"26.6.11","typescript":"7.0.2"}}
+{
+  "name": "jobber-agenda-delivery-qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "eve": "1.27.0",
+    "agenda": "6.2.8",
+    "@agendajs/postgres-backend": "3.0.8",
+    "zod": "4.6.7",
+    "@ai-sdk/openai": "4.0.133",
+    "ai": "7.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

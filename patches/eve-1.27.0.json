@@ -1,0 +1,18 @@
+{
+  "version": "1.27.0",
+  "patch": "distribution/eve+1.27.0.patch",
+  "patchSha256": "3028dd843a242ade64f0d4bd9521172da9d2651f2772c7ee49eee2b2c6a6f00f",
+  "files": {
+    "dist/src/channel/route-args.js": "446a2b8bfcabcc685b5ba5c1e5053e43ca39396556fedcdf09b26e5af3614620",
+    "dist/src/channel/routes.d.ts": "96afeb5f8e0aeabf33486d1328215806208132819313b892eaef3d03ccf723ec",
+    "dist/src/channels/mcp/index.d.ts": "317753dee3cd9e58d861cd10912c541de6740dbc91fe01ba2db9c7a4f82b73c2",
+    "dist/src/channels/mcp/index.js": "2f6a0d295de6d1956db9d22a8156354a8b7bdf257ccef839e701465ff59f8a7c",
+    "dist/src/channels/mcp/resources.js": "0df1a3cc744578a22c2ba7fa56698e5862e1c65680cbefcbb6fb872dff4b74a7",
+    "dist/src/definitions/authoring/channel.d.ts": "ccff06ca27285ead5cfa57c632cd979482bfe7d955efaf29bf0c560d0f673151",
+    "dist/src/hosts/runtime/channel-route.js": "15a5050e7c71a32b17fd5046bfe00d209878719a56099f1857cbdc7cbea731ff",
+    "dist/src/hosts/workflow/invocation/workflow-execution.js": "bec8ba1bd7cc60090c8d730b0970d94c1212393bb5c54fce04b89395f4690a0f",
+    "dist/src/internal/nitro/routes/channel-dispatch.js": "e1f8a88eea4b92fdec3ad594cdd7c45501a48f33baf874ed465f45d8cc43728b",
+    "dist/src/internal/nitro/routes/route-deliver-schedule.js": "b982d5a6f9b090d0fa3ddfd763410298431b71f653af14b4908de9609bb81fbf",
+    "dist/vendor/linqapp-chat-sdk-adapter.js": "9c28df5c0248bb45da4c50ba9711c61d0a26387a2164ccc1a5098a802a626e4d"
+  }
+}

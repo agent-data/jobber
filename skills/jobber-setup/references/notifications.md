@@ -20,6 +20,7 @@ For a host that owns the schedule, keep ordinary calls and replies with that hos
 
 | Receiving assistant | What to check |
 | --- | --- |
+| [Dot](dot.md) | Dot can coordinate setup on a connected computer. Jobber has no built-in delivery to Dot. Leave those updates pending. |
 | [MCP Events](mcp-events.md) consumer | Prefer an approved native subscription if the client can bind this exact chat, receive stdio push and retain its cursor. A subscription may start a model or tools. |
 | [OpenClaw](openclaw.md) | Choose a direct Gateway send or a named hook for assistant work. Its [Events plugin](https://docs.openclaw.ai/automation/mcp-events#configure-the-callback) requires a public callback. |
 | [Hermes](hermes-notifications.md) | Choose a direct route to a fixed chat or an agent route for processing. Its [Events implementation](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/tools/mcp/events.py#L1-L10) uses webhooks. Neither host’s Events path consumes Jobber’s stdio feed. |

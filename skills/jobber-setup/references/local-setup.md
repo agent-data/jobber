@@ -4,11 +4,11 @@ Run these commands at the checkout root. Keep the same checkout, private home, a
 
 ## Install dependencies
 
-Follow [Get started](../../../README.md#get-started). Use Node.js 24 or 26 with npm. Check `uv --version` for the Python package path. The standard installation needs an Apple silicon Mac with macOS 14 or later for the Python packages. Local startup and restart were checked on macOS 15.5.
+Find the [existing installation](../SKILL.md#inspect-the-installation) first. Keep `JOBBER_HOME` (default `~/.jobber`) outside the checkout. Its directory and plaintext `.env` require [owner-only access](../../../docs/storage.md#private-input). Preserve the selected Workflow directory and database. Keep the checkout private once it contains local runtime files.
 
-Run `npm ci --include=dev` in a fresh checkout. This replaces `node_modules`, installs the published SDK, and applies the eve and Linq patches. Preserve an existing compatible installation. Stop the selected service before replacing dependencies. Resolve a lock mismatch against the intended release. Use the lockfile and published packages for this revision.
+Check the operating system, architecture, Git, Node.js 24 or later on a POSIX host, npm (tested with 11) and `uv --version` for the standard Python path. Compare the [tested platforms](../../../README.md#install-the-preview) and [installation size](../../../docs/storage.md#installation-size) before downloading anything. Distinguish package compatibility from a tested launch. Allow room for the environment and caches. Retained files alone cannot predict transfer or peak disk use.
 
-By default, `JOBBER_HOME` is `~/.jobber`. Use a private directory outside the checkout. The directory and its plaintext `.env` file require owner-only access. Preserve the selected workflow directory and database. Keep the checkout private once it contains local runtime files.
+Run `npm ci --include=dev` in a fresh checkout. It [replaces dependencies](https://docs.npmjs.com/cli/v11/commands/npm-ci/#description) and [applies both patches](../../../patches/README.md#normal-installation). Keep a compatible installation. Before replacing dependencies, confirm the release and lockfile and obtain approval to stop the selected service.
 
 ## Create personal configuration
 
@@ -18,9 +18,14 @@ Review without writing.
 npm run --silent setup -- --json
 ```
 
-Inspect `status`, `missing`, `completed`, and `next`. Check `services.issue` and `services.install` when present. Read `choices` and `notices` even before model selection. Explain the [trust implications](../../../docs/channels.md#choose-connections). Have the user check `npm run status` privately before changing an existing instance. Compare the live state with `runtime`.
+Use `npm run --silent setup -- --help` for options. Keep `--json` on every review. Adding an action can change state. Supplying just provider and model without `--json` [writes contributor settings](../../../docs/storage.md#review-and-resume-setup).
 
-Ask for `openai`, `anthropic`, or `gateway`. For direct discovery, have the user enter the matching credential privately first. Set `PROVIDER` and `SEARCH_TEXT` to the user’s choices. Omit `--search` to list all options. Repeat to refresh.
+- Compare `host.checkout` and `host.home` with the intended installation. Review reports this checkout and the local runtime record. Before changing an existing installation, have the owner check `npm run status` privately. It can contact external memory. If available, `appRoot` identifies the last launch folder, even after a stop.
+- Inspect `status`, `missing`, `completed` and `next`. Read `guidance`, `choices`, `services` and `notices` before requesting credentials. Explain [who can use local tools](../../../docs/channels.md#choose-connections), where data goes and who charges for each choice. Address any `services.issue`.
+- For `chatgpt`, have the owner [sign in privately](../../../docs/model-controls.md#connect-an-eligible-chatgpt-plan) with `npm run models -- login` on this computer. Codex is optional. Without it, have the owner check access to their OS credential store. Listing account models can renew sign-in.
+- For `openai` or `anthropic`, direct API discovery needs the [matching key](#configure-credentials). For `gateway`, listing is public and usage requires a Gateway key. Check custom endpoints privately before using any key.
+
+Set `PROVIDER` and `SEARCH_TEXT` to the user’s choices. Omit `--search` to list all options. Repeat to refresh.
 
 ```sh
 npm run models -- list --provider "$PROVIDER" --search "$SEARCH_TEXT"
@@ -28,7 +33,7 @@ npm run models -- list --provider "$PROVIDER" --search "$SEARCH_TEXT"
 
 Retain the last successful list and its time if discovery fails. Offer exact entry. A listing does not prove access. For a custom direct endpoint, use the exact ID. Use a provider/model ID for Gateway.
 
-Set `MODEL_ID` to the user’s selection. Use one `--channel` for each requested connection. Set `CHANNEL` to `terminal`, `linq` (also accepts `imessage`), `telegram`, `mcp` or `a2a`. For multiple clients or accounts use distinct names, such as `--channel mcp:work --channel mcp:personal`. Keep names free of private details. Omit saved choices to preserve them. Keep both provider and model together when changing either.
+Set `MODEL_ID` to the user’s selection. Add [memory options](#choose-memory) as needed and use one `--channel` for each requested connection. Set `CHANNEL` to `terminal`, `linq` (also accepts `imessage`), `telegram`, `mcp` or `a2a`. For multiple clients or accounts use distinct names, such as `--channel mcp:work --channel mcp:personal`. Keep names free of private details. Omit saved choices to preserve them. Keep both provider and model together when changing either.
 
 ```sh
 npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --channel "$CHANNEL"
@@ -36,19 +41,21 @@ npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --ch
 
 For [Telegram](../../../docs/telegram.md#assistant-assisted-setup), include a receiving mode per bot in both review and apply, or leave it pending. For [Linq](linq.md), review each line and intended direct chat privately.
 
-Use `--repair ID` to revisit a saved connection or `--remove ID` to remove a selection. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Remove an assistant’s registration in its host separately. A copied owner password stays valid.
+Keep each new `--channel` and its selected receiving mode through the first approved `--apply`. Entering credentials alone leaves the selection unsaved. Use `--repair ID` to revisit a saved connection or `--remove ID` to remove a selection. Use the exact ID in `connections`. Ask separately before granting a client continuing access. For a host receiver, use [destination setup](notifications.md). Compare all retained choices and any reported removals before applying. Remove an assistant’s registration in its host separately. A copied owner password stays valid.
 
 Add `--timezone` with the selected IANA name to change the local default. An existing schedule keeps its own time zone. See [model controls](../../../docs/model-controls.md) for reasoning and context options.
 
 ## Configure credentials
 
-Give the user this command for a missing job search key. Only the user runs credential commands, in their own private terminal.
+Resolve any `manualInputs` first. Have the user follow `next` privately, then repeat the same review. Keep a custom direct API base and key together in the shell or together in Jobber’s private `.env`. For a [Hindsight operation override](../../../docs/managed-memory.md#choosing-a-connection), have the user correct the matching key or endpoint at its source. These settings bypass the credential prompt.
+
+Preparation requires a separate job search key. If missing, give the user this command. Only the user runs credential commands, in their own private terminal.
 
 ```sh
 npm run setup -- --credential AGENT_DATA_API_KEY
 ```
 
-The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For other missing inputs, replace the name with the one reported by setup. Input stays concealed at the prompt. Jobber stores it as plaintext in the private home. Use `--replace` only for an intended replacement.
+The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For other supported prompts, substitute the missing name from `credentials` after checking `manualInputs`. Input stays concealed at the prompt. Jobber stores it as plaintext in the private home. Use `--replace` only for an intended replacement.
 
 | Connection | Input name |
 | --- | --- |
@@ -64,16 +71,20 @@ Use only reported input names and presence indicators. Never read or forward the
 
 ## Choose memory
 
-- For `--memory managed`, Jobber runs Hindsight locally on CPU. Its installed provider default selects a separate generation model. A matching direct provider can reuse its key. With Gateway, add `--memory-provider openai` or `--memory-provider anthropic` for the chosen connection.
+- For `--memory managed`, Jobber runs Hindsight locally with CPU retrieval by default. Its installed provider default selects a separate generation model. Review the installed provider and model, including overrides and any billable fallback. Set `--memory-provider` to `chatgpt`, `openai` or `anthropic`, or keep a configured provider. Memory can reuse a matching public OpenAI or Anthropic key. Gateway needs a separate memory provider or external service.
 - For `--memory external`, add `--memory-url` with the existing API URL. Omit credentials, query strings, and fragments from the URL. The user supplies any service key privately. The external operator controls generation and availability.
 
 Both modes use [local PostgreSQL](../../../docs/storage.md) for schedules. Setup inspects the existing environment. For a new environment, it uses uv with Python 3.12. The managed packages are `hindsight-api==1.3.1` and `pg0-embedded==0.18.1`. External memory needs only pg0. A compatible `PG0_EXECUTABLE` can supply it independently.
 
 For an existing Python installation, set `JOBBER_HINDSIGHT_PYTHON` to its Python executable before review. Setup leaves custom installations intact. See [managed generation](../../../docs/managed-memory.md) for credential precedence and overrides.
 
+**For managed ChatGPT memory**, finish any [Eve sign-in](../../../docs/model-controls.md#connect-an-eligible-chatgpt-plan) first. After preparation, have the owner accept the wizard’s separate Hindsight prompt or run `npm run setup -- --memory-login` alone in their own terminal. Use the same computer, OS account, checkout, private home and environment. Wait for confirmation of [both sign-in and plan permission](../../../docs/managed-memory.md#sign-in-to-chatgpt-for-memory).
+
+If interrupted, repeat only that command. It checks existing permission first, skips a completed login and leaves installation and pairing intact. Passive review can still show sign-in guidance because it leaves authorization unchecked. If a configured alternative can handle memory, explain its data access and possible charges. Restart a running service after repair with the owner’s approval.
+
 ## Prepare the installation
 
-When `status` is `review`, review the choices, downloads, and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). Repeat the review command with the same options and `--apply`. This saves settings and introduces editable `notification-preferences.md` in the workspace. Preserve edits and deliberate empty files.
+If resuming a pending memory sign-in, follow the [private sign-in step](#choose-memory) directly. To save changes when `status` is `review`, confirm the choices, downloads and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). Repeat the review command with the same options and `--apply`. This can check external accounts. It saves settings and adds an editable `notification-preferences.md` file in the workspace if missing. Preserve edits and deliberate empty files.
 
 If setup identifies custom destinations, let the user check them privately. Include `--accept-endpoints` with both preparation and startup only after explicit approval.
 
@@ -82,22 +93,27 @@ If setup identifies custom destinations, let the user check them privately. Incl
 | `needs-input` | Resolve the named inputs. Repeat the review with the intended choices. |
 | `needs-confirmation` | Check the reported destinations before allowing access. |
 | `stop-required` | Identify the running instance. Stop it with `npm run stop` after approval. |
-| `needs-install` | Review the listed downloads. For approved installation, use the reported continuation command. It reuses completed edits. |
+| `needs-install` | Review the listed downloads. After approval, use the reported `--apply --install` command including any connection options. It reuses saved choices and compatible software. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |
 | `needs-preparation` | Review again and finish preparation before startup. |
+| `needs-memory-login` | Complete [private memory sign-in](#choose-memory). Keep completed installation and pairing. |
 | `prepared` | Check memory, credentials and each connection’s next action. Optional lines or bots can still be pending. |
 
-Once setup saves the choices, `npm run --silent setup -- --json --apply` reuses them. First startup can also download PostgreSQL and memory model files. Explain disk, RAM, network, and provider costs before continuing.
+After interruption, [review again](#create-personal-configuration). `completed` covers the current command. Reuse saved choices and repeat unsaved options. Check [uncertain registrations](../../../docs/linq.md#listener-ownership) before retrying. Keep progress on stderr separate from the JSON result.
+
+On first start, pg0 [extracts bundled PostgreSQL](../../../docs/storage.md#installation-size). Managed Hindsight may download retrieval models. Explain disk, RAM, network and provider costs before continuing.
 
 ## Start and check Jobber
 
-With approval, build and start from saved settings in one operation.
+After separate approval, build and start from saved settings. Starting can resume scheduled work and pending deliveries. Include `--accept-endpoints` if required and approved for this step.
 
 ```sh
 npm run --silent setup -- --json --start
 ```
 
-Check `status` for `ready` and `heartbeatVerified` for `true`. Inspect `connections` and `destinations` separately. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
+Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connections` individually. The `destinations` list covers assistant receivers. Direct chats can receive updates even with an empty list. A pending optional listener can coexist with a healthy scheduler. Ask the user to check live status privately with `npm run status`. Check `dailyWakeUp` for the actual state, time zone, and next run. A verified heartbeat can be paused or deliberately removed. If first creation failed, follow [missing preference recovery](daily-wake-up.md#notification-guidance). Keep detailed status, diagnostics, and registration records private.
+
+Check [model readiness](../../../docs/model-controls.md#check-a-model-or-repair-a-blocked-choice) during review and after startup. In `modelReadiness`, check `main` (including scheduled work), `deep` and `quick` for this checkout. Before the first build, expect `pending-build` for main and deep. Follow the affected role’s `next` action. Resolving a model or creating the quick review adapter leaves account access and actual inference unverified.
 
 Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Give the user the [next step for each connection](../../../README.md#conversation-channels). Use the current [MCP or A2A address](../../../docs/mcp.md#connect-a-trusted-assistant) after every restart.
 

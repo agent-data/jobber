@@ -23,7 +23,7 @@ export function terminalOptions(operation, args) {
   process.exitCode = 1;
 }
 
-// Eve 1.11.0's bin entry exports the same bootstrap it runs as a subprocess.
+// Eve 1.27.0's bin entry exports the same bootstrap it runs as a subprocess.
 // Supply Basic auth in memory so neither ps nor spawn diagnostics include it.
 export async function operateTerminal(operation, options, baseUrl, authorization, main) {
   const runEveCli = async argv => (await import('../node_modules/eve/bin/eve.js')).runEveCli(argv);

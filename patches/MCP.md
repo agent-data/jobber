@@ -1,6 +1,6 @@
 # Native MCP continuation
 
-Jobber uses eve 1.11.0 with the maintained scheduling and MCP patch. Its authored
+Jobber uses eve 1.27.0 with the maintained scheduling and MCP patch. Its authored
 `agent/channels/mcp.ts` publishes the full agent at `/eve/v1/mcp`, with the existing
 launcher-managed Basic credential and stable `jobber-local` owner. Native MCP keeps
 raw tools and runtime skills unpublished by default.
@@ -44,20 +44,20 @@ messages. Neither operation accepts a delivery selector.
 
 ## Contracts and implementation evidence
 
-The source patch targets upstream `4086132dfefa40f8dab5657af7ccd7f6f6015f8d`.
+The source patch targets upstream `bd0675e1ea9dce68eddf63a6c2763963d7da9b9c`.
 The official [MCP channel](https://eve.dev/docs/channels/mcp),
-[fixed session contract](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/session.ts),
-[route admission receipt](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/route-args.ts),
-and [owned invocation lookup](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/hosts/workflow/invocation/owned-run.ts)
+[fixed session contract](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channel/session.ts),
+[route admission receipt](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channel/route-args.ts),
+and [owned invocation lookup](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/hosts/workflow/invocation/owned-run.ts)
 justify extending the native interface without another session framework.
 [MCP stateful tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#stateful-tools)
 provide the explicit application-handle pattern, independent of transport lifetime.
 
-The pinned [delivery/turn contract](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/concepts/sessions-runs-and-streaming.md)
+The pinned [delivery/turn contract](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/concepts/sessions-runs-and-streaming.md)
 explicitly establishes unobserved ambiguity and resumed turns. Native
-[waiting/activity selectors](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/ui-selectors.ts)
-and [ownership](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/tree.ts)
-supply turn/task scope. The [existing invocation](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts)
+[waiting/activity selectors](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-projection/ui-selectors.ts)
+and [ownership](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-projection/tree.ts)
+supply turn/task scope. The [existing invocation](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/hosts/workflow/invocation/workflow-execution.ts)
 remains the unselected read/update/cancel owner. The separate selected projection
 avoids changing legacy callers. It duplicates some result-to-wire mapping to keep
 that compatibility boundary explicit.
@@ -84,10 +84,10 @@ batch blocks selected questions, the selected result stays working and directs t
 caller to read current conversation input without a delivery selector. The caller
 resolves that input and resumes following the original delivery.
 
-These choices follow the pinned [waiting selector](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/ui-selectors.ts),
-[batch grouping](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/ui-selectors.ts),
+These choices follow the pinned [waiting selector](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-projection/ui-selectors.ts),
+[batch grouping](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-projection/ui-selectors.ts),
 and the unchanged invocation update owner linked above. Native
-[relay ownership](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/harness/session-machine/transitions.ts)
+[relay ownership](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/harness/session-machine/transitions.ts)
 permits requests after the serving call settles while its task remains running.
 Thus a current batch is not necessarily part of the selected turn. Reusing the
 native batch keeps validation and replay semantics aligned without a second queue.
@@ -98,15 +98,15 @@ share a defined event-line position and the turn has no explicit ending cause.
 The native error retains its code, message, hint, and support identifier through
 the existing public mapper. Earlier terminal outcomes retain their own result.
 
-The [session failure contract](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-events/families/session.ts)
-and [cascade](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/harness/session-machine/cascade.ts)
-establish that closure relationship. [Cancelled turn facts](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/harness/session-machine/cascade.ts)
-share a [line](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-lines.ts)
-with the terminal session fact. [Folding](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/protocol/session-projection/fold.ts)
+The [session failure contract](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-events/families/session.ts)
+and [cascade](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/harness/session-machine/cascade.ts)
+establish that closure relationship. [Cancelled turn facts](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/harness/session-machine/cascade.ts)
+share a [line](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-lines.ts)
+with the terminal session fact. [Folding](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/protocol/session-projection/fold.ts)
 preserves an earlier settlement. A matching session cause alone is insufficient:
-[finalization](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/session/finalization.ts)
+[finalization](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/execution/session/finalization.ts)
 can name an already settled latest turn. Requiring a turn cause would also lose
-[stranded-session failures](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/hosts/workflow/session-inbox/end-stranded-session.ts),
+[stranded-session failures](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/hosts/workflow/session-inbox/end-stranded-session.ts),
 whose native cause can be a policy or reset delivery.
 
 These are verified source contracts, not observed conversation results. The
@@ -123,9 +123,6 @@ The [no-model contract fixture](../tests/mcp-contract/README.md) observes real n
 HTTP discovery and schema validation. The unchanged package exposes four tools;
 the installed generated patch exposes five. Exact source/native package deltas and
 installation hashes are recorded with the maintained patch. The scheduling extension is rebased and qualified alongside this MCP extension.
-The 1.11 rebase follows moved source modules and retains native ownership selectors.
+The [MCP execution factory](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/mcp/index.ts#L508-L535) supplies the route’s fixed-session attachment function through the workflow host. The request determines both agent and owner on each lookup. Follow the [wire schema](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/mcp/index.ts#L774-L835) for sign-ins. A pending sign-in appears under `input_required`.
 
-Package/type/build/schema checks do **not** qualify conversations, selected results,
-questions, sign-in resumption, steering/queueing, cancellation, restarts, client
-compatibility, or task failures. Those require a live client session
-with the caller skill loaded.
+A local client [check](../tests/trusted-callers.mjs) admitted two messages to the same invocation across restart, returned distinct turn IDs and recovered an earlier selected result. A hook cancelled each turn before inference. [Upgrading Eve](../docs/storage.md#upgrading-eve) can leave the old invocation readable but unable to continue. Neither check establishes selected answers, live steering or queueing, input resumption, external client compatibility or task failures.

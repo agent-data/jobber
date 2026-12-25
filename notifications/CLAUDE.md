@@ -2,12 +2,12 @@
 
 This adapter is a separate local stdio MCP server. Ordinary Jobber conversation
 remains on the existing authenticated HTTP MCP endpoint with its five agent tools.
-The Channels connection uses `@modelcontextprotocol/sdk` **1.29.0**, whose latest
+The Channels connection uses `@modelcontextprotocol/sdk` **1.32.3**, whose latest
 protocol is `2025-11-25`. It does not change the HTTP endpoint or globally change
 Claude's negotiation settings. Claude's v2 client cannot register Channels on
 `2026-07-28`; a server without that revision uses the earlier handshake.
 [Claude protocol compatibility](https://code.claude.com/docs/en/mcp#push-messages-with-channels),
-[pinned SDK versions](https://github.com/modelcontextprotocol/typescript-sdk/blob/v1.29.0/src/types.ts#L3-L5).
+[supported protocol versions](https://github.com/modelcontextprotocol/typescript-sdk/blob/430ae35504035ccc309a7d199c74a12c20dd2962/src/types.ts#L50-L52).
 
 ## Ownership and startup
 
@@ -36,7 +36,7 @@ Anthropic's documented shape. `meta` contains identifier-only keys and string va
 The content remains the original authored message. Saved findings and originating
 session provenance remain metadata, not arbitrary MCP invocation references.
 [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#initialization),
-[SDK callback](https://github.com/modelcontextprotocol/typescript-sdk/blob/v1.29.0/src/server/index.ts#L136-L152),
+[SDK callback](https://github.com/modelcontextprotocol/typescript-sdk/blob/430ae35504035ccc309a7d199c74a12c20dd2962/src/server/index.ts#L136-L152),
 [notification shape](https://code.claude.com/docs/en/channels-reference#notification-format).
 
 ## Persistence, replay and confirmation
@@ -79,12 +79,15 @@ receipt. The ordinary `get_notification` result exposes that evidence and its ti
 [Channels reply tools](https://code.claude.com/docs/en/channels-reference#expose-a-reply-tool),
 [MCP tool error and annotation contracts](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
-The SDK waits for stdio backpressure to drain. Job cancellation or connection shutdown
+The SDK [closes the transport](https://github.com/modelcontextprotocol/typescript-sdk/blob/430ae35504035ccc309a7d199c74a12c20dd2962/src/server/stdio.ts#L37-L44)
+if its [pending input buffer exceeds 10 MiB](https://github.com/modelcontextprotocol/typescript-sdk/blob/430ae35504035ccc309a7d199c74a12c20dd2962/src/shared/stdio.ts#L3-L22).
+This limit applies to incoming client data. For outgoing updates, the SDK waits for stdout to drain.
+Job cancellation or connection shutdown
 interrupts this wait through Node's native AbortSignal APIs, then retains uncertainty.
 The caller stops its owned pg-boss worker, closes MCP, and closes its database pool.
 No independent delivery deadline is imposed. Interrupted transport does not undo bytes
 already written. Process EOF and signals are lifecycle events, not delivery receipts.
-[SDK stdio implementation](https://github.com/modelcontextprotocol/typescript-sdk/blob/v1.29.0/src/server/stdio.ts#L58-L82),
+[SDK stdio implementation](https://github.com/modelcontextprotocol/typescript-sdk/blob/430ae35504035ccc309a7d199c74a12c20dd2962/src/server/stdio.ts#L98-L107),
 [Node abort listener disposal](https://nodejs.org/api/events.html#eventsaddabortlistenersignal-listener),
 [Node combined signals](https://nodejs.org/api/globals.html#static-method-abortsignalanysignals),
 [pg-boss owned worker shutdown](https://pgboss.io/api/workers#offworkname-options).
@@ -99,7 +102,7 @@ to a two-second polling interval while the receiver is open. The scheduler's exi
 recovery cadence remains separately configurable. Claude model work can cost money
 when it processes an event; the adapter itself makes no model call.
 
-Focused checks use real Eve tool calls, PostgreSQL 18.7, pg-boss 12.41.0 and SDK 1.29.0.
+[Protocol checks](../tests/claude-channel/README.md) used real Eve tool calls, PostgreSQL 18.7, pg-boss 12.41.0 and SDK 1.32.3.
 They observed exact original replay, uncertainty before confirmation, matching
 confirmation, idempotent confirmation and no replay after confirmation. The test client
 identifies itself as `jobber-native-sdk-check`, not Claude. Configuration checks ran

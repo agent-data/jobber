@@ -1,11 +1,11 @@
 import { defineHook } from 'eve/hooks';
 import { pinTurnModels } from '../lib/models';
-import { publicBase } from '../../models/direct-endpoints.mjs';
+import { privateInput, publicBase } from '../../models/direct-endpoints.mjs';
 import type { ModelSelection } from '../../models/settings.mjs';
 
 function route(selection: ModelSelection) {
   const { provider, model, modelContextWindowTokens } = selection;
-  const direct = ['openai', 'anthropic'].includes(provider) && publicBase(provider, process.env[provider.toUpperCase() + '_BASE_URL']);
+  const direct = ['openai', 'anthropic'].includes(provider) && publicBase(provider, privateInput(provider.toUpperCase() + '_BASE_URL'));
   return { provider, model, direct, ...(modelContextWindowTokens ? { modelContextWindowTokens } : {}) };
 }
 

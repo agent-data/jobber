@@ -1,8 +1,23 @@
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { publicBase } from '../models/direct-endpoints.mjs';
+import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { platformEnvironment } from './service-environment.mjs';
+
+export const memoryLoginCommand = 'npm run setup -- --memory-login';
+export const memoryPlan = 'Hindsight uses a separate ChatGPT sign-in and plan permission for background memory generation. ' +
+  'After preparation, run ' + memoryLoginCommand + ' in your private terminal.';
+
+// The managed server binds this address. External Hindsight keeps its
+// operator's URL. Node removes default ports: https://nodejs.org/api/url.html#urlport
+export function managedPort(endpoint) {
+  if (endpoint.port === '0' || endpoint.origin !== `http://127.0.0.1:${endpoint.port}` || endpoint.pathname !== '/') {
+    const override = process.env.HINDSIGHT_API_URL ? 'Correct or unset HINDSIGHT_API_URL first. ' : '';
+    throw new Error('Managed Hindsight serves http://127.0.0.1:PORT. Choose a fixed port from 1 to 65535 other than 80. ' + override +
+      'Review with --memory managed --memory-url http://127.0.0.1:8888 or use --memory external for an existing service.');
+  }
+  return Number(endpoint.port);
+}
 
 const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
 
@@ -11,6 +26,7 @@ const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
 export function generationRoute(provider, processKeys) {
   const route = new Set();
   const endpoints = new Set();
+  const shellInputs = new Set();
   function check(prefix, parent, resetOnProvider = false) {
     const target = prefix + 'PROVIDER';
     const base = prefix + 'BASE_URL';
@@ -24,8 +40,14 @@ export function generationRoute(provider, processKeys) {
     // The build digest below still covers every configured route setting.
     // Inheritance and provider resets: ../docs/managed-memory.md
     const effective = endpoint ?? sdk;
-    if (effective && process.env[effective] && !publicBase(connection.toLowerCase(), process.env[effective]))
+    if (effective && privateInput(effective) && !publicBase(connection.toLowerCase(), privateInput(effective)))
       endpoints.add(effective);
+    // Private entry writes only to .env. Use the same inheritance decision
+    // to identify keys that would then conflict with a shell override.
+    if ([target, base, effective, key].some(name => processKeys.has(name))) {
+      shellInputs.add(key);
+      shellInputs.add(base);
+    }
     if (processKeys.has(target)) {
       for (const name of [base, key, prefix + 'MODEL']) {
         if (process.env[name] && !processKeys.has(name))
@@ -34,7 +56,7 @@ export function generationRoute(provider, processKeys) {
     }
     if (prefix !== 'HINDSIGHT_API_LLM_' && process.env[target]) route.add(target);
     for (const name of new Set([base, endpoint ?? sdk])) {
-      if (!name || process.env[name] === undefined) continue;
+      if (!name || privateInput(name) === undefined) continue;
       route.add(name);
       if (process.env[key] && processKeys.has(name) !== processKeys.has(key)) {
         throw new Error(`Set ${name} and ${key} together in the same private environment or remove the stale assignment.`);
@@ -54,8 +76,8 @@ export function generationRoute(provider, processKeys) {
     if (member) check(member[1]);
   }
   // Compare managed routes across builds without persisting private URLs or keys.
-  const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, process.env[name]]))) : undefined;
-  return { digest, endpoints: [...endpoints] };
+  const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, privateInput(name)]))) : undefined;
+  return { digest, endpoints: [...endpoints], shellInputs };
 }
 
 function generationKey(provider) {
@@ -63,7 +85,7 @@ function generationKey(provider) {
   const direct = provider.toLowerCase();
   if (direct !== 'anthropic' && direct !== 'openai') return;
   if (!publicBase(direct, process.env.HINDSIGHT_API_LLM_BASE_URL) ||
-      !publicBase(direct, process.env[direct.toUpperCase() + '_BASE_URL'])) return;
+      !publicBase(direct, privateInput(direct.toUpperCase() + '_BASE_URL'))) return;
   return direct.toUpperCase() + '_API_KEY';
 }
 
@@ -72,14 +94,13 @@ export function generationEnvironment({ provider, model, reasoning }) {
   const key = generationKey(provider);
   const memory = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(HINDSIGHT_API_|HF_|TRANSFORMERS_|TOKENIZERS_|TORCH_|OMP_|MKL_|UV_CACHE_DIR$|OPENAI_BASE_URL$|ANTHROPIC_BASE_URL$)/.test(name)));
-  return { ...platformEnvironment(), ...memory, PYTHON_DOTENV_DISABLED: '1', HINDSIGHT_API_SKIP_LLM_VERIFICATION: 'true',
+  return { ...platformEnvironment(), ...memory, OPENAI_BASE_URL: privateInput('OPENAI_BASE_URL'), PYTHON_DOTENV_DISABLED: '1', HINDSIGHT_API_SKIP_LLM_VERIFICATION: 'true',
     HINDSIGHT_API_LLM_PROVIDER: provider, HINDSIGHT_API_LLM_MODEL: model, HINDSIGHT_API_LLM_REASONING_EFFORT: reasoning,
     [dedicated]: key && process.env[key] };
 }
 
 function authentication(info) {
-  if (info.provider.toLowerCase() === 'chatgpt')
-    return 'Check hindsight-admin chatgpt status. If needed, run hindsight-admin chatgpt login and allow plan usage. Eve sign-in is separate.';
+  if (info.provider.toLowerCase() === 'chatgpt') return '';
   if (!info.needsKey) return 'Check the memory provider’s own authentication settings.';
   const key = generationKey(info.provider);
   if (key && process.env[key]?.trim()) return `Credential present in ${key}.`;
@@ -108,6 +129,20 @@ export function checkManagedLaunch(hindsight) {
   const info = readManagedGeneration(hindsight);
   if (info.missing.length) throw new Error('Configure matching memory settings before starting: ' + info.missing.join(', '));
   if (info.needsKey && !info.hasKey) throw new Error(authentication(info));
+  return info.chatgpt;
+}
+
+// Readiness probes only test database connectivity. Avoid the billable LLM
+// health probe and private admin output here. See docs/managed-memory.md.
+export function memoryReadiness(saved, launched) {
+  const mode = launched?.mode ?? process.env.JOBBER_HINDSIGHT_MODE ?? saved?.hindsight?.mode ?? 'managed';
+  const provider = launched ? launched.configuration?.provider : process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved?.hindsight?.provider;
+  const knownPlan = launched?.chatgpt || provider?.toLowerCase() === 'chatgpt';
+  const next = mode === 'external' ? 'Check generation access with the external Hindsight operator.'
+    : launched?.chatgpt === false ? 'Check generation access with the configured memory provider.'
+    : (knownPlan ? 'Check Hindsight sign-in and plan permission' : 'If memory uses ChatGPT, check sign-in and plan permission') +
+      ' privately with ' + memoryLoginCommand + '. Restart Jobber after repair.';
+  return { source: launched ? 'launch' : 'settings', mode, authorization: 'unverified', generation: 'unverified', next };
 }
 
 export function memorySetup(hindsight, main) {
@@ -119,9 +154,11 @@ export function memorySetup(hindsight, main) {
     hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
     authentication(info),
     ...info.overrides,
+    info.chatgpt ? memoryPlan : '',
+    info.chatgpt && !info.chatgptRequired ? 'Configured alternatives can receive memory content and charge separately.' : '',
     info.missing.length ? 'Before starting, configure matching ' + info.missing.join(', ') + '.' : '',
     'Access and inference are unverified.',
   ].filter(Boolean).join(' ');
-  return { provider, model: info.model, message,
+  return { provider, model: info.model, message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? generationKey(provider) ?? dedicated : undefined, missing: info.missing };
 }

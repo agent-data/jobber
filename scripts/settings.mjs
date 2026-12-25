@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { directBases, publicBase } from '../models/direct-endpoints.mjs';
-import { generationRoute, memorySetup } from './managed-memory.mjs';
+import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { generationRoute, managedPort, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
 import { modelDefaults, modelsFromSettings, updateSettings, validateModelSettings } from '../models/settings.mjs';
@@ -14,7 +14,8 @@ export const envPath = join(home, '.env');
 const processKeys = new Set(Object.keys(process.env));
 export const fromShell = key => processKeys.has(key);
 if (existsSync(envPath)) process.loadEnvFile(envPath);
-// Native Eve 1.11 and Linq clients use default fetch. Keep authenticated
+configureOpenAI();
+// Native Eve 1.27 and Linq clients use default fetch. Keep authenticated
 // supervisor calls and inherited child traffic to Jobber on the Mac.
 // https://nodejs.org/api/http.html#built-in-proxy-support
 const bypass = process.env.no_proxy ?? process.env.NO_PROXY ?? '';
@@ -22,6 +23,31 @@ const hosts = bypass.split(/[,\s]+/);
 const local = hosts.includes('*') || hosts.includes('127.0.0.1') ? bypass : [bypass, '127.0.0.1'].filter(Boolean).join(',');
 process.env.no_proxy = process.env.NO_PROXY = local;
 process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== undefined);
+
+// Check the original pair, including a custom OpenAI pair isolated from
+// Eve's account transport. A private prompt always writes to the file.
+export function directKeyIssue(key) {
+  const provider = Object.keys(directBases).find(name => key === name.toUpperCase() + '_API_KEY');
+  if (!provider) return;
+  const base = provider.toUpperCase() + '_BASE_URL';
+  if (!publicBase(provider, privateInput(base)) && fromShell(key) !== fromShell(base))
+    return `Set ${base} and ${key} together in the same private environment. Supply both in your shell or remove both shell overrides and use Jobber’s private .env. Then repeat your review.`;
+}
+
+export function memoryInputIssue(name, shellInputs) {
+  const dedicated = name === 'HINDSIGHT_API_LLM_API_KEY';
+  if (!dedicated && !/^HINDSIGHT_API_(?:(?:RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_LLM|VLM)_(?:API_KEY|BASE_URL)$/.test(name)) return;
+  if (!shellInputs) {
+    // Standalone private entry has no setup proposal. Consult saved routes only.
+    const saved = readSettingsFile();
+    const provider = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider ?? saved.models?.main?.provider ?? '';
+    shellInputs = generationRoute(provider, processKeys).shellInputs;
+  }
+  const shell = shellInputs.has(name);
+  if (dedicated && !shell) return;
+  const source = shell ? 'your shell' : 'Jobber’s private .env';
+  return `Set ${name} in ${source}. Keep the matching provider, endpoint and key together in the same private environment or remove the override. Repeat the review with the same choices.`;
+}
 
 // Eve loads project files after Jobber has resolved the process and private
 // environment. Protect the absence of a quick override and each direct key’s
@@ -31,16 +57,23 @@ export function eveEnvironment() {
     !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
   // Eve protects even an empty inherited value from project files. The Find
   // client omits an empty base so SDK 0.3.0 supplies its own default.
-  // https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/internal/development-environment.ts#L144-L168
+  // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117
   env.AGENT_DATA_BASE_URL ??= '';
+  Object.assign(env, openAIEnvironment());
   for (const [provider, standard] of Object.entries(directBases)) {
     const key = provider.toUpperCase() + '_API_KEY';
     const base = provider.toUpperCase() + '_BASE_URL';
     if (!env[key]) continue;
-    if (!publicBase(provider, env[base]) && processKeys.has(key) !== processKeys.has(base))
-      throw new Error(`Set ${base} and ${key} together in the same private environment before launching Jobber.`);
+    const issue = directKeyIssue(key);
+    if (issue) throw new Error(issue);
     env[base] ??= standard;
   }
+  // Pin absent values too. Eve can reload project files after launch.
+  const custom = !publicBase('openai', env.OPENAI_BASE_URL);
+  env.JOBBER_OPENAI_BASE_URL = custom ? env.OPENAI_BASE_URL : '';
+  env.JOBBER_OPENAI_API_KEY = custom ? env.OPENAI_API_KEY ?? '' : '';
+  env.OPENAI_BASE_URL = directBases.openai;
+  env.OPENAI_API_KEY = custom ? '' : env.OPENAI_API_KEY ?? '';
   return env;
 }
 
@@ -108,14 +141,20 @@ export function readSettingsFile() {
   return saved;
 }
 
-export function savedMain() {
-  return readSettingsFile().models?.main;
+export function settings(saved = readSettingsFile()) {
+  return resolveSettings(saved, false);
 }
 
-export function settings(saved = readSettingsFile()) {
+// A first review needs the actual path, environment overrides and service
+// prerequisites before the owner chooses a model. Build and start stay strict.
+export function previewSettings(candidate) {
+  return resolveSettings(candidate, true);
+}
+
+function resolveSettings(saved, preview) {
   const values = defaults();
   validateSettingPaths(saved, { ...values, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
-  Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
+  if (!preview || saved.models?.main) Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
   const sources = {};
   for (const [path, envName] of Object.entries(overrides)) {
     const parts = path.split('.');
@@ -139,6 +178,9 @@ export function settings(saved = readSettingsFile()) {
         value = value === 'true';
       }
     }
+    // An unresolved host zone is a setup question. An explicit override
+    // still has to be valid. https://nodejs.org/api/cli.html#tz
+    if (preview && path === 'scheduling.timezone' && source === 'default' && !value) continue;
     // Optional generation settings have no bundled provider or model.
     if (target[field] === undefined && value === undefined) continue;
     const expected = target[field] === undefined ? 'string' : typeof target[field];
@@ -146,17 +188,25 @@ export function settings(saved = readSettingsFile()) {
     target[field] = value;
     sources[path] = source;
   }
-  try { new URL(values.hindsight.url); } catch (error) { throw new Error(`${sources['hindsight.url']}: hindsight.url must be a complete URL.`, { cause: error }); }
-  try { new Intl.DateTimeFormat('en', { timeZone: values.scheduling.timezone }); }
+  let address;
+  try { address = new URL(values.hindsight.url); } catch (error) { throw new Error(`${sources['hindsight.url']}: hindsight.url must be a complete URL.`, { cause: error }); }
+  try { if (values.scheduling.timezone) new Intl.DateTimeFormat('en', { timeZone: values.scheduling.timezone }); }
   catch (error) { throw new Error('Set scheduling.timezone in config.json or JOBBER_TIMEZONE to your IANA timezone before building Jobber.', { cause: error }); }
   if (!Number.isInteger(values.runtime.port) || values.runtime.port < 0 || values.runtime.port > 65535) throw new Error('runtime.port must be a TCP port (0–65535; 0 selects an available port).');
   if (!['managed', 'external'].includes(values.hindsight.mode)) throw new Error('hindsight.mode must be managed (Jobber starts it) or external (you manage it).');
   const { hindsight } = values;
+  if ((preview || hindsight.mode === 'managed') &&
+      (!['http:', 'https:'].includes(address.protocol) || address.username || address.password || address.search || address.hash))
+    throw new Error('Use an HTTP or HTTPS Hindsight API URL without credentials, query or fragment. Supply HINDSIGHT_API_KEY privately.');
+  if (hindsight.mode === 'managed') {
+    managedPort(address);
+    hindsight.url = address.origin;
+  }
   if (hindsight.mode === 'managed' && saved.hindsight?.model && !hindsight.provider) {
     throw new Error('Confirm hindsight.provider for the existing memory model in config.json or set HINDSIGHT_API_LLM_PROVIDER.');
   }
-  const generation = hindsight.mode === 'managed'
-    ? generationRoute(hindsight.provider ?? values.models.main.provider, processKeys) : undefined;
+  const provider = hindsight.provider ?? values.models.main?.provider;
+  const generation = hindsight.mode === 'managed' && provider ? generationRoute(provider, processKeys) : undefined;
   if (generation) hindsight.generationRoute = generation.digest;
   if (hindsight.mode === 'managed' && saved.hindsight?.provider && saved.hindsight.provider !== hindsight.provider) {
     if (saved.hindsight.model && !process.env.HINDSIGHT_API_LLM_MODEL) {
@@ -188,7 +238,7 @@ export function settings(saved = readSettingsFile()) {
     }
   }
   sources.linq = saved.linq === undefined ? 'default' : configPath;
-  return { values, sources, generationEndpoints: generation?.endpoints ?? [] };
+  return { values, sources, generationEndpoints: generation?.endpoints ?? [], generationShellInputs: generation?.shellInputs };
 }
 
 // Merge deliberate edits into the current saved document. A change of
@@ -201,6 +251,7 @@ export function setupCandidate(saved, selection, edits = {}) {
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
   if (edits.memory || edits['memory-url'] || edits['memory-provider']) {
     const h = { ...saved.hindsight };
+    if (edits.memory === 'managed' && h.mode === 'external' && !edits['memory-url']) h.url = defaults().hindsight.url;
     if (edits.memory) h.mode = edits.memory;
     if (edits['memory-url']) h.url = edits['memory-url'];
     if (edits['memory-provider'] && h.provider !== edits['memory-provider']) {
@@ -213,7 +264,7 @@ export function setupCandidate(saved, selection, edits = {}) {
   return candidate;
 }
 
-export function setup(selection, edits, resolvedMemory) {
+export function setup(selection, edits, resolvedMemory, completed) {
   let message;
   function prepare(saved) {
     const candidate = setupCandidate(saved, selection, edits);
@@ -233,9 +284,16 @@ export function setup(selection, edits, resolvedMemory) {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     writeFileSync(configPath, `${JSON.stringify(initial, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   }
+  // The settings write has finished if a later workspace step fails. Recovery
+  // can safely use the saved choices instead of replaying a removal.
+  completed?.push('settings');
   const workspace = settings().values.workspace;
   if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Existing process variables take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
-  mkdirSync(workspace, { recursive: true });
+  // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
+  try { mkdirSync(workspace, { recursive: true }); }
+  catch (cause) {
+    throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
+  }
   // Explicit setup introduces editable policy; ordinary build/start never repopulate it.
   // Exclusive create preserves existing edits and intentionally empty files.
   try {

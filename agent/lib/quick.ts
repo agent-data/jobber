@@ -7,7 +7,7 @@ import type { ModelSelection } from '../../models/settings.mjs';
 class QuickRouteError extends Error {}
 
 function gatewayModel(id: string) {
-  // Eve 1.11's local Gateway transport can select another account or team.
+  // Eve 1.27's local Gateway transport can select another account or team.
   // It has no public language-model factory. Never bypass that connection.
   const broker = process.env.EVE_DEV_CONTROL_URL && Boolean(process.env.EVE_DEV_WORKFLOW_TRANSPORT_SECRET);
   const localAuth = ['vercel', 'vercel-cli', 'ai-gateway-key', 'ai-gateway-project'];
@@ -24,15 +24,16 @@ function gatewayModel(id: string) {
 // Eve takes a decision model instance. A string would select a dedicated
 // decision endpoint instead of the chosen language model. See docs/model-controls.md.
 export function quickDecision(selection: ModelSelection) {
-  const { model, reasoning } = nativeSelection(selection);
+  const { model, reasoning, modelOptions } = nativeSelection(selection);
   const languageModel = wrapLanguageModel({
     model: typeof model === 'string' ? gatewayModel(model) : model,
-    // Eve 1.11 has no top-level effort option. The adapter supplies "none"
+    // Eve 1.27 has no top-level effort option. The adapter supplies "none"
     // even for provider-default, so defaultSettingsMiddleware cannot restore it.
     middleware: { transformParams: async ({ params }) => ({ ...params, reasoning }) },
   });
   return {
     model: new Experimental_DecisionLanguageModel({ model: languageModel }),
+    ...modelOptions,
     ...(selection.provider === 'openai' ? { providerOptions: { openai: { store: false } } } : {}),
   };
 }

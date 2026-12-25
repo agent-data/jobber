@@ -6,7 +6,7 @@ type Admission = { reason: 'admitted'; deliveryId: string } | { reason: 'inactiv
 
 async function admitted(delivery: Delivery): Promise<Admission> {
   // Reading stops at admission. A timeout cancels observation only.
-  // https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/client/delivery-events.ts#L13-L34
+  // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/client/delivery-events.ts#L13-L34
   for await (const event of delivery.stream({ signal: AbortSignal.timeout(15000) })) {
     if (event.type === 'delivery.admitted' && event.data.deliveryId === delivery.deliveryId)
       return { reason: 'admitted', deliveryId: delivery.deliveryId };

@@ -31,7 +31,7 @@ test('native search schedules require an authored definition and preserve unrela
   mkdirSync(join(root, 'agent/schedules'), { recursive: true });
   const source = join(root, 'agent/schedules/my-search.ts');
   writeFileSync(source, definition);
-  assert.equal(run('setup').status, 0);
+  assert.equal(run(...setupArgs).status, 0);
   assert.equal(readFileSync(source, 'utf8'), definition);
   const manifest = compile();
   assert.equal(manifest.schedules.length, 1);

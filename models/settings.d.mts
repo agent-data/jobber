@@ -4,6 +4,7 @@ export interface ModelSelection {
   provider: string;
   model: string;
   reasoning: AgentReasoningDefinition;
+  speed?: 'standard' | 'fast';
   modelContextWindowTokens?: number;
 }
 export interface ModelSettings { main: ModelSelection; deep: ModelSelection | { followMain: true }; quick?: ModelSelection | { model: string } }

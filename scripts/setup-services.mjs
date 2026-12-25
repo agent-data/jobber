@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync } from 'node:fs';
+import { machine } from 'node:os';
 import { dirname, join } from 'node:path';
 import { defaults } from './settings.mjs';
 import { platformEnvironment, uvExecutable } from './service-environment.mjs';
@@ -24,6 +25,41 @@ print(json.dumps(dict(python=sys.version.split()[0], packages=packages, binary=b
 function read(file, args) {
   const result = spawnSync(file, args, { env: platformEnvironment(), encoding: 'utf8' });
   return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+// File sizes are references, never a live download forecast. The review stays
+// offline, including when uv has no cache. See ../docs/storage.md#installation-size.
+function installationGuidance(hindsight, plan) {
+  const lines = ['On first use, pg0 extracts bundled PostgreSQL locally for schedules in both memory modes.'];
+  if (plan.reuse.length) lines.push('Reusing ' + plan.reuse.join(', ') + '.');
+  const host = process.platform + '-' + machine();
+  if (plan.install.includes('hindsight-api==' + versions['hindsight-api'])) {
+    if (host === 'darwin-arm64')
+      lines.push('In a macOS Apple silicon installation, the Python environment retained about 2.4 GB and the uv cache about 2.3 GB. They can share disk space.');
+    else if (host === 'linux-x86_64')
+      lines.push('A Linux x64 preview retained about 6.9 GB before startup plus 89 MB elsewhere in the home and cache. It included GPU packages even with CPU retrieval.');
+    else lines.push('Allow several GB for managed memory. Retained size is unmeasured on this platform.');
+  }
+  if (plan.install.includes('pg0-embedded==' + versions['pg0-embedded'])) {
+    const wheel = {
+      'darwin-arm64': '33.4 MB for macOS 14+ on Apple silicon',
+      'darwin-x86_64': '34.0 MB for macOS 15+ on Intel',
+      'linux-x86_64': '37.9 MB for Linux x64 with glibc 2.35+',
+      'linux-aarch64': '37.1 MB for Linux ARM64 with glibc 2.35+',
+    }[host];
+    if (wheel) lines.push('The pg0 package alone on PyPI is ' + wheel + '.');
+  }
+  if (plan.install.length)
+    lines.push('Download traffic and peak disk use are unknown. Cached files can reduce downloads. See docs/storage.md#installation-size.');
+  if (plan.managed) {
+    const local = defaults().hindsight;
+    const standard = ['embeddings', 'reranker'].every(role =>
+      hindsight[role + 'Provider'] === 'local' && hindsight[role + 'Model'] === local[role + 'Model']);
+    lines.push(standard
+      ? 'First start may download local retrieval models. The default files totaled about 397 MB in two Hugging Face snapshots.'
+      : 'First start requirements depend on your retrieval providers and models. Local files may need downloading.');
+  }
+  return lines;
 }
 
 // Inspect the actual executable and installed distributions without resolving
@@ -65,6 +101,13 @@ export function servicePlan(hindsight) {
       plan.issue = `Check PG0_EXECUTABLE or the selected pg0 installation. This release uses pg0 ${versions['pg0-embedded']}.`;
   }
   plan.hindsightInstalled = plan.packages['hindsight-api'] === versions['hindsight-api'];
+  plan.reuse = [];
+  if (!plan.issue) {
+    if (plan.python) plan.reuse.push('Python ' + plan.python);
+    if (managed && plan.hindsightInstalled) plan.reuse.push('Hindsight ' + plan.packages['hindsight-api']);
+    if (plan.pg0) plan.reuse.push(plan.pg0);
+  }
+  plan.guidance = installationGuidance(hindsight, plan);
   return plan;
 }
 
@@ -72,22 +115,27 @@ export function servicePlan(hindsight) {
 // Jobber's venv, and leave custom Python environments intact.
 // https://docs.astral.sh/uv/pip/environments/#using-arbitrary-python-environments
 // https://docs.astral.sh/uv/reference/cli/#uv-venv
-export function prepareEnvironment(hindsight, plan, completed) {
+export function prepareEnvironment(hindsight, plan, completed, { interactive = false } = {}) {
   const python = hindsight.python;
   if (!plan.uv || plan.issue || python !== defaults().hindsight.python)
     throw new Error('Resolve the Python prerequisites and review setup before preparing local services.');
+  if (plan.reuse.length) console.error('Reusing ' + plan.reuse.join(', ') + '.');
   const directory = dirname(dirname(python));
   function run(args, message) {
     console.error(message);
-    const result = spawnSync(uvExecutable(), args, { env: platformEnvironment(), stdio: 'ignore' });
+    // Native uv progress can include private diagnostics. Only the owner's
+    // terminal wizard inherits that stream. Keep the assistant review clean.
+    const stdio = interactive ? ['ignore', 'ignore', 'inherit'] : 'ignore';
+    const result = spawnSync(uvExecutable(), args, { env: platformEnvironment(), stdio });
     if (result.status !== 0)
-      throw new Error(`${message} failed (${result.error?.code ?? result.signal ?? result.status}). Check platform compatibility, network and disk space. Rerun setup to resume.`);
+      throw new Error(`${message} failed (${result.error?.code ?? result.signal ?? result.status}). Check platform compatibility, network and disk space. Review saved progress before retrying.`);
   }
   if (!plan.python) {
     if (lstatSync(directory, { throwIfNoEntry: false }))
       throw new Error('An environment now exists at the selected path. Review setup again.');
     run(['venv', '--python', '3.12', directory], 'Preparing the Python 3.12 environment');
     completed.push('python');
+    console.error('Prepared Python 3.12 environment.');
   }
   if (!lstatSync(directory).isDirectory() || !existsSync(join(directory, 'pyvenv.cfg')))
     throw new Error('Check the Jobber virtual environment before continuing. Setup only installs packages inside it.');
@@ -95,5 +143,6 @@ export function prepareEnvironment(hindsight, plan, completed) {
   if (packages.length) {
     run(['pip', 'install', '--python', python, ...packages], 'Installing ' + packages.join(', '));
     completed.push(...packages);
+    console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
   }
 }

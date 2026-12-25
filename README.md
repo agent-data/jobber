@@ -19,31 +19,37 @@ Tell Jobber what changed your mind. It can use saved postings and [Hindsight](ht
 
 ## Get started
 
-This preview of Jobber 0.1.0 is for Apple silicon Macs with macOS 14 or later. Local startup and restart were checked on macOS 15.5. Other platforms remain unverified.
+Give your assistant this request.
+
+> Help me set up Jobber from https://github.com/agent-data/jobber/tree/codex/apt584-preview on my computer. I want to find jobs and get updates in a chat I choose.
+
+The [setup guide for assistants](skills/jobber-setup/SKILL.md) starts by checking for an existing installation. You choose separately whether to let the assistant talk to Jobber. [Dot](skills/jobber-setup/references/dot.md) can hand setup to a connected computer. Jobber has no built-in delivery to Dot. Choose another chat for direct updates.
 
 ### Install the preview
 
-Give a coding assistant the folder containing this README or a [permanent link to this version](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files). You can use this request.
+Choose a computer you can keep awake. Verify a conversation and a scheduled update on your computer before relying on them. Checks for this preview with Eve 1.27.0 covered two environments.
 
-> Install this version of Jobber on my Mac. Help me choose where to talk to it and where to get updates. Explain who can reach my files and what can cost money before starting. I’ll enter private details myself.
+- **Apple silicon, macOS 15.5, Node 26.14.0.** Setup, server startup and restart with managed Hindsight passed. The terminal session and heartbeat schedule survived restart. These checks used no paid model or search and sent no messages.
+- **Emulated Linux x64, Node 24.24.0.** Offline installation, setup recovery, wizard cancellation, build and type checking passed. In the same emulation, Node 26.14.0 stopped in npm before installation. Native Linux operation and Linux service startup remain unverified.
 
-For either method, use the source containing this guide, [Jobber setup](skills/jobber-setup/SKILL.md) and [Telegram setup](docs/telegram.md). If you’re reading this on GitHub, [download the source for the same revision](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) into a fresh folder. Keep it for future use. Setup does not migrate workspaces from the [earlier plugin](https://github.com/agent-data/jobber/tree/dba0c0992e9d7fc6533dd1be3003df7a311168f0).
+For Jobber 0.1.0, have these ready.
 
-Before setup, have these ready.
+- [Git](https://git-scm.com/downloads), [Node.js 24 or later](https://nodejs.org/en/download) with npm (tested with npm 11) and [uv](https://docs.astral.sh/uv/getting-started/installation/) for the standard Python installation. Check [platform requirements and disk space](docs/storage.md#installation-size) before downloading.
+- An [eligible ChatGPT plan](docs/model-controls.md#connect-an-eligible-chatgpt-plan), an OpenAI or Anthropic API key, or Vercel AI Gateway credits and a key. ChatGPT and API usage are billed separately.
+- [Hindsight](docs/managed-memory.md) for memory and saved postings. Run it locally or connect an existing service. Local memory uses a separate model and can incur charges. Using ChatGPT for both Jobber and Hindsight requires separate sign-ins.
+- A separate search key from your [agent-data dashboard](https://agent-data.motie.dev/) to finish preparation. See [conversation channels](#conversation-channels) for other accounts you may need.
 
-- [Git](https://git-scm.com/downloads), [Node.js 24 or 26 with npm](https://nodejs.org/en/download) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow disk space for PostgreSQL and memory model downloads.
-- A key for OpenAI, Anthropic or Vercel AI Gateway. Local memory uses a separate model with an OpenAI or Anthropic key. You can also connect an existing Hindsight service.
-- A job search key from your [agent-data dashboard](https://agent-data.motie.dev/). Check [connection requirements](#conversation-channels) for any other accounts.
+**Connect only people and assistants you trust.** They can ask Jobber to [use files and run commands under your computer account](docs/channels.md#choose-connections). Conversations have separate histories and share personal memory, saved work and schedules. Jobber stores keys as plaintext under `~/.jobber` by default. Protect that folder and the checkout, including logs and traces.
 
-**Connect only people and assistants you trust.** They can ask Jobber to [use files and run commands under your Mac account](docs/channels.md#choose-connections). Conversations have separate histories and share personal memory, saved work and schedules. Jobber stores keys as plaintext under `~/.jobber` by default. Protect that folder and the checkout, including logs and traces.
-
-Model and memory providers can process conversation details. Searches send criteria to agent-data. Phone services handle contacts and messages. Providers can charge for usage, including [quiet background checks](docs/heartbeat-costs.md).
+Model providers receive prompts and tool context. Hindsight receives conversation details and job evidence. Searches send criteria to agent-data. Phone services handle contacts and messages. Providers can charge for usage, including [quiet background checks](docs/heartbeat-costs.md).
 
 ### Choose a setup method
 
-**With an assistant**, have it follow [the setup skill](skills/jobber-setup/SKILL.md) in this folder. Enter keys, phone details and pairing information only in your own terminal or messaging app. Keep them out of assistant chat and assistant-controlled terminals.
+**Returning or interrupted?** [Resume setup](docs/storage.md#review-and-resume-setup) in the same folder and private home. Keep your edits and installed software. Setup sends no test prompt, search or message. Setup does not migrate workspaces from the [earlier plugin](https://github.com/agent-data/jobber/tree/dba0c0992e9d7fc6533dd1be3003df7a311168f0).
 
-**By yourself**, open Terminal in the fresh Jobber folder and run the following commands. [Installation](https://docs.npmjs.com/cli/v11/commands/npm-ci/) replaces `node_modules` and applies Jobber’s patches. The second command opens the wizard.
+**With an assistant**, use the request above. To use an exact version, substitute a [permanent link to its README](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files) or give the assistant your existing folder. Sign in, enter keys and pair accounts yourself in a private terminal or provider app. Keep those details out of assistant chat and assistant-controlled terminals.
+
+**By yourself**, [download the source for this revision](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) to a folder you’ll keep. Open a terminal in that new folder. [Installation](https://docs.npmjs.com/cli/v11/commands/npm-ci/) replaces `node_modules` and applies Jobber’s patches. The second command opens the wizard.
 
 ```sh
 npm ci --include=dev
@@ -54,9 +60,8 @@ Both methods walk you through the same choices.
 
 1. Choose a provider and model. Search, refresh the list or enter an exact ID. The main model handles conversation, scheduled work and both review modes by default.
 2. Choose all the connections you want. Terminal alone is enough. Review access, the time zone, memory service and downloads before you approve preparation.
-3. Check the memory model and approve startup when ready. Setup can build and start Jobber for you. Run `npm run status` privately. Check the service, heartbeat and each connection separately.
-
-If interrupted, resume in the same folder and home. Setup preserves completed steps. It sends no test prompt, search or message. Starting Jobber can resume scheduled work and pending deliveries.
+3. Check the memory model after preparation. If it uses ChatGPT, finish [Hindsight’s separate sign-in and plan authorization](docs/managed-memory.md#sign-in-to-chatgpt-for-memory). Approve building and starting Jobber when ready. Startup can resume scheduled work and pending deliveries.
+4. Run `npm run status` privately. Check the services, [models](docs/model-controls.md#check-a-model-or-repair-a-blocked-choice), heartbeat and [each connection](docs/channels.md#check-each-connection). Try the [first request](#why-jobber-exists) in your chosen chat and ask about a posting it finds.
 
 ## Conversation channels
 
@@ -71,7 +76,7 @@ For another line, bot or client, use **Add a named account or assistant**. Check
 
 ## Background updates
 
-On a new installation with notification preferences in place, the [heartbeat](skills/jobber-setup/references/daily-wake-up.md) is due every four hours starting at the next local midnight, 4 a.m., 8 a.m., noon, 4 p.m. or 8 p.m. Check `dailyWakeUp` in `npm run status` for your saved timing and state. Keep the computer awake and Jobber running. A check can finish quietly.
+On a new installation with notification preferences in place, the [heartbeat](skills/jobber-setup/references/daily-wake-up.md) is due every four hours starting at the next local midnight, 4 a.m., 8 a.m., noon, 4 p.m. or 8 p.m. Check `dailyWakeUp` in `npm run status` for your saved timing and state. Keep Jobber running. Sleep or shutdown can delay checks and delivery. A check can finish quietly.
 
 Tell Jobber what deserves an update. Say “send it here” in an established conversation to keep that destination for a task. Otherwise Jobber can choose one destination using context, urgency and [your preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance). If a specified destination disappears, the update stays saved and unsent. Learn how to [investigate a missing update](skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update).
 

@@ -1,7 +1,7 @@
 # Deliberate personal memory
 
 The [Hindsight slot](../agent/memory/hindsight.ts) adds [two tools](../agent/lib/hindsight-tools.ts)
-to the adapter's reflection tool. [Eve 1.11.0 scopes and names provider tools](https://eve.dev/docs/memory/custom-provider#tools)
+to the adapter's reflection tool. [Eve 1.27.0 scopes and names provider tools](https://eve.dev/docs/memory/custom-provider#tools)
 for each caller. [Hindsight Eve 0.3.1](https://hindsight.ai/oss/sdks/integrations/eve#scope--bank)
 resolves the same connection and bank from that scope for all three, including
 the single-user bank override. A pinned bank shares memory across scopes.
@@ -44,7 +44,7 @@ extracted facts and later retrieval separately.
 [Creating a wake-up](../agent/tools/daily_wake_up.ts) saves its task in the
 [schedule payload](https://eve.dev/docs/dynamic-schedules#prepare-payloads-and-destinations).
 [Running it](../agent/schedules/tasks.ts) uses the current compiled
-[system instructions](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/docs/instructions.mdx#L17-L26)
+[system instructions](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/instructions.mdx#L17-L26)
 and [on-demand skill](https://eve.dev/docs/skills#how-loading-works).
 The standing rule belongs in those instructions so existing tasks keep their
 text and timing. The [wake-up procedure](../agent/skills/maintain-search/SKILL.md)

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // build/start commands call this directly because npm ignore-scripts skips hooks.
 // Installation contract and native-build provenance: ../patches/README.md.
 export function verifyEvePatch(appRoot) {
-  const expected = JSON.parse(readFileSync(join(appRoot, 'patches/eve-1.11.0.json'), 'utf8'));
+  const expected = JSON.parse(readFileSync(join(appRoot, 'patches/eve-1.27.0.json'), 'utf8'));
   const remedy = 'Run npm run apply-patches in the Jobber project, then retry. This explicit command also works with npm ignore-scripts enabled.';
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
   try {
@@ -24,5 +24,5 @@ export function verifyEvePatch(appRoot) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   verifyEvePatch(fileURLToPath(new URL('../', import.meta.url)));
-  console.log('Eve 1.11.0 scheduling, MCP, and Linq corrections: verified recorded native-build outputs.');
+  console.log('Eve 1.27.0 scheduling, MCP, and Linq corrections: verified recorded native-build outputs.');
 }

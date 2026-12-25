@@ -23,7 +23,7 @@ test('setup uses the configured host timezone and preserves a saved choice', () 
   assert.equal(config.scheduling.timezone, 'America/Chicago');
   config.scheduling.timezone = 'America/Denver';
   writeFileSync(path, JSON.stringify(config));
-  assert.equal(run(home, 'setup', { TZ: 'America/New_York' }).status, 0);
+  assert.equal(run(home, setupArgs, { TZ: 'America/New_York' }).status, 0);
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).scheduling.timezone, 'America/Denver');
 });
 

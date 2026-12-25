@@ -2,9 +2,10 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { envPath, home, fromShell, readSettingsFile } from './settings.mjs';
+import { directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
+import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
 import { linqCredential } from './linq-settings.mjs';
 
 export const providerKeys = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gateway: 'AI_GATEWAY_API_KEY' };
@@ -35,7 +36,7 @@ export function requirePrivateHome() {
 
 export function credentialSource(name) {
   if (fromShell(name)) return 'environment';
-  return process.env[name]?.trim() ? 'file' : 'missing';
+  return privateInput(name)?.trim() ? 'file' : 'missing';
 }
 
 // Edit only an unambiguous, single-line assignment. The runtime parser is
@@ -74,14 +75,16 @@ export function privateInputs() {
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false } = {}) {
+      const issue = directKeyIssue(name) ?? memoryInputIssue(name);
+      if (issue) throw new Error(issue);
       // Only named inputs from a selected receiver may extend the private prompt.
       // https://nodejs.org/api/environment_variables.html#variable-names
       if (!fields.has(name) && !linqCredential(name) && !/^JOBBER_TELEGRAM_(?:[A-Z0-9_]+_)?(?:BOT_TOKEN|WEBHOOK_SECRET|WEBHOOK_URL)$/.test(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
           !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
-        throw new Error('Choose a credential name reported by setup.');
+        throw new Error('Choose a supported private input from setup’s credentials. Follow manualInputs at their original source.');
       if (fromShell(name)) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
-      if (!replace && process.env[name]?.trim()) throw new Error(`${name} is already saved. Use --replace to change it.`);
-      if (stdin === Boolean(process.stdin.isTTY))
+      if (!replace && privateInput(name)?.trim()) throw new Error(`${name} is already saved. Use --replace to change it.`);
+      if (stdin ? process.stdin.isTTY : !(process.stdin.isTTY && process.stderr.isTTY))
         throw new Error('Run this in your own terminal, or use --stdin with a private single-line file.');
       const value = stdin ? readFileSync(0, 'utf8').replace(/\r?\n$/, '') : await password({
         message: name, output: process.stderr, validate: text => text?.trim() ? undefined : 'Enter a value or press Escape to cancel.',
@@ -89,7 +92,7 @@ export function privateInputs() {
       if (isCancel(value)) return false;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
       pending.set(name, value);
-      process.env[name] = value;
+      setPrivateInput(name, value);
       return true;
     },
     save(names) {

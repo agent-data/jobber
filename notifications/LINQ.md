@@ -1,10 +1,10 @@
 # Linq notification delivery
 
 The existing background worker uses official `@linqapp/sdk` **0.47.1**, the version
-supported by Eve **1.11.0**, after validating each original's established destination.
+supported by Eve **1.27.0**, after validating each original's established destination.
 The SDK dependency is explicit; this does not import Eve's private compiled adapter.
 Normal conversations, quoted-message handling and undelivered-reply handling remain
-on native `linqChannel`. [Eve dependency contract](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/package.json#L792-L800).
+on native `linqChannel`. [Eve dependency contract](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/package.json#L927-L935).
 
 ## Sending and evidence
 
@@ -70,7 +70,7 @@ status and timestamps. No accepted original means no added context. The known ou
 does not imply the person saw the message, and source text is explicitly evidence,
 not a new instruction. `get_notification` remains the detailed inspection path.
 [Lookup ownership](DESTINATIONS.md),
-[native context dispatch](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channels/linq/linqChannel.ts#L235-L261).
+[native context dispatch](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/linq/linqChannel.ts#L291-L317).
 
 Notification binding/context errors are optional enrichment failures after admission
 authority is established. They produce one structured scalar diagnostic and retain
@@ -85,8 +85,8 @@ next admitted inbound message. This does **not** insert an immediate Eve assista
 transcript entry or explicitly capture Hindsight memory. `Session.reply` is not exposed
 on the separate worker's supported public client handle. Native quoted context and all
 ordinary final reply/failure handlers remain untouched.
-[Client handle](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/shared/session.ts#L56-L64),
-[inbound context contract](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/channel/inbound-result.ts#L4-L23).
+[Client handle](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/shared/session.ts#L95-L103),
+[inbound context contract](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channel/inbound-result.ts#L4-L18).
 
 ## Qualification boundary
 

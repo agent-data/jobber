@@ -5,7 +5,11 @@ MCP channel with `agent: false`. It invokes no model. It uses the installed main
 extension and a real isolated PostgreSQL database prepared by Jobber's ordinary storage
 initializer. Do not substitute a database/host stub or invent a recipient/receipt.
 
-Run native Eve dev for this fixture, with its own workflow directory and the required
+Run `npm ci` at the root of a private checkout. Leave this fixture without its own
+`node_modules` so the reexported tools and server resolve the same patched Eve.
+From `tests/notifications` use
+`../../node_modules/.bin/eve dev --host 127.0.0.1 --port <unused-local-port>`
+with an isolated home, a private workflow directory and the required
 `NOTIFICATION_CHECK_PASSWORD`, `JOBBER_SCHEDULER_DATABASE_URL` and
 `JOBBER_NOTIFICATIONS_CONFIG`. Initialize MCP first, then run `node --test check.mjs` with
 `NOTIFICATION_CHECK_ENDPOINT` and that password. The test sends the negotiated protocol

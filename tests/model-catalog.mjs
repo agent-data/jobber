@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-// Installed Eve 1.11 metadata supplies real constructor inputs. No test sends
+// Installed Eve 1.27 metadata supplies real constructor inputs. No test sends
 // inference or assigns a product default. See docs/model-controls.md.
 const file = process.env.JOBBER_TEST_MODEL_METADATA ?? new URL('../.eve/compile/model-metadata.json', import.meta.url);
-if (!existsSync(file)) throw new Error('Build Jobber once or point JOBBER_TEST_MODEL_METADATA at an Eve 1.11 compile/model-metadata.json file.');
+if (!existsSync(file)) throw new Error('Build Jobber once or point JOBBER_TEST_MODEL_METADATA at an Eve 1.27 compile/model-metadata.json file.');
 const { models } = JSON.parse(readFileSync(file, 'utf8'));
 function direct(provider) {
   return models.filter(row => row.slug.startsWith(provider + '/'))

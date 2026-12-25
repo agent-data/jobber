@@ -2,7 +2,7 @@
 
 The [default wake-up](../skills/jobber-setup/references/daily-wake-up.md) uses native conversational schedule controls. Read that guide for normal operation.
 
-This page describes optional Eve 1.11.0 fixed schedules in your checkout. Run these commands from its root. Add a fixed definition only for separately intended work. The default wake-up needs no authored schedule file.
+This page describes optional Eve 1.27.0 fixed schedules in your checkout. Run these commands from its root. Add a fixed definition only for separately intended work. The default wake-up needs no authored schedule file.
 
 First select the search intent, five-field cron expression, IANA timezone, and result destination. The helper below selects this installation's existing saved-evidence bank as the destination. Check `memory.namespace` and `memory.scope` with `npm run config`. These settings select the same personal data for chat and scheduled sessions.
 

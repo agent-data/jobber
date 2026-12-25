@@ -38,7 +38,7 @@ if(automatic)Object.assign(env,{
 // Never send a message or read a Linq credential in this fixture.
 let phone;
 if(process.env.TASK_CHECK_LINQ_MESSAGE){
- const {createLinqAdapter}=await import('../node_modules/eve/dist/src/compiled/@linqapp/chat-sdk-adapter/index.js');
+ const {createLinqAdapter}=await import('../node_modules/eve/dist/vendor/linqapp-chat-sdk-adapter.js');
  const {defaultLinqAuth}=await import('eve/channels/linq');
  const adapter=createLinqAdapter({credentials(){throw new Error('This check must run offline.');}});
  const message=adapter.parseMessage(JSON.parse(readFileSync(process.env.TASK_CHECK_LINQ_MESSAGE,'utf8')));
@@ -448,7 +448,7 @@ try{
  await control({action:'disable',...target});const paused=await init();assert.equal(paused.status,'inactive');assert.equal(paused.schedule.expression.cron,'30 11 * * 1-5');
  const status=await daily(first.schedule.name);assert.deepEqual(status.schedule,paused.schedule);assert.equal(status.nextRun,null);
  await stop();
- run(join(project,'scripts/jobber.mjs'),['setup']);
+ run(join(project,'scripts/jobber.mjs'),setupArgs);
  await start();const restarted=await init();assert.deepEqual(restarted.schedule,paused.schedule);
  assert.deepEqual((await inspectHeartbeat()).schedule,paused.schedule);assert.equal(await recurrence(),null);events.push({stage:'paused-after-restart',result:restarted});
  if(admissions.length){

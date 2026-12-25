@@ -74,3 +74,9 @@ test('a cancelled decision propagates the original reason instead of recording a
   const signal = AbortSignal.abort();
   await assert.rejects(assessQuick(main, first, signal), error => error === signal.reason);
 });
+
+test('Gateway priority follows the requested speed into quick review', () => {
+  assert.equal(quickDecision({ ...throughGateway, speed: 'fast' }).providerOptions?.gateway?.serviceTier, 'priority');
+  assert.equal(quickDecision({ ...throughGateway, speed: 'standard' }).providerOptions?.gateway, undefined);
+  assert.equal(quickDecision(throughGateway).providerOptions?.gateway, undefined);
+});

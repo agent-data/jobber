@@ -56,11 +56,11 @@ test('a provider override cannot reuse another provider’s saved model or reaso
   assert.equal(run(setupArgs).status, 0);
   const settings = saved();
   const override = { HINDSIGHT_API_LLM_PROVIDER: specialist.provider };
-  const mismatch = run(['setup'], override);
+  const mismatch = run(setupArgs, override);
   assert.notEqual(mismatch.status, 0);
   assert.match(mismatch.stderr, /HINDSIGHT_API_LLM_MODEL/);
   const complete = { ...override, HINDSIGHT_API_LLM_MODEL: specialist.model, HINDSIGHT_API_LLM_REASONING_EFFORT: specialist.reasoning };
-  const rerun = run(['setup'], complete);
+  const rerun = run(setupArgs, complete);
   assert.equal(rerun.status, 0, rerun.stderr);
   assert.ok(rerun.stdout.includes(specialist.provider + ' / ' + specialist.model));
   assert.equal(JSON.parse(run(['config'], complete).stdout).requested.hindsight.reasoning, specialist.reasoning);
@@ -104,7 +104,7 @@ test('ChatGPT setup explains separate plan consent without asking for an API key
   assert.equal(result.status, 0, result.stderr);
   assert.equal(saved().hindsight.provider, 'chatgpt');
   assert.equal(saved().hindsight.model, model);
-  assert.match(result.stdout, /hindsight-admin chatgpt login.*plan/);
+  assert.match(result.stdout, /ChatGPT sign-in and plan permission.*npm run setup -- --memory-login/);
   assert.doesNotMatch(result.stdout, /API_KEY/);
 });
 
@@ -142,7 +142,7 @@ test('a process provider change cannot reuse a previous endpoint from the privat
   assert.equal(run(setupArgs).status, 0);
   const before = saved();
   writeFileSync(join(home, '.env'), 'HINDSIGHT_API_LLM_BASE_URL=https://api.openai.com/v1\n');
-  const changed = run(['setup'], { HINDSIGHT_API_LLM_PROVIDER: specialist.provider, HINDSIGHT_API_LLM_MODEL: specialist.model });
+  const changed = run(setupArgs, { HINDSIGHT_API_LLM_PROVIDER: specialist.provider, HINDSIGHT_API_LLM_MODEL: specialist.model });
   assert.notEqual(changed.status, 0);
   assert.match(changed.stderr, /HINDSIGHT_API_LLM_BASE_URL/);
   assert.deepEqual(saved(), before);
@@ -201,7 +201,7 @@ test('a shell endpoint cannot reuse a private file credential even on first setu
   writeFileSync(file, 'HINDSIGHT_API_LLM_API_KEY=' + secret + '\n');
   assert.equal(run(setupArgs).status, 0);
   const before = readFileSync(config);
-  assert.notEqual(run(['setup'], { HINDSIGHT_API_LLM_BASE_URL: endpoint }).status, 0);
+  assert.notEqual(run(setupArgs, { HINDSIGHT_API_LLM_BASE_URL: endpoint }).status, 0);
   assert.deepEqual(readFileSync(config), before);
 });
 
@@ -223,4 +223,82 @@ test('a dedicated operation key cannot follow its parent’s shell endpoint', ()
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /HINDSIGHT_API_LLM_BASE_URL.*HINDSIGHT_API_RETAIN_LLM_API_KEY/);
   assert.equal(existsSync(config), false);
+});
+
+test('ChatGPT operation and chain members use Hindsight sign-in without borrowing a parent key', () => {
+  const { run, config } = installation();
+  for (const override of ['HINDSIGHT_API_RETAIN_LLM_PROVIDER', 'HINDSIGHT_API_LLM_1_PROVIDER']) {
+    const result = run([...setupArgs, '--json', '--channel', 'terminal'], {
+      [override]: 'chatgpt', HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const { memory, missing } = JSON.parse(result.stdout);
+    assert.deepEqual(missing, ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY']);
+    assert.equal(memory.provider, main.provider);
+    assert.ok(memory.message.includes('chatgpt / ' + installedDefault('chatgpt')));
+    assert.match(memory.message, /npm run setup -- --memory-login/);
+    assert.equal(existsSync(config), false);
+  }
+});
+
+test('a saved ChatGPT generator resumes private authorization without building or rewriting choices', () => {
+  const { run, home, config } = installation();
+  // Local form input for preparation only. No provider is contacted.
+  const env = { AGENT_DATA_API_KEY: 'local text', HINDSIGHT_API_LLM_CHATGPT_HOME: 'private-grant' };
+  const setup = (...args) => {
+    const response = run(['setup', '--json', ...args], env);
+    assert.equal(response.status, 0, response.stderr);
+    assert.doesNotMatch(response.stdout + response.stderr, /private-grant|credentials\.json|client id|local text/i);
+    return JSON.parse(response.stdout);
+  };
+  const saved = setup('--provider', 'chatgpt', '--model', installedDefault('chatgpt'), '--channel', 'terminal', '--apply');
+  assert.equal(saved.status, 'needs-memory-login');
+  assert.deepEqual(saved.completed, ['settings']);
+  assert.match(saved.next, /npm run models -- login.*npm run setup -- --memory-login$/s);
+  const before = readFileSync(config);
+  const review = setup();
+  assert.equal(review.memory.model, installedDefault('chatgpt'));
+  assert.match(review.next, /--memory-login/);
+  const retry = setup('--start');
+  assert.equal(retry.status, 'needs-memory-login');
+  assert.deepEqual(retry.completed, []);
+  assert.match(retry.next, /npm run setup -- --memory-login$/);
+  assert.equal(existsSync(join(home, 'private-grant')), false);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+  assert.deepEqual(readFileSync(config), before);
+});
+
+test('a signed-out ChatGPT member leaves explicit Hindsight failover available with a warning', () => {
+  const { run } = installation();
+  for (const [provider, other] of [['chatgpt', 'ollama'], ['ollama', 'chatgpt']]) {
+    const result = run(['setup', '--json', '--provider', 'chatgpt', '--model', installedDefault('chatgpt'),
+      '--channel', 'terminal', '--memory-provider', provider, '--apply'], {
+      AGENT_DATA_API_KEY: 'local text', HINDSIGHT_API_LLM_1_PROVIDER: other,
+      HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const review = JSON.parse(result.stdout);
+    assert.equal(review.status, 'prepared');
+    assert.equal(review.memory.authorization.signedIn, false);
+    assert.match(review.memory.message, /failover/);
+    assert.match(review.notices.join(' '), /Hindsight.*charge.*--memory-login/s);
+    assert.match(review.next, /--start/);
+  }
+});
+
+test('only active indexed routes need the ChatGPT grant', () => {
+  const { run } = installation();
+  // Hindsight's metadata example routes sensitive items to the first member.
+  // https://hindsight.ai/oss/developer/configuration#metadata-routing
+  const routes = [{ key: 'classification', value: 'sensitive', member: 1 }];
+  for (const [provider, other] of [['ollama', 'chatgpt'], ['chatgpt', 'ollama']]) {
+    const result = run([...setupArgs, '--json', '--channel', 'terminal'], {
+      HINDSIGHT_API_LLM_1_PROVIDER: provider, HINDSIGHT_API_LLM_2_PROVIDER: other,
+      HINDSIGHT_API_LLM_STRATEGY: JSON.stringify({ mode: 'metadata', routes }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const { memory } = JSON.parse(result.stdout);
+    assert.equal(memory.chatgpt, provider === 'chatgpt');
+    assert.equal(memory.chatgptRequired, provider === 'chatgpt');
+  }
 });

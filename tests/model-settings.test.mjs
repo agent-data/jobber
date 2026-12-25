@@ -102,7 +102,20 @@ test('saved model changes leave the native build current while runtime changes s
   mkdirSync(join(project, '.eve/cache'), { recursive: true });
   if (existsSync(join(appRoot, '.eve/cache/model-catalog.json'))) cpSync(join(appRoot, '.eve/cache/model-catalog.json'), join(project, '.eve/cache/model-catalog.json'));
   run(home, setupArgs, project);
+  const review = () => JSON.parse(run(home, ['setup', '--json'], project)).modelReadiness;
+  assert.equal(review().main.status, 'pending-build');
   run(home, ['build'], project);
+  // Review a different choice against this build without replacing the saved model.
+  const before = readFileSync(join(home, 'config.json'));
+  const { modelReadiness } = JSON.parse(run(home, ['setup', '--json', '--provider', 'gateway',
+    '--model', first.slug, '--context-window', String(first.contextWindowTokens)], project));
+  assert.equal(modelReadiness.main.status, 'resolved');
+  assert.equal(modelReadiness.main.windowSource, 'explicit');
+  assert.equal(modelReadiness.main.contextWindowTokens, first.contextWindowTokens);
+  assert.deepEqual(modelReadiness.deep, modelReadiness.main);
+  assert.equal(modelReadiness.authorization, 'unverified');
+  assert.equal(modelReadiness.inference, 'unverified');
+  assert.deepEqual(readFileSync(join(home, 'config.json')), before);
   const report = () => JSON.parse(run(home, ['config'], project));
   assert.equal(report().pendingBuild, false);
   run(home, ['models', 'set', '--role', 'main', '--provider', switched.provider, '--model', switched.model, '--reasoning', switched.reasoning], project);
@@ -148,12 +161,15 @@ test('the direct command repairs a broken main selection without invoking a conv
 
 test('a blank legacy override leaves quick review unavailable without breaking a main change or status', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-blank-quick-'));
-  writeFileSync(join(home, '.env'), 'JOBBER_QUICK_MODEL=\n');
+  writeFileSync(join(home, '.env'), 'JOBBER_QUICK_MODEL=\n', { mode: 0o600 });
   command(home, ...setupArgs);
   const change = JSON.parse(command(home, 'models', 'set', '--role', 'main',
     '--provider', specialist.provider, '--model', specialist.model, '--reasoning', specialist.reasoning));
   assert.equal(change.status, 'saved');
-  for (const report of [change, JSON.parse(command(home, 'models', 'show')), JSON.parse(command(home, 'status')).modelSettings]) {
+  const status = JSON.parse(command(home, 'status'));
+  assert.equal(status.modelReadiness.quick.status, 'blocked');
+  assert.equal(status.modelReadiness.quick.next, status.modelSettings.quickIssue);
+  for (const report of [change, JSON.parse(command(home, 'models', 'show')), status.modelSettings]) {
     assert.deepEqual(report.effective.main, specialist);
     assert.equal(report.effective.quick, null);
     assert.match(report.quickIssue, /JOBBER_QUICK_MODEL/);

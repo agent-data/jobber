@@ -16,7 +16,7 @@ underlying Error message. Those objects serve the SDK caller. They are unsafe fo
 See the installed package through `node_modules/@agent-data/sdk` for this pinned
 contract. Version equality alone does not establish artifact equality.
 
-[Eve 1.11 formats tool errors](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/context/logging.ts#L199-L270)
+[Eve 1.27 formats tool errors](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/instrumentation/tracing/eve/logging-telemetry-sink.ts#L48-L100)
 by walking enumerable fields and causes. Keep only selected fields
 on the outward error, including for source listing and cancellation. The native logger and tool
 failure behavior remain in use. This follows [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude):
@@ -32,7 +32,7 @@ Existing log history is not rewritten.
 
 ## Cancellation and adjacent detail handling
 
-[Eve 1.11’s call executor](https://github.com/vercel/eve/blob/4086132dfefa40f8dab5657af7ccd7f6f6015f8d/packages/eve/src/execution/tool-port/call-executor.ts#L322-L334)
+[Eve 1.27’s call executor](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/execution/tool-port/call-executor.ts#L528-L540)
 checks the turn abort signal before logging a tool failure. This change does
 not replace the signal or its reason. Stopping an SDK wait still does not cancel
 the accepted remote search.

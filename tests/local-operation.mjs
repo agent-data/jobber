@@ -63,12 +63,15 @@ async function checkCallers(current, expected) {
 async function start(t, timezone, expected) {
   const logPath = join(home, 'logs', 'hindsight.log');
   const offset = existsSync(logPath) ? statSync(logPath).size : 0;
-  run('start');
+  assert.match(run('start'), /Memory authorization and generation are unverified/);
   const current = status();
   assert.equal(current.state, 'ready');
   assert.equal(current.eve.healthy, true);
   await checkCallers(current, expected);
   assert.equal(current.hindsight.healthy, true);
+  assert.equal(current.memoryReadiness.source, 'launch');
+  assert.equal(current.memoryReadiness.authorization, 'unverified');
+  assert.equal(current.memoryReadiness.generation, 'unverified');
   assert.equal(current.postgres.running, true);
   assert.equal(current.scheduler.lifecycle.state, 'ready');
   // A nested node --test can skip execution. Check only this launch's bytes here.
@@ -86,6 +89,7 @@ async function start(t, timezone, expected) {
 async function checkStopped(current, expected) {
   const stopped = status();
   assert.equal(stopped.state, 'stopped');
+  assert.equal(stopped.memoryReadiness.source, 'settings');
   assert.deepEqual(stopped.connections.map(item => item.id).sort(), expected);
   assert.ok(!stopped.connections.some(item => ['mcp', 'a2a'].includes(item.channel) && item.url));
   // No host executable is needed to refuse a stale port.
@@ -153,7 +157,7 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.equal(info.mode, 'production');
     assert.ok(info.tools.static.some(tool => tool.name === 'review_deep'));
     assert.equal(info.sandbox.provider, 'host');
-    run('start');
+    assert.match(run('start'), /Memory authorization and generation are unverified/);
     const reused = status();
     assert.equal(reused.state, 'ready');
     assert.deepEqual(pids(reused), pids(first));

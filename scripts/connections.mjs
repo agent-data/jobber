@@ -133,10 +133,10 @@ export function receiverCredentials(authority, eve, worker) {
   return evidence;
 }
 
-export function connectionReview(settings, runtime) {
+export function connectionReview(settings, runtime, retained) {
   const connections = settings.connections.map(connection => {
     const { id, channel, linq } = connection;
-    if (channel === 'telegram') return telegramReview(connection, runtime);
+    if (channel === 'telegram') return telegramReview(connection, runtime, retained?.has(id));
     const choice = choices.find(item => item.channel === channel);
     if (channel === 'linq') {
       const config = linq ?? (id === 'linq' && settings.linq);

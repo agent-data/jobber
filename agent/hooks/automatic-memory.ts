@@ -10,7 +10,7 @@ function contribution(row: DeliveryObservation, session: SessionInfo) {
   if (!principal || principal.id !== caller.principalId || principal.type !== caller.principalType
       || principal.issuer !== caller.issuer) return null;
   if (!source || !('channel' in source) || source.scheduleId !== undefined || source.hook !== undefined) return null;
-  // Eve 1.11 stamps routes with their registration name. Subscriptions can
+  // Eve 1.27 stamps routes with their registration name. Subscriptions can
   // reuse caller auth but have a different source. See docs/automatic-memory.md.
   if (!source.channel.startsWith('channel:')) return null;
 
