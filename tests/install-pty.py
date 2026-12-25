@@ -9,6 +9,7 @@ import select
 import shlex
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import tempfile
@@ -250,6 +251,50 @@ def key(prompt, keys="\r"):
     return ((prompt,), keys)
 
 
+def managed_return(owner, app, resume, steps):
+    # Explicit local run only. Retain the home for recovery if shutdown fails.
+    # See CONTRIBUTING.md for isolated assets and scheduling requirements.
+    private = owner / ".jobber"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = dict(PATH=os.environ["PATH"], HOME=str(owner), TMPDIR=str(owner.parent),
+               EVE_TELEMETRY_DISABLED="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
+               HF_HOME=os.environ["HF_HOME"], JOBBER_HINDSIGHT_PYTHON=os.environ["JOBBER_HINDSIGHT_PYTHON"],
+               JOBBER_TIMEZONE="UTC", JOBBER_PORT="0", HINDSIGHT_API_LLM_PROVIDER="none",
+               HINDSIGHT_API_URL=f"http://127.0.0.1:{port}", npm_config_offline="true", npm_config_cache=cache)
+    for name in ("PG0_INSTALLATION_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"):
+        if name in os.environ:
+            env[name] = os.environ[name]
+
+    # Form inputs stay in this one stopped preparation command. The operation
+    # checks config again without them before either service launch.
+    deferred = terminal(owner, resume, [*steps, key("Memory service"), key("Review your choices"),
+                        key("Build and start Jobber")], code=0, OPENAI_API_KEY="local input",
+                        AGENT_DATA_API_KEY="local input", **env)
+    assert "Startup deferred" in deferred and "Prepared" in deferred and "local input" not in deferred
+    assert not (private / "runtime.json").exists()
+    print("Prepared managed memory and declined startup. No runtime receipt.")
+
+    if "JOBBER_TEST_CATALOG" in os.environ:
+        target = app / ".eve/cache/model-catalog.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(os.environ["JOBBER_TEST_CATALOG"], target)
+    launcher = owner / ".local/bin/jobber"
+    with (owner.parent / "build.log").open("xb") as log:
+        subprocess.run([launcher, "build"], cwd=owner, env=env, check=True,
+                       stdout=log, stderr=subprocess.STDOUT, timeout=300)
+    print("Built through the installed command.")
+    # The new test schedule is 00:00, 04:00, ... UTC. Avoid a live wake-up.
+    if 4 * 3600 - time.time() % (4 * 3600) < 15 * 60:
+        raise RuntimeError("Repeat with a new workspace after the next four-hour boundary in UTC.")
+    with (owner.parent / "operation.log").open("xb") as log:
+        subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
+                       env=dict(env, JOBBER_HOME=str(private), JOBBER_TEST_LAUNCHER="1",
+                                JOBBER_TEST_CONNECTIONS="terminal"), stdout=log, stderr=subprocess.STDOUT)
+    print("Repeated start, interactive handoff, idle resume, heartbeat and shutdown verified.")
+
+
 def review_and_return(owner, app, retry):
     private = owner / ".jobber"
     down = "\x1b[B"
@@ -302,6 +347,8 @@ def review_and_return(owner, app, retry):
     resume = output.strip().splitlines()[-1]
     assert shlex.split(resume) == [str(owner / ".local/bin/jobber"), "setup"]
     elsewhere = "cd 'another folder' && " + resume
+    if "JOBBER_TEST_MANAGED" in os.environ:
+        return managed_return(owner, app, elsewhere, [confirm, *choose])
     saved = terminal(owner, elsewhere, [confirm, *choose, *external, *details,
                      key("Review your choices"), key("Install the listed software", "\x1b")])
     assert saved.strip().endswith(resume) and "local input" not in saved
@@ -388,6 +435,8 @@ def exercise(root, entry):
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     print("Reached the README revision without dependencies. Declining packages left them absent.")
     review_and_return(owner, app, output.strip().splitlines()[-1])
+    if "JOBBER_TEST_MANAGED" in os.environ:
+        return
     if entry == "checkout":
         check_launcher(app)
         return
@@ -469,13 +518,20 @@ def exercise(root, entry):
 
 
 class Install(unittest.TestCase):
+    def exercise_entry(self, entry):
+        if "JOBBER_TEST_MANAGED" in os.environ:
+            root = Path(os.environ["JOBBER_TEST_MANAGED"]).resolve() / entry
+            root.mkdir(mode=0o700)
+            exercise(root, entry)
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                exercise(Path(tmp).resolve(), entry)
+
     def test_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exercise(Path(tmp).resolve(), "checkout")
+        self.exercise_entry("checkout")
 
     def test_pipe(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exercise(Path(tmp).resolve(), "pipe")
+        self.exercise_entry("pipe")
 
 
 if __name__ == "__main__":
@@ -489,5 +545,8 @@ if __name__ == "__main__":
         print(subprocess.check_output(["getconf", "GNU_LIBC_VERSION"], text=True).strip())
     for tool in ["python3", "git", "bash", "curl", "node", "npm"]:
         print(tool, subprocess.check_output([tool, "--version"], text=True).splitlines()[0])
-    print("Offline npm cache. Services, live accounts and delivery require separate verification.")
+    if "JOBBER_TEST_MANAGED" in os.environ:
+        print("Isolated managed services with cached assets. No live account or delivery checks.")
+    else:
+        print("Offline npm cache. Services, live accounts and delivery require separate verification.")
     unittest.main(verbosity=2)

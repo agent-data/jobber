@@ -15,8 +15,18 @@ import { databaseOperation } from '../scripts/postgres.mjs';
 const home = process.env.JOBBER_HOME;
 assert.ok(home, 'Set JOBBER_HOME to a disposable directory before running this check.');
 
+// The README exercise launches the installed copy from outside the checkout.
+// No JOBBER_HOME override can conceal a broken saved location. See CONTRIBUTING.md.
+const installed = process.env.JOBBER_TEST_LAUNCHER === '1';
+function invoke(...args) {
+  if (installed) return spawnSync(join(process.env.HOME, '.local/bin/jobber'), args, {
+    cwd: process.env.HOME, env: { ...process.env, JOBBER_HOME: undefined }, encoding: 'utf8',
+  });
+  return spawnSync(process.execPath, ['scripts/jobber.mjs', ...args], { encoding: 'utf8' });
+}
+
 function run(operation) {
-  const result = spawnSync(process.execPath, ['scripts/jobber.mjs', operation], { encoding: 'utf8' });
+  const result = invoke(operation);
   assert.equal(result.status, 0, `${operation}: ${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
@@ -96,6 +106,12 @@ async function start(t, timezone, expected) {
 async function checkStopped(current, expected) {
   const stopped = status();
   assert.equal(stopped.state, 'stopped');
+  if (installed) {
+    const chat = invoke();
+    assert.equal(chat.status, 1);
+    assert.equal(chat.stderr.trim(), stopped.next);
+    assert.equal(status().state, 'stopped');
+  }
   assert.equal(stopped.memoryReadiness.source, 'settings');
   assert.deepEqual(stopped.connections.map(item => item.id).sort(), expected);
   assert.ok(!stopped.connections.some(item => ['mcp', 'a2a'].includes(item.channel) && item.url));
@@ -153,7 +169,13 @@ async function terminalSession(baseUrl, sessionId) {
 }
 
 test('repeated start reuses managed services and a restart preserves the heartbeat and terminal session', async t => {
-  assert.equal(status().state, 'stopped', 'Use a separate, stopped installation.');
+  const initial = status();
+  assert.equal(initial.state, 'stopped', 'Use a separate, stopped installation.');
+  if (installed) {
+    assert.equal(initial.home, home);
+    assert.match(initial.next, /jobber' start$/);
+    assert.equal(JSON.parse(run('config')).project, process.cwd() + '/');
+  }
   const { requested, built, pendingBuild, credentials } = JSON.parse(run('config'));
   const expected = (process.env.JOBBER_TEST_CONNECTIONS?.split(',') ?? requested.connections.map(item => item.id)).sort();
   assert.deepEqual(requested.connections.map(item => item.id).sort(), expected);
