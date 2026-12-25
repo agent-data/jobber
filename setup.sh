@@ -99,4 +99,6 @@ fi
 remember installed
 cd -- "$app"
 export JOBBER_HOME="$home"
-exec bash scripts/setup-host.sh
+trap 'printf "\nApplication ready. Resume setup from any folder with\n%s\n" "$retry" >&2' EXIT
+bash scripts/setup-host.sh
+trap - EXIT

@@ -151,3 +151,17 @@ with tempfile.TemporaryDirectory() as tmp:
     output = terminal(owner, retry, [(("Download",), "y\r"), *cancel], **rewrite)
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
+
+    readme = app / "README.md"
+    readme.write_text(readme.read_text() + "\nPersonal note\n")
+    note = app / "notes"
+    note.write_text("Keep me\n")
+    resume = output.strip().splitlines()[-1]
+    elsewhere = root / "elsewhere"
+    elsewhere.mkdir()
+    output = terminal(owner, f"cd {shlex.quote(str(elsewhere))} && {resume}",
+                      [(("Continue",), "y\r"), *cancel])
+    assert str(app) in output and "Setup cancelled" in output
+    assert git(app, "rev-parse", "HEAD").decode() == revision
+    assert readme.read_text().endswith("Personal note\n") and note.read_text() == "Keep me\n"
+    print("The cancellation command works elsewhere without replacing edits or unrelated files.")
