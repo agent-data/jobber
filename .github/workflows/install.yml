@@ -1,0 +1,42 @@
+name: Check both Jobber install commands
+
+on:
+  pull_request:
+    branches: [codex/apt584-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        entry: [checkout, pipe]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      EVE_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Check terminal and process prerequisites
+        run: |
+          python3 -c 'import pty, sys; assert sys.version_info >= (3, 9)'
+          ps -p $$ -o pid=
+          git --version
+          curl --version
+      - name: Prime npm outside the test installation
+        run: |
+          df -h .
+          npm ci --include=dev --no-audit --no-fund
+      - name: Install the committed candidate and resume from a fresh shell
+        run: python3 -u tests/install-pty.py Install.test_${{ matrix.entry }}

@@ -35,6 +35,8 @@ For an offline usage check, set `JOBBER_RETAINED_TERMINAL_EVENTS` to a private J
 
 The local checks do not verify live conversations or delivery. Other scripts under `tests/` have their own requirements. Read the relevant instructions before running anything that starts services, reads private history, sends messages or uses paid APIs.
 
+For installer changes, [check both README commands](docs/install-checks.md) on clean copies. The guide separates local recovery, managed restart, hosted checks, WSL2 and owner trials.
+
 ## Check a managed restart
 
 Use a separate disposable checkout and home with [managed Hindsight](docs/managed-memory.md), installed PostgreSQL and cached CPU model files. This check starts the real scheduler. Use fresh storage with no due work, no phone accounts, no update receivers and enough time before the next [heartbeat](skills/jobber-setup/references/daily-wake-up.md). Keep logs private.

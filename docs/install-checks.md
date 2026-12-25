@@ -1,0 +1,77 @@
+# Check both installation paths
+
+Use these checks to review a committed candidate. For your own installation, start with [Get started](../README.md#get-started).
+
+## Test the README with a local mirror
+
+Use a disposable Git checkout and an ordinary account without provider credentials. Leave `JOBBER_TEST_MANAGED` unset. You need Bash, curl, Git, [native ps](storage.md#installation), Node 24 or later, npm 11 and Python 3.9 or later. Allow process inspection and enough [temporary space](storage.md#installation-size). Apply separate network restrictions to scripts when needed.
+
+Prime the npm cache in this checkout with `npm ci --include=dev --no-audit --no-fund` if it lacks packages for this host. This can download packages, replace dependencies and run install scripts. Run each [terminal check](../tests/install-pty.py) independently or omit the [test name](https://docs.python.org/3/library/unittest.html#command-line-interface) to run both.
+
+```sh
+python3 -u tests/install-pty.py Install.test_checkout
+python3 -u tests/install-pty.py Install.test_pipe
+```
+
+Both start without installed dependencies in fresh copies of the same commit. Expect the following observations.
+
+- Declining packages leaves them absent. Following the retry command runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
+- Enter leaves provider selection open. Terminal starts checked. Adding MCP changes the review. Cancelling leaves settings and credentials unsaved.
+- An independent login shell runs the printed full command and checks the suggested PATH change. Interrupting after save and declining on return preserves settings, local form inputs and notification preferences. Services stay stopped.
+
+The checkout case also checks command conflicts and missing tools. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
+
+The test checks the committed README commands. Like [Hermes’ installer check](https://github.com/NousResearch/hermes-agent/blob/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/.github/workflows/install-e2e-run.yml#L8-L23), it redirects Git to a temporary mirror with [insteadOf](https://git-scm.com/docs/git-config#Documentation/git-config.txt-urlltbasegtinsteadOf). Git accepts [file transport only](https://git-scm.com/docs/git#Documentation/git.txt-GITALLOWPROTOCOL). Only the raw-file origin changes in the bootstrap. A [controlling terminal](https://docs.python.org/3/library/pty.html#pty.fork) allows real piped setup. A [detached process](https://docs.python.org/3/library/subprocess.html#subprocess.Popen) checks the no-terminal handoff. Controlled PATH tests avoid system [login profiles](https://manpages.debian.org/bookworm/bash/bash.1.en.html#INVOCATION) that can override the path under test.
+
+## Check startup through the installed command
+
+**This separate check runs real services and a scheduler.** Use an isolated account, a fresh directory outside any checkout, no working keys or notification accounts and at least 15 minutes before the next four-hour UTC boundary. Export these absolute paths in the test shell.
+
+- `JOBBER_HINDSIGHT_PYTHON` points to an isolated Python environment with [managed Hindsight](managed-memory.md) and pg0 already installed. Keep uv on PATH.
+- `HF_HOME` points to an isolated cache with [both CPU retrieval models](storage.md#installation-size) under `hub`. Use a separate `PG0_INSTALLATION_DIR` for cached PostgreSQL binaries if available.
+- For a disconnected build, set `JOBBER_TEST_CATALOG` to a real retained Eve model catalog. The test seeds [Eve 1.27’s build cache](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/compiler/model-catalog.ts#L38-L82) in the new checkout. Otherwise the build can fetch a public catalog.
+
+```sh
+checks=$(mktemp -d "${TMPDIR:-/tmp}/jobber-check.XXXXXXXX") &&
+  JOBBER_TEST_MANAGED="$checks" python3 -u tests/install-pty.py
+```
+
+After the first cancelled review, each entry prepares Terminal with command-scoped local inputs, declines startup, builds and runs the [managed restart check](../tests/local-operation.mjs) without those inputs. The test disables memory generation and [Hub downloads](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfhuboffline). Another process can still take the chosen loopback port before launch.
+
+The installed command runs from outside the application without a home override using [Node’s child environment and working directory](https://nodejs.org/api/child_process.html#child_processspawnsynccommand-args-options). Check that the same four processes survive a repeated start and closing the terminal chat. A deliberate restart should preserve the active heartbeat and idle session. Attempting chat while stopped must leave services stopped. Repeat with the [paused heartbeat check](../scheduling/DAILY-WAKE-UP.md) separately.
+
+Each [startup log check](../tests/hindsight-startup-log.mjs) looks for [embedding](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/embeddings.py#L446-L455) and [reranking](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/cross_encoder.py#L419-L452) on CPU. A reused Python environment skips installation. Separately check a fresh install with [uv’s `--torch-backend=cpu`](https://docs.astral.sh/uv/reference/settings/#torch-backend). [Inspect installed packages](https://docs.astral.sh/uv/pip/inspection/) for unnecessary accelerator dependencies. Apple silicon requires [MLX and Metal](storage.md#installation-size) even when both models run on CPU.
+
+Keep the two workspaces and logs private. After a completed run each entry directory contains `build.log`, `operation.log` and the test account's `user` directory. If interrupted, set `HOME` to that **test** directory in a clean shell. Verify the reported home with `"$HOME/.local/bin/jobber" status`, stop that installation if needed and confirm shutdown before retiring its workspace. Use a new directory for another run.
+
+## Record each target separately
+
+The [hosted matrix](../.github/workflows/install.yml) runs only the local mirror checks, with independent [jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations) on [Ubuntu and macOS runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). It uses [read-only access and pinned actions](https://docs.github.com/en/actions/reference/security/secure-use). Pull requests targeting the preview normally test a [merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). [Manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) requires the workflow on the default branch.
+
+For every row, report **checkout and pipe independently**. Include UTC date, commit and tree, OS and architecture, native or translated execution, tool versions, cache conditions, completed stages and cleanup. Mark each stage passed, failed or unverified. Give a reason and next action for gaps. Keep paths, session IDs, transcripts and account details private.
+
+| Host | Candidate checks | Additional evidence |
+| --- | --- | --- |
+| Apple silicon Mac | Installation and managed restart | Record CPU execution and package inventory separately. |
+| Intel Mac | Installation with external memory selected | Connect an actual existing Hindsight service. The local PyTorch dependency is unavailable. |
+| Linux x64 and ARM64 | Installation and managed restart on each native architecture | Record glibc and VM or physical host. Report emulation separately. |
+| Windows with WSL2 | Both installs inside the Linux distribution | Verify the Windows host and distribution lifecycle below. |
+
+### Windows with WSL2
+
+Use a real Windows host. In PowerShell record the Windows build, [WSL version and distribution](https://learn.microsoft.com/en-us/windows/wsl/basic-commands) with `wsl --version` and `wsl -l -v`. Check for version 2. Use an ordinary Linux account and the [Linux filesystem](https://learn.microsoft.com/en-us/windows/wsl/filesystems#file-storage-and-performance-across-file-systems) for both runs.
+
+Start a fresh supervised trial. Verify Jobber inside Linux with `jobber status`. In PowerShell check the same [localhost](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-linux-networking-apps-from-windows-localhost) port using [Invoke-WebRequest](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-5.1). Expect HTTP 200 from [Eve health](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/eve-channel/index.ts#L227-L250).
+
+```powershell
+$port = Read-Host "Eve port shown by jobber status"
+(Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/eve/v1/health").StatusCode
+```
+
+With the owner's consent, test browser sign-in. Close the last terminal. Check distribution state and Windows access **before** running another Linux command that could wake it. Repeat around sleep, shutdown and reboot only when the owner can interrupt other work. After explicit restart, compare the saved schedule and session. [Systemd services alone do not keep WSL alive](https://devblogs.microsoft.com/commandline/systemd-support-is-now-available-in-wsl/).
+
+### Publication and owner trials
+
+After publication repeat both README commands without local rewrites. Check the served bootstrap and installed commit. Separately try the README assistant request without an installed skill.
+
+[Eve service readiness](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) leaves model access, search and delivery unverified. Have the owner [check each connection](channels.md#check-each-connection) and actual transport, try a search and follow-up in one conversation, then request a scheduled update after restart. Check for exactly one visible copy there and none elsewhere. Report saved intent, provider acceptance and observed receipt separately.

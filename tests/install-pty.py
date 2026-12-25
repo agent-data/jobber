@@ -310,7 +310,7 @@ def review_and_return(owner, app, retry):
     memory = external if intel else [key("Memory service")]
     confirm = key("Continue with this installation", "y\r")
     output = terminal(owner, retry, [confirm, *prepare, *choose, *memory, *details,
-                      key("Review your choices", down * 3 + "\r"), key("Add a named account"),
+                      key("Review your choices", down * 3 + "\r"), key("Add a named account", down * 3 + " \r"),
                       key("Review your choices", "\x1b")])
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr
@@ -318,9 +318,12 @@ def review_and_return(owner, app, retry):
         "require('node:util').stripVTControlCharacters(require('node:fs').readFileSync(0,'utf8'))"],
         input=output, text=True)
     for label in ["Base packages and Eve patch verified", "Provider connection", "◼ Terminal",
-                  "terminal  Conversation", "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
+                  "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
                   "External Hindsight" if intel else "PyTorch CPU index"]:
         assert label in visible, label
+    first, _, edited = visible.partition("Review your choices")
+    assert "terminal  Conversation" in first and "terminal  Conversation" in edited
+    assert "mcp  Conversation" not in first and "mcp  Conversation" in edited
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()
     assert (app / "node_modules/eve/package.json").exists()
@@ -332,7 +335,7 @@ def review_and_return(owner, app, retry):
     assert tools[:2] == [str(Path(shutil.which(tool)).parent.resolve()) for tool in ("node", "npm")]
     assert subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip() in output
     assert shutil.which("npm") in output
-    print("Installed base packages and verified Eve. Edited the review, then cancelled without saving.")
+    print("Installed base packages and verified Eve. Added MCP alongside Terminal, then cancelled without saving.")
     status = next(line for line in output.splitlines() if line.endswith(" status"))
     enable = 'export PATH="$PATH:$HOME/.local/bin"'
     assert enable in output and "command -v jobber" in output
