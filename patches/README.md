@@ -1,6 +1,6 @@
 # Maintained dependency patches
 
-Jobber applies two patches during installation. The Eve 1.27.0 patch extends scheduling and MCP and fixes Linq formatting. The separate Linq CLI 2.8.0 patch connects the local listener to Jobber. See [licenses and acknowledgments](../NOTICE).
+Jobber maintains two patches for separate installations. The Eve 1.27.0 patch extends scheduling and MCP and fixes Linq formatting. The optional Linq CLI 2.8.0 patch connects the local listener to Jobber. See [licenses and acknowledgments](../NOTICE).
 
 ## Eve 1.27.0
 
@@ -42,9 +42,11 @@ Of 3,493 official files, all `dist/src` files matched the unmodified build. Vend
 
 ## Normal installation
 
-Run `npm ci` at the repository root. The [postinstall hook](https://docs.npmjs.com/cli/v11/using-npm/scripts/#npm-ci) runs `npm run apply-patches`. It applies the [Eve distribution patch](distribution/eve+1.27.0.patch) with [patch-package 8.0.1](https://github.com/ds300/patch-package/blob/35bbf13199fef609cf7949d64dacdc90d30a8c19/README.md#applying-patches), checks the [Eve manifest](eve-1.27.0.json), then applies and checks the separate Linq CLI patch. Each check compares the exact package version, patch hash and installed output hashes. A mismatch fails installation.
+Run `npm ci` at the repository root. The [postinstall hook](https://docs.npmjs.com/cli/v11/using-npm/scripts/#npm-ci) runs `npm run apply-patches`. It applies the [Eve distribution patch](distribution/eve+1.27.0.patch) with [patch-package 8.0.1](https://github.com/ds300/patch-package/blob/35bbf13199fef609cf7949d64dacdc90d30a8c19/README.md#applying-patches) and checks the [Eve manifest](eve-1.27.0.json). A version, patch hash or installed output mismatch fails installation. [Eve’s native channel](https://eve.dev/docs/channels/linq/reference#other-hosts) still uses the base Linq SDK for signed webhooks.
 
-`npm ci --ignore-scripts` skips the hook. Run `npm run apply-patches --ignore-scripts` explicitly afterward. Build, start, info and dev recheck Eve. Managed listener startup rechecks the CLI. The verifiers read only the selected files. Their work grows with total bytes checked and their temporary storage with the largest file.
+`npm ci --ignore-scripts` skips the hook. Run `npm run apply-patches --ignore-scripts` explicitly afterward. Build, start, info and dev recheck Eve. [Optional preparation](../optional/README.md#how-preparation-works) applies and verifies the listener patch in its own project before activating that copy. Check it with `node scripts/check-linq-patch.mjs`. Each managed listener [launches](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options) the exact verified executable even if setup switches the active copy. Verification failure leaves the listener stopped and reports a setup command. Existing manual forwarding and outbound chat selection remain independent.
+
+In an isolated checkout and home, prepare the CLI with `npm run --silent setup -- --json --software-only --feature linq-listener --install` after download approval. Run `node --test tests/optional-linq-listener.mjs` with local process inspection available. These [separate checks](https://nodejs.org/api/test.html#running-tests-from-the-command-line) use no Linq account. They exercise the [private IPC](https://nodejs.org/api/child_process.html#optionsstdio) guard, cancellation, ownership and separate line receipts before registration. Base tests require no CLI.
 
 The [minimal registry consumer](../tests/eve-install/README.md) isolates the Eve patch. The [full Jobber installation](../docs/find-jobs.md#published-sdk-installation) uses its own application lock and the published SDK.
 

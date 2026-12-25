@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 import { linqConnections, linqRuntimeKeys } from '../notifications/destination.mjs';
 import { createStorage } from '../scheduling/runtime.mjs';
 import { readSettingsFile } from './settings.mjs';
+import { LinqSoftwareError } from './optional-software.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { managedEnrollment } from './linq-setup.mjs';
 import { bindLinqSetup } from './linq-enrollment.mjs';
@@ -112,9 +113,10 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
           try { save(receipt); }
           catch (error) { ownershipFailure = error; throw error; }
         }, { id, registration, keyName: names.key });
-      } catch {
+      } catch (error) {
         if (ownershipFailure) throw ownershipFailure;
-        status.issue = 'Listener startup failed. Check the private Linq log and API key. Stop Jobber before restarting.';
+        status.issue = error instanceof LinqSoftwareError ? error.message
+          : 'Listener startup failed. Check the private Linq log and API key. Stop Jobber before restarting.';
       }
     });
   }

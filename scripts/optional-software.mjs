@@ -3,7 +3,6 @@ import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { verifyLinqPatch } from './check-linq-patch.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
@@ -50,7 +49,11 @@ function linq(root, dir) {
   const target = './bin/run.js';
   const { path, pkg } = entry(dir, '@linqapp/cli', target,
     'cf42f058ab23f43022018056dbe9fcc053daf161456a911bd0bc3e8848be9fc7');
-  verifyLinqPatch(root, dir);
+  const expected = JSON.parse(readFileSync(join(root, 'patches/linq-cli-2.8.0.json')));
+  if (pkg.version !== expected.version ||
+      hash('sha256', readFileSync(join(root, expected.patch))) !== expected.patchSha256 ||
+      hash('sha256', readFileSync(join(dir, expected.file))) !== expected.sha256)
+    throw new Error('The CLI version, patch or listener differs from the recorded installation.');
   const result = spawnSync(process.execPath, [path, '--version'], {
     cwd: dir, env: { HOME: dir, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1' }, encoding: 'utf8',
   });
@@ -59,11 +62,14 @@ function linq(root, dir) {
   return path;
 }
 
+export class LinqSoftwareError extends Error {}
+
 export function linqExecutable(root = checkout) {
   try {
     return verify('linq', root);
   } catch (cause) {
-    throw new Error('Prepare the Linq CLI in npm run setup before starting the listener.', { cause });
+    throw new LinqSoftwareError('The Linq CLI is missing or needs repair. Review setup before restarting Jobber.\n' +
+      'npm run --silent setup -- --json --software-only --feature linq-listener', { cause });
   }
 }
 

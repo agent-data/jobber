@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { verifyLinqPatch } from './check-linq-patch.mjs';
+import { linqExecutable } from './optional-software.mjs';
 import { processIdentity, ownedProcess } from './process-identity.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 import { subscriptionClient } from './linq-setup.mjs';
@@ -40,7 +40,8 @@ export function listenerStatus(listener) {
 // Do not use CLI output, a profile, or inherited SDK settings. Keep registration
 // behind a process-ownership checkpoint. See docs/linq.md for the IPC contract.
 export async function startLinqListener(appRoot, url, line, record, { registration, keyName = 'LINQ_API_KEY', id = 'linq' } = {}) {
-  verifyLinqPatch(appRoot);
+  // Keep the exact verified copy even if setup switches the current link.
+  const executable = linqExecutable(appRoot);
   const directory = join(home, 'linq-listener');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(history), { recursive: true, mode: 0o700 });
@@ -51,7 +52,7 @@ export async function startLinqListener(appRoot, url, line, record, { registrati
   const env = { ...platformEnvironment(), HOME: directory, XDG_CONFIG_HOME: directory, XDG_CACHE_HOME: directory,
     XDG_DATA_HOME: directory, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1',
     JOBBER_LINQ_STATUS: log, JOBBER_LINQ_HISTORY: history, LINQ_TOKEN: token };
-  const child = spawn(process.execPath, [join(appRoot, 'node_modules/@linqapp/cli/bin/run.js'),
+  const child = spawn(process.execPath, [executable,
     'webhooks', 'listen', '--events', events.join(','), '--forward-to', target],
     { cwd: directory, env, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let timer;
