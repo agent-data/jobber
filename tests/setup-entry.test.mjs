@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-// Run before build. Like a setup assistant, use only the documented npm entry.
+// Run before build. Exercise the documented npm entry for automation and recovery.
 function installation(overrides = {}) {
   const root = mkdtempSync(join(tmpdir(), 'jobber-entry-'));
   const home = join(root, 'state');
@@ -171,7 +171,10 @@ test('before credential entry the review separates retained software from later 
   const review = JSON.parse(setup('--json').stdout);
   const guide = review.guidance.join('\n');
   assert.equal(review.services.torchBackend, 'cpu');
-  assert.match(guide, /CPU-only PyTorch/i);
+  assert.match(guide, /PyTorch.*CPU index/i);
+  assert.match(guide, /retrieval.*CPU by default/i);
+  if (review.host.platform === 'darwin' && (review.services.pythonArchitecture || review.host.machine) === 'arm64')
+    assert.match(guide, /MLX.*Metal/);
   assert.doesNotMatch(guide, /6\.9 GB/);
   assert.match(guide, /[Pp]eak disk/);
   assert.match(guide, /[Dd]ownload traffic/);
@@ -189,7 +192,7 @@ test('external memory keeps local schedule storage without charging it for manag
   const review = JSON.parse(setup('--json', '--memory', 'external', '--provider', 'openai', '--model', 'gpt-4.1-mini').stdout);
   const guide = [...review.guidance, ...review.notices].join('\n');
   assert.equal(review.services.torchBackend, undefined);
-  assert.doesNotMatch(guide, /CPU-only PyTorch/i);
+  assert.doesNotMatch(guide, /PyTorch|MLX|Metal/i);
   assert.match(guide, /pg0.*extract.*PostgreSQL.*schedule/i);
   assert.doesNotMatch(guide, /download PostgreSQL|397 MB|2\.4 GB|6\.9 GB/i);
   if (review.host.platform === 'darwin' && review.host.machine === 'arm64')

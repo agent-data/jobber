@@ -45,10 +45,11 @@ function installationGuidance(hindsight, plan) {
   if (plan.reuse.length) lines.push('Reusing ' + plan.reuse.join(', ') + '.');
   const host = process.platform + '-' + (plan.pythonArchitecture || machine());
   if (plan.torchBackend && !plan.memoryIssue) {
-    lines.push('Setup installs CPU-only PyTorch packages for local Hindsight.');
-    if (host === 'darwin-arm64')
+    lines.push('Setup uses the PyTorch CPU index. Local memory retrieval runs on CPU by default.');
+    if (host === 'darwin-arm64') {
+      lines.push('On Apple silicon, Hindsight also installs MLX and Metal support.');
       lines.push('In a macOS Apple silicon installation, the Python environment retained about 2.4 GB and the uv cache about 2.3 GB. They can share disk space.');
-    else if (host === 'linux-x86_64')
+    } else if (host === 'linux-x86_64')
       lines.push('On Linux x64, the Python packages totaled about 0.8 GB compressed in a CPU-only installation plan. Allow several GB to install and cache them.');
     else lines.push('Allow several GB for managed memory. Retained size is unmeasured on this platform.');
   }
@@ -205,7 +206,7 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
   function run(args, message, env = platformEnvironment()) {
     console.error(message);
     // Native uv progress can include private diagnostics. Only the owner's
-    // terminal wizard inherits that stream. Keep the assistant review clean.
+    // terminal wizard inherits that stream. Keep installer output out of JSON.
     const stdio = interactive ? ['ignore', 'ignore', 'inherit'] : 'ignore';
     const result = spawnSync(uvExecutable(), args, { env, stdio });
     if (result.status !== 0)
