@@ -11,7 +11,8 @@ import { pickSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { providerKeys } from './setup-credentials.mjs';
 import { ownerCommand } from './setup-commands.mjs';
-import { defaults, home, hindsightAddressIssue, readSettingsFile, settings } from './settings.mjs';
+import { servicePlan } from './setup-services.mjs';
+import { defaults, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
 
 // Review the draft in one place and return here after an edit. Keep private
 // guidance out of the transcript. See docs/channels.md and docs/model-controls.md.
@@ -209,11 +210,18 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     const current = proposed === 'gateway' ? undefined : proposed;
     const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' : current;
     say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
+    const problem = mode !== 'external' && servicePlan({ ...previewSettings(saved).values.hindsight, mode: 'managed' }).memoryIssue;
+    if (problem) say(problem);
+    if (problem && mode === 'managed') {
+      say('Change JOBBER_HINDSIGHT_MODE at its source to use an existing service.');
+      return;
+    }
+    const local = mode !== 'external' && !problem;
     const service = await choose('Memory service', [
-      ...(mode === 'external' ? [] : [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']]),
+      ...(local ? [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']] : []),
       ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
-      ...(mode !== 'external' && current && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
-    ], initial);
+      ...(local && current && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
+    ], local ? initial : 'external');
     edits.memory = service === 'change' ? 'managed' : service;
     if (edits.memory === 'external') {
       delete edits['memory-provider'];

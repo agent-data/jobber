@@ -12,7 +12,10 @@ export function platformEnvironment() {
 }
 
 export function uvExecutable() {
-  const local = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'), 'bin', 'uv');
+  const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
+  const managed = join(home, 'uv', 'uv');
+  if (existsSync(managed)) return managed;
+  const local = join(home, 'bin', 'uv');
   return existsSync(local) ? local : 'uv';
 }
 

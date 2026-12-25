@@ -39,6 +39,10 @@ The local connection uses a generated HTTP Basic credential. Use `npm run remote
 
 ### Installation
 
+Use a regular account on macOS or Linux. [Eve runs on the host](https://eve.dev/docs/sandbox/host). [PostgreSQL cannot initialize as root](https://www.postgresql.org/docs/18/app-initdb.html#APP-INITDB-DESCRIPTION). Allow the [process ownership checks](#timezone-independent-process-ownership) to run `ps` (on Linux, install procps if needed).
+
+**On Windows**, run `wsl -l -v` in PowerShell and open a Linux distribution marked version 2. If you need to [install WSL](https://learn.microsoft.com/en-us/windows/wsl/install), run `wsl --install` in PowerShell as administrator, restart Windows and set up your Linux user. Run the commands below inside WSL2 with Linux tools. Keep both folders in the [Linux filesystem](https://learn.microsoft.com/en-us/windows/wsl/filesystems#file-storage-and-performance-across-file-systems). Jobber needs the computer awake and the distribution running.
+
 Run `bash setup.sh` in your Jobber checkout. The [installer](../setup.sh) opens that copy’s wizard. Keep the folder and the [private home](#paths-and-access) it shows. To use a different private home, set `JOBBER_HOME` before setup. Choose a directory outside the checkout that only your account can access.
 
 **Without a checkout**, the preview command needs Bash, Git and curl. It runs the [bootstrap](../install.sh) from GitHub and requires a private terminal. Check that your preview includes both scripts before using it.
@@ -52,6 +56,22 @@ Press Enter for `~/.jobber/app` (or `app` under your selected home). To use anot
 **On return**, use the printed command in any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. Retry a failed download with the same command. A completed download stays in place through later setup failures. Running setup again keeps the installed version and local edits.
 
 If a saved location is missing, reconnect the drive or run `bash setup.sh` in the correct checkout with the original `JOBBER_HOME`. Check both paths before accepting the new selection. This does not migrate files. For a preview without `setup.sh`, run `npm run setup` in its existing folder.
+
+### Private tools
+
+Setup shows which [Node 24+ and npm](https://eve.dev/docs/getting-started) it uses. If either is missing or unusable, it offers a private copy. It checks the [direct packages](https://docs.npmjs.com/cli/v11/commands/npm-ls/#description) and the [Eve patch](../patches/README.md) before offering a base installation. With approval, [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/#description) replaces `node_modules` in this checkout, includes developer tools, runs install scripts and verifies the patch. Stop Jobber and preserve edits before replacing packages. A reuse check cannot detect every damaged file.
+
+Python, memory, database and [optional Linq software](channels.md#prepare-optional-software) wait for the corresponding choices and download approval. Setup checks [installed distributions](https://docs.astral.sh/uv/pip/inspection/) and the pg0 executable offline. For a new environment, it looks for [CPython 3.12](https://docs.astral.sh/uv/reference/cli/#uv-python-find), reuses the interpreter it inspected or lets uv download Python into [private storage](https://docs.astral.sh/uv/reference/environment/#uv_python_install_dir). It checks again before installing packages into [Jobber’s virtual environment](https://docs.astral.sh/uv/pip/environments/#using-arbitrary-python-environments). Keep the base interpreter available. Setup leaves a custom `JOBBER_HINDSIGHT_PYTHON` untouched. A successful check establishes neither service readiness nor model access.
+
+| Location in your private home | Purpose |
+| --- | --- |
+| `installation-tools` | Selected Node, npm and uv directories, one per line. An empty third line means no uv on the original search path. Setup restores these directories only in [Jobber’s process tree](https://nodejs.org/api/child_process.html#child-process). |
+| `node/`, `uv/` | Private fallback tools if needed. No shell profile edits or system upgrades. An earlier `bin/uv` still works. |
+| `python/`, `hindsight/venv/` | Downloaded base Python and the separate environment for service packages. [uv’s cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory) can be shared with other projects. |
+
+**For private tool downloads**, have curl with trusted certificates, tar with gzip, and sha256sum or shasum. The [installer](../scripts/setup-download.sh) follows the [private runtime pattern](https://docs.openclaw.ai/install/installer#private-node-recovery) with [HTTPS-only redirects](https://curl.se/docs/manpage.html#--proto-redir). It checks the archive against the pinned [Node 24.24.0 checksums](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt.asc) or [Astral uv 0.14.0 asset digest](https://api.github.com/repos/astral-sh/uv/releases/tags/0.14.0) before extraction. It runs the staged binaries before moving them into place. Use one installer at a time. If verification fails, check the source, disk space and permission to run programs on the selected drive. Retry with the command shown. A conflicting private tool directory stays in place.
+
+The private [Node build](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#L98-L112) targets x64 and arm64 on macOS 13.5+ or Linux kernel 4.18+ with glibc 2.28+ and [libstdc++ 6.0.25+](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#L145-L166). Private [uv builds](https://docs.astral.sh/uv/reference/policies/platforms/) cover those targets. Service packages have [separate requirements](#installation-size).
 
 ### Review and resume setup
 
@@ -90,7 +110,9 @@ Review `downloads` for all software that setup needs to install. `services.insta
 
 When setup installs local Hindsight, it selects [CPU-only PyTorch packages](https://docs.astral.sh/uv/reference/settings/#torch-backend) on every platform. Jobber passes `--torch-backend=cpu` to `uv pip install` for both Torch and TorchVision. This [preview option in uv](https://docs.astral.sh/uv/guides/integration/pytorch/#automatic-backend-selection) uses PyTorch’s CPU index for these packages, even if you configured another package index. It follows [Hindsight’s CPU package choices](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/pyproject.toml#L293-L317).
 
-If uv does not recognize the option, [update uv](https://docs.astral.sh/uv/getting-started/installation/#upgrading-uv) and repeat setup. Setup reuses compatible environments. It does not remove GPU libraries from an earlier installation.
+If uv is missing or lacks the CPU option, setup offers [private uv](#private-tools). It reuses compatible environments and leaves previously installed GPU libraries in place. It requests [binary wheels](https://docs.astral.sh/uv/reference/cli/#uv-pip-install) for pg0, Torch and TorchVision to avoid compiling them locally.
+
+**For new installations**, the [pg0 0.18.1 wheels](https://pypi.org/project/pg0-embedded/0.18.1/#files) require macOS 14+ on Apple silicon, macOS 15+ on Intel or Linux x64 or ARM64 with glibc 2.35+. Check Linux with `getconf GNU_LIBC_VERSION`. [Intel Macs lack the PyTorch build needed by Hindsight](https://hindsight.ai/oss/developer/installation#intel-macs). Choose an existing Hindsight service if the scheduling database is supported. On Apple silicon running Intel tools, you can instead use a native arm64 terminal, Node 24+, uv and Python 3.12. Keep the same `JOBBER_HOME` and run `npm run setup` in the checkout. Setup checks the [interpreter’s architecture](https://docs.python.org/3/library/platform.html#platform.machine) when available. Wheel availability cannot guarantee every dependency will resolve.
 
 **Before first start**, allow several GB for the Python environment and the [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory). These figures cover Hindsight 1.3.1 and pg0 0.18.1 with Python 3.12. They exclude the checkout, Node packages and later model downloads. Actual network traffic and peak disk use depend on the machine and cache.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -323,10 +323,32 @@ test('missing software needs explicit installation consent and supports resuming
   assert.ok(!readFileSync(join(home, '.env'), 'utf8').includes('local input'));
 });
 
-test('missing uv gives the owner a setup prerequisite and never starts a download', () => {
-  const empty = installation({ PATH: '' });
-  const missingUv = empty.inspect(...setupArgs.slice(1), '--channel', 'terminal');
-  assert.match(missingUv.next, /docs.astral.sh\/uv\/getting-started\/installation/);
+test('a missing Python is the first actionable issue for an unavailable custom environment', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jobber-missing-'));
+  const { inspect } = installation({ JOBBER_HINDSIGHT_PYTHON: join(root, 'bin', 'python') });
+  assert.match(inspect().services.issue, /no usable Python/);
+});
+
+test('service preparation names the missing process inspection tool', { skip: !hasUv }, () => {
+  const tools = mkdtempSync(join(tmpdir(), 'jobber-no-ps-'));
+  const uv = spawnSync('bash', ['-c', 'type -P uv'], { encoding: 'utf8' }).stdout.trim();
+  symlinkSync(uv, join(tools, 'uv'));
+  const { inspect } = installation({ PATH: tools });
+  assert.match(inspect().services.issue, /ps /);
+});
+
+test('a missing uv is a private download choice and review installs nothing', () => {
+  const tools = mkdtempSync(join(tmpdir(), 'jobber-tools-'));
+  for (const name of ['ps', 'bash', 'shasum', 'sha256sum', 'curl', 'tar', 'sw_vers', 'uname', 'getconf']) {
+    const path = spawnSync('bash', ['-c', 'type -P "$1"', 'bash', name], { encoding: 'utf8' }).stdout.trim();
+    if (path) symlinkSync(path, join(tools, name));
+  }
+  const { inspect, home } = installation({ PATH: tools });
+  const review = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--memory', 'external');
+  assert.match(review.downloads[0], /private uv/i);
+  assert.equal(review.services.issue, undefined);
+  assert.equal(existsSync(join(home, 'uv')), false);
+  assert.equal(existsSync(join(home, 'hindsight')), false);
 });
 
 test('apply saves an approved selection, resumes without new choices and leaves review overrides alone',
@@ -377,6 +399,11 @@ test('installed managed memory supplies its own model to the review', { skip: !h
   assert.ok(result.memory.model);
   assert.equal(result.services.packages['hindsight-api'], '1.3.1');
   assert.equal(result.services.pg0, 'pg0 0.18.1');
+  const external = installation({ PG0_EXECUTABLE: result.services.binary, JOBBER_HINDSIGHT_MODE: 'external' }).inspect();
+  assert.equal(external.services.pg0, 'pg0 0.18.1');
+  assert.equal(external.services.uv, undefined);
+  assert.equal(external.services.python, undefined);
+  assert.deepEqual(external.downloads, []);
 });
 
 test('private entry preserves literal keys, existing comments and shell overrides without emitting a value', () => {

@@ -2,12 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync } from 'node:fs';
 import { machine } from 'node:os';
 import { dirname, join } from 'node:path';
-import { defaults } from './settings.mjs';
+import { processIdentity } from './process-identity.mjs';
+import { defaults, home } from './settings.mjs';
 import { platformEnvironment, uvExecutable } from './service-environment.mjs';
 
 const versions = { 'hindsight-api': '1.3.1', 'pg0-embedded': '0.18.1' };
 const probe = `
-import json, sys
+import json, platform, sys
 from importlib.metadata import PackageNotFoundError, distribution
 packages = {}
 binary = None
@@ -19,12 +20,21 @@ for name in sys.argv[1:]:
     packages[name] = dist.version
     if name == "pg0-embedded":
         binary = str(dist.locate_file("pg0/bin/pg0"))
-print(json.dumps(dict(python=sys.version.split()[0], packages=packages, binary=binary)))
+print(json.dumps(dict(python=sys.version.split()[0], pythonArchitecture=platform.machine(), packages=packages, binary=binary)))
 `;
 
-function read(file, args) {
-  const result = spawnSync(file, args, { env: platformEnvironment(), encoding: 'utf8' });
+function read(file, args, env = platformEnvironment()) {
+  const result = spawnSync(file, args, { env, encoding: 'utf8' });
   return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+const offline = ['--offline', '--no-python-downloads', '--no-cache'];
+const privatePython = () => ({ ...platformEnvironment(), UV_PYTHON_INSTALL_DIR: join(home, 'python') });
+
+function privateUv(action) {
+  return spawnSync('bash', [join(import.meta.dirname, 'setup-download.sh'), action, 'uv'], {
+    env: { ...platformEnvironment(), JOBBER_HOME: home }, encoding: 'utf8',
+  });
 }
 
 // File sizes are references, never a live download forecast. The review stays
@@ -32,8 +42,8 @@ function read(file, args) {
 function installationGuidance(hindsight, plan) {
   const lines = ['On first use, pg0 extracts bundled PostgreSQL locally for schedules in both memory modes.'];
   if (plan.reuse.length) lines.push('Reusing ' + plan.reuse.join(', ') + '.');
-  const host = process.platform + '-' + machine();
-  if (plan.torchBackend) {
+  const host = process.platform + '-' + (plan.pythonArchitecture || machine());
+  if (plan.torchBackend && !plan.memoryIssue) {
     lines.push('Setup installs CPU-only PyTorch packages for local Hindsight.');
     if (host === 'darwin-arm64')
       lines.push('In a macOS Apple silicon installation, the Python environment retained about 2.4 GB and the uv cache about 2.3 GB. They can share disk space.');
@@ -52,7 +62,7 @@ function installationGuidance(hindsight, plan) {
   }
   if (plan.install.length)
     lines.push('Download traffic and peak disk use are unknown. Cached files can reduce downloads. See docs/storage.md#installation-size.');
-  if (plan.managed) {
+  if (plan.managed && !plan.memoryIssue) {
     const local = defaults().hindsight;
     const standard = ['embeddings', 'reranker'].every(role =>
       hindsight[role + 'Provider'] === 'local' && hindsight[role + 'Model'] === local[role + 'Model']);
@@ -63,90 +73,163 @@ function installationGuidance(hindsight, plan) {
   return lines;
 }
 
+// Apply release wheel limits to new installs only. Use the interpreter's
+// target when known. A translated process may differ from the physical Mac.
+// See ../docs/storage.md#private-tools for the matching release files.
+function wheelIssue(plan) {
+  const database = plan.install.includes('pg0-embedded==' + versions['pg0-embedded']);
+  if (!database && !plan.torchBackend) return;
+  const target = plan.pythonArchitecture || machine();
+  if (process.platform === 'darwin') {
+    const major = Number(read('sw_vers', ['-productVersion'])?.split('.')[0]);
+    if (!major) return 'Check sw_vers -productVersion before installing service packages.';
+    if (database && (target === 'x86_64' ? major < 15 : major < 14))
+      return 'pg0 for schedules requires macOS 14+ on Apple silicon or 15+ on Intel, even with external memory. Supply a compatible pg0 or use another host.';
+    if (target === 'x86_64') {
+      if (plan.torchBackend)
+        return { memoryIssue: 'The PyTorch required by local Hindsight has no Intel Mac build. Choose an existing Hindsight service. On Apple silicon, you can instead reopen this checkout in a native terminal with arm64 Node 24+, uv and Python 3.12, keep the same JOBBER_HOME and run npm run setup.' };
+      return;
+    }
+    if (target === 'arm64' && major >= 14) return;
+  } else if (process.platform === 'linux') {
+    const libc = read('getconf', ['GNU_LIBC_VERSION'])?.match(/^glibc (\d+)\.(\d+)/);
+    if (!libc) return 'Check getconf GNU_LIBC_VERSION before installing Linux service packages. pg0 needs glibc 2.35+.';
+    const minimum = database ? 35 : 28;
+    if (+libc[1] < 2 || (+libc[1] === 2 && +libc[2] < minimum))
+      return database ? 'pg0 for schedules requires glibc 2.35+, even with external memory. Use a compatible host or an existing pg0.'
+        : { memoryIssue: 'CPU PyTorch needs glibc 2.28+. Choose an existing Hindsight service.' };
+    if (['x86_64', 'aarch64'].includes(target)) return;
+  }
+  return `Check the required service wheels for ${process.platform} ${target}. Use a compatible installation or another host.`;
+}
+
 // Inspect the actual executable and installed distributions without resolving
 // packages or fetching Python. https://docs.astral.sh/uv/pip/inspection/
 export function servicePlan(hindsight) {
   const managed = hindsight.mode === 'managed';
   const binary = process.env.PG0_EXECUTABLE;
-  const requested = [...(managed ? ['hindsight-api'] : []), ...(!binary ? ['pg0-embedded'] : [])];
+  const requested = [...(managed ? ['hindsight-api'] : []), ...(managed || !binary ? ['pg0-embedded'] : [])];
   const install = [];
   const plan = { install, packages: {}, managed };
+  if (process.getuid?.() === 0)
+    plan.issue = 'Run setup as your ordinary user. PostgreSQL cannot initialize as root.';
+  else {
+    try { processIdentity(process.pid); }
+    catch { plan.issue = 'Allow native ps to inspect Jobber processes. On Linux install procps, then rerun setup.'; }
+  }
   if (requested.length) {
     const uv = uvExecutable();
     plan.uv = read(uv, ['--version']);
-    if (!plan.uv) plan.issue = 'Install uv from https://docs.astral.sh/uv/getting-started/installation/ and reopen your terminal. Check uv --version, then rerun setup.';
+    if (plan.uv && !read(uv, [...offline, 'run', '--no-project', '--help'])) delete plan.uv;
     const python = hindsight.python;
     const custom = python !== defaults().hindsight.python;
     if (existsSync(python)) {
       const metadata = read(python, ['-I', '-B', '-c', probe, ...Object.keys(versions)]);
-      if (!metadata) throw new Error('Check the selected Python executable in JOBBER_HINDSIGHT_PYTHON.');
-      Object.assign(plan, JSON.parse(metadata));
-      if (plan.uv && read(uv, ['--offline', '--no-python-downloads', '--no-cache', 'pip', 'check', '--python', python]) === undefined)
-        plan.issue = 'Check the selected Python environment with uv pip check --python and resolve incompatible dependencies.';
+      if (!metadata) plan.issue ??= 'Check the selected Python executable in JOBBER_HINDSIGHT_PYTHON.';
+      else Object.assign(plan, JSON.parse(metadata));
+      if (plan.uv && read(uv, [...offline, 'pip', 'check', '--python', python]) === undefined)
+        plan.issue ??= 'Check the selected Python environment with uv pip check --python and resolve incompatible dependencies.';
     } else if (custom || lstatSync(dirname(dirname(python)), { throwIfNoEntry: false })) {
-      plan.issue = 'The selected environment has no usable Python. Preserve it and set JOBBER_HINDSIGHT_PYTHON to a working installation.';
+      plan.issue ??= 'The selected environment has no usable Python. Preserve it and set JOBBER_HINDSIGHT_PYTHON to a working installation.';
     } else {
-      const available = plan.uv && read(uv, ['--offline', '--no-python-downloads', '--no-cache', 'python', 'find', '--no-project', '3.12']);
-      install.push(available ? 'Python 3.12 environment' : 'Python 3.12 and environment');
+      const find = [...offline, 'python', 'find', '--no-project', 'cpython@3.12'];
+      if (plan.uv) plan.basePython = read(uv, find) ?? read(uv, find, privatePython());
+      if (plan.basePython)
+        plan.pythonArchitecture = read(plan.basePython, ['-I', '-B', '-c', 'import platform; print(platform.machine())']);
+      install.push(plan.basePython ? 'Python 3.12 environment' : 'Python 3.12 and environment');
     }
     for (const name of requested) {
       if (plan.packages[name] === versions[name]) continue;
       const pin = name + '==' + versions[name];
-      if (custom || plan.packages[name]) plan.issue = `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
+      if (custom || plan.packages[name]) plan.issue ??= `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
       else install.push(pin);
+    }
+    if (install.includes('hindsight-api==' + versions['hindsight-api'])) {
+      plan.torchBackend = 'cpu';
+      if (plan.uv && !read(uv, ['pip', 'install', '--help'])?.includes('--torch-backend')) delete plan.uv;
+    }
+    const problem = wheelIssue(plan);
+    if (problem && !plan.issue) {
+      plan.issue = problem.memoryIssue ?? problem;
+      if (problem.memoryIssue) plan.memoryIssue = problem.memoryIssue;
+    }
+    if (!plan.uv && !plan.issue) {
+      const check = privateUv('check');
+      if (check.status !== 0) plan.issue = check.stderr?.trim() || 'Install Bash and uv and repeat setup.';
+      else install.unshift(check.stdout.trim());
     }
   }
   if (binary || plan.binary) {
     plan.pg0 = read(binary ?? plan.binary, ['--version']);
-    if (plan.pg0 !== 'pg0 ' + versions['pg0-embedded'])
-      plan.issue = `Check PG0_EXECUTABLE or the selected pg0 installation. This release uses pg0 ${versions['pg0-embedded']}.`;
+    if (plan.pg0 !== 'pg0 ' + versions['pg0-embedded'] ||
+        (managed && binary && plan.binary && read(plan.binary, ['--version']) !== plan.pg0))
+      plan.issue ??= `Check PG0_EXECUTABLE or the selected pg0 installation. This release uses pg0 ${versions['pg0-embedded']}.`;
   }
   plan.hindsightInstalled = plan.packages['hindsight-api'] === versions['hindsight-api'];
   plan.reuse = [];
   if (!plan.issue) {
+    if (plan.uv) plan.reuse.push(plan.uv.split(' (')[0]);
+    if (plan.basePython) plan.reuse.push('Python 3.12 (' + plan.pythonArchitecture + ')');
     if (plan.python) plan.reuse.push('Python ' + plan.python);
     if (managed && plan.hindsightInstalled) plan.reuse.push('Hindsight ' + plan.packages['hindsight-api']);
     if (plan.pg0) plan.reuse.push(plan.pg0);
   }
-  // Hindsight's CPU settings take effect after installation. Select the CPU
-  // index for both Torch and TorchVision here. See docs/storage.md#installation-size.
-  if (install.includes('hindsight-api==' + versions['hindsight-api'])) plan.torchBackend = 'cpu';
   plan.guidance = installationGuidance(hindsight, plan);
   return plan;
 }
 
-// User opt-in only. Use the owner's installed uv without a shell, target only
+// User opt-in only. After any private tool install, check the remaining work again. Target only
 // Jobber's venv, and leave custom Python environments intact.
 // https://docs.astral.sh/uv/pip/environments/#using-arbitrary-python-environments
 // https://docs.astral.sh/uv/reference/cli/#uv-venv
 export function prepareEnvironment(hindsight, plan, completed, { interactive = false } = {}) {
   const python = hindsight.python;
+  if (!plan.uv && !plan.issue) {
+    console.error('Preparing ' + plan.install[0]);
+    const result = privateUv('install');
+    if (result.status !== 0)
+      throw new Error(interactive && result.stderr?.trim() || 'Private uv installation failed. Check the host, HTTPS access, checksum and disk space.');
+    completed.push('uv');
+    const next = servicePlan(hindsight);
+    if (!next.uv || next.issue || next.install.some(item => !plan.install.includes(item) &&
+        !(item === 'Python 3.12 environment' && plan.install.includes('Python 3.12 and environment'))))
+      throw new Error(next.issue || 'The required downloads changed after installing uv. Review setup again.');
+    if (!next.install.length) return;
+    plan = next;
+  }
   if (!plan.uv || plan.issue || python !== defaults().hindsight.python)
     throw new Error('Resolve the Python prerequisites and review setup before preparing local services.');
   if (plan.reuse.length) console.error('Reusing ' + plan.reuse.join(', ') + '.');
   const directory = dirname(dirname(python));
-  function run(args, message) {
+  function run(args, message, env = platformEnvironment()) {
     console.error(message);
     // Native uv progress can include private diagnostics. Only the owner's
     // terminal wizard inherits that stream. Keep the assistant review clean.
     const stdio = interactive ? ['ignore', 'ignore', 'inherit'] : 'ignore';
-    const result = spawnSync(uvExecutable(), args, { env: platformEnvironment(), stdio });
+    const result = spawnSync(uvExecutable(), args, { env, stdio });
     if (result.status !== 0)
       throw new Error(`${message} failed (${result.error?.code ?? result.signal ?? result.status}). Check platform compatibility, network and disk space. Review saved progress before retrying.`);
   }
   if (!plan.python) {
     if (lstatSync(directory, { throwIfNoEntry: false }))
       throw new Error('An environment now exists at the selected path. Review setup again.');
-    run(['venv', '--python', '3.12', directory], 'Preparing the Python 3.12 environment');
+    // venv --python 3.12 can ignore a nearby .venv returned by python find.
+    // Pass exactly the inspected interpreter or fetch the approved private base.
+    run([...(plan.basePython ? offline : []), 'venv', '--no-project', '--python', plan.basePython ?? 'cpython@3.12', directory],
+      'Preparing the Python 3.12 environment', privatePython());
     completed.push('python');
     console.error('Prepared Python 3.12 environment.');
+    const checked = servicePlan(hindsight);
+    if (checked.issue || !checked.python || checked.install.some(item => !plan.install.includes(item)))
+      throw new Error(checked.issue || 'The environment changed. Review setup again before installing packages.');
+    plan = checked;
   }
   if (!lstatSync(directory).isDirectory() || !existsSync(join(directory, 'pyvenv.cfg')))
     throw new Error('Check the Jobber virtual environment before continuing. Setup only installs packages inside it.');
   const packages = plan.install.filter(name => name.includes('=='));
   if (packages.length) {
-    const backend = plan.torchBackend ? ['--torch-backend=' + plan.torchBackend] : [];
-    run(['pip', 'install', '--python', python, ...backend, ...packages], 'Installing ' + packages.join(', '));
+    const backend = plan.torchBackend ? ['--torch-backend=cpu', '--only-binary', 'torch', '--only-binary', 'torchvision'] : [];
+    run(['--no-python-downloads', 'pip', 'install', '--python', python, '--only-binary', 'pg0-embedded', ...backend, ...packages], 'Installing ' + packages.join(', '));
     completed.push(...packages);
     console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
   }
