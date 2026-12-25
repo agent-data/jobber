@@ -81,7 +81,7 @@ test('the model picker accepts an exact ID without credentials', async t => {
 
 test('the model picker accepts no provider or model on Enter alone', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
-  const ui = await pickerInputs(t, [['Provider connection', '\r']]);
+  const ui = await pickerInputs(t, [['Provider connection', '\r'], ['Provider connection', '\x1b']]);
   assert.equal(await pickSelection(undefined, ui), null);
 });
 

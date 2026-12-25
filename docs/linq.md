@@ -1,6 +1,6 @@
-# Connect iMessage or SMS through Linq
+# Connect iMessage, RCS or SMS through Linq
 
-Choose **iMessage or SMS via Linq** in `npm run setup`. Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
+Choose **Linq (iMessage, RCS or SMS as available)** in `npm run setup`. Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
 
 **Connect only trusted senders.** Anyone who can reach Jobber on the line, including eligible group participants, can ask it to access files, run commands and use shared memory and schedules. Choosing your direct chat for updates does not limit who can talk to Jobber.
 
@@ -14,7 +14,7 @@ Use a line you control. Setup reuses the saved [assigned line](https://docs.linq
 
 For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), check the contact list first, even if you run your own webhook. Jobber leaves account sign-in and contact changes to you.
 
-1. Run `npm run setup` and choose **Prepare software only for a private Linq check**, then **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
+1. Run `npm run setup -- --software-only` and choose **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
 2. In your own terminal at the checkout root, set `LINQ_CLI` to the [verified command](../optional/README.md#how-preparation-works) below. Keep this terminal open for the following steps.
 
    ```sh

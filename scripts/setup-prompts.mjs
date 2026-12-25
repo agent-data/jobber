@@ -37,14 +37,9 @@ export async function approveDownloads(review) {
   return isCancel(answer) ? null : answer;
 }
 
-// Keep this first question independent of settings, account and service checks.
-export async function beginWizard(completed) {
+// --software-only works independently of settings, account and service checks.
+export async function prepareSoftware(completed) {
   try {
-    const scope = await choose('Set up Jobber', [
-      ['setup', 'Set up or change Jobber'],
-      ['software', 'Prepare software only for a private Linq check'],
-    ]);
-    if (scope === 'setup') return;
     say('This leaves settings, accounts and running services alone.');
     const feature = await pickFeatures([], true);
     const result = await softwareOnly({ feature }, completed, approveDownloads);
@@ -53,6 +48,6 @@ export async function beginWizard(completed) {
     return result;
   } catch (error) {
     if (error !== cancel) throw error;
-    return { status: 'cancelled', next: 'Setup cancelled. Resume with\nnpm run setup' };
+    return { status: 'cancelled', next: 'Setup cancelled. Resume with\nnpm run setup -- --software-only' };
   }
 }

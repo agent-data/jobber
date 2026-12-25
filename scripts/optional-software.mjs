@@ -93,7 +93,7 @@ function linq({ dir, path, pkg }, features = Object.keys(linqCommands)) {
 
 export class LinqSoftwareError extends Error {
   // The receipt survives software-only repair. Status checks today's files separately.
-  startupIssue = 'The listener failed its Linq CLI check at startup. Once “Prepare software only” in npm run setup ' +
+  startupIssue = 'The listener failed its Linq CLI check at startup. Once npm run setup -- --software-only ' +
     'confirms the listener software is ready, restart with npm run stop and npm run start. Check npm run status.';
 }
 

@@ -151,6 +151,12 @@ export function previewSettings(candidate) {
   return resolveSettings(candidate, true);
 }
 
+// Use the same constraints when correcting masked input in the wizard.
+export function hindsightAddressIssue(address) {
+  if (!address || !['http:', 'https:'].includes(address.protocol) || address.username || address.password || address.search || address.hash)
+    return 'Use an HTTP or HTTPS Hindsight API URL without credentials, query or fragment. Supply HINDSIGHT_API_KEY privately.';
+}
+
 function resolveSettings(saved, preview) {
   const values = defaults();
   validateSettingPaths(saved, { ...values, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
@@ -195,9 +201,8 @@ function resolveSettings(saved, preview) {
   if (!Number.isInteger(values.runtime.port) || values.runtime.port < 0 || values.runtime.port > 65535) throw new Error('runtime.port must be a TCP port (0–65535; 0 selects an available port).');
   if (!['managed', 'external'].includes(values.hindsight.mode)) throw new Error('hindsight.mode must be managed (Jobber starts it) or external (you manage it).');
   const { hindsight } = values;
-  if ((preview || hindsight.mode === 'managed') &&
-      (!['http:', 'https:'].includes(address.protocol) || address.username || address.password || address.search || address.hash))
-    throw new Error('Use an HTTP or HTTPS Hindsight API URL without credentials, query or fragment. Supply HINDSIGHT_API_KEY privately.');
+  const addressIssue = hindsightAddressIssue(address);
+  if (addressIssue && (preview || hindsight.mode === 'managed')) throw new Error(addressIssue);
   if (hindsight.mode === 'managed') {
     managedPort(address);
     hindsight.url = address.origin;

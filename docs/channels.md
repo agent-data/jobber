@@ -6,18 +6,20 @@ Use `npm run setup` or the [assistant setup commands](../skills/jobber-setup/ref
 
 Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Anyone who can ask Jobber to work can ask it to use files and run commands beyond its workspace under your account. Installation alone gives an assistant no ongoing access. A client with the shared owner password can inspect Jobber and use owner controls. Removing a registration leaves any copied password valid.
 
+On your first visit, **Terminal** is checked. Press Enter to keep it, or use the arrows to move and Space to toggle each connection. The [check marks](https://bomb.sh/docs/clack/packages/prompts/#multiselect) show what you have selected. Moving the cursor alone leaves them unchanged.
+
 On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `npm run status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
 
 ## Prepare optional software
 
-For ordinary setup, choose **Set up or change Jobber**. Setup includes the Linq CLI in the download review for local listeners. Use **Choose additional software for Linq** for contact checks. The CLI appears once even if you select several lines.
+Setup includes the Linq CLI in the download review for local listeners. Use **Choose additional software for Linq** for contact checks. The CLI appears once even if you select several lines.
 
 | What you want to do | What Jobber needs |
 | --- | --- |
 | Check [shared-line contacts](linq.md#prepare-the-line) or have Jobber receive messages with a local listener | Linq CLI |
 | Use the terminal, Telegram, MCP (including [OpenCode updates](../skills/jobber-setup/references/opencode-notifications.md)), A2A or an [existing signed Linq webhook](linq.md#manual-listeners) alone | No additional Jobber software |
 
-**Before connecting an account or to repair the CLI**, run `npm run setup` in the same checkout. Choose **Prepare software only for a private Linq check**. Select the tasks, review what Jobber can reuse and approve any missing downloads. You can do this while Jobber runs. [Assisted setup](../skills/jobber-setup/references/local-setup.md#prepare-software-only) offers the same check.
+**Before connecting an account or to repair the CLI**, run `npm run setup -- --software-only` in your own terminal in the same checkout. Select the tasks, review what Jobber can reuse and approve any missing downloads. You can do this while Jobber runs. For structured review, use `npm run --silent setup -- --json --software-only --feature linq-contacts` or replace `linq-contacts` with `linq-listener`.
 
 Follow the private next step for each task. Preparing software leaves services, settings, accounts and destinations alone. Disconnecting keeps the software for reuse. Reusing it grants no access. Builds, startup, status, scheduled work and delivery retries never install the CLI.
 

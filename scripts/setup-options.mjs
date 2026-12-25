@@ -24,7 +24,7 @@ const descriptions = {
   'context-window': 'Verified context limit in tokens for this selection.',
   channel: 'Add terminal, linq, telegram, mcp or a2a. Name additional accounts like mcp:work.',
   feature: 'Prepare software for ' + featureChoices.map(item => item.id).join(', ') + '.',
-  'software-only': 'Check only the requested features before connecting accounts. Add --install to approve downloads.',
+  'software-only': 'Open Linq software repair in a private terminal. With --json specify --feature and add --install only to approve downloads.',
   remove: 'Remove a saved connection by ID.',
   repair: 'Repeat setup for one retained connection ID.',
   'remove-destination': 'Withdraw updates by destination reference.',
@@ -48,7 +48,7 @@ const descriptions = {
 const helpCommand = 'npm run --silent setup -- --help';
 
 function showHelp(json) {
-  const examples = ['npm run setup', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
+  const examples = ['npm run setup', 'npm run setup -- --software-only', reviewCommand, reviewCommand + ' --channel terminal --channel mcp:work',
     softwareCommand(['linq-contacts'])];
   const notes = [
     'Use the wizard in your own terminal or add choices to the JSON review. Repeat ordinary choices with --apply to save.',
@@ -68,6 +68,7 @@ function action(values) {
   // Clack writes the prompts to stderr. Requiring stdout instead can hide a
   // password prompt while still reading input. https://nodejs.org/api/tty.html
   const terminal = process.stdin.isTTY && process.stderr.isTTY;
+  if (values['software-only'] && only('software-only') && terminal) return 'software-picker';
   if (!keys.length) {
     if (!terminal) throw new Error('Setup needs a terminal for input and prompts. To review without saving, run');
     return 'wizard';
@@ -124,15 +125,14 @@ export async function setupCommand(args) {
       return;
     }
     let result;
-    if (operation === 'wizard') {
-      const { beginWizard } = await import('./setup-prompts.mjs');
-      result = await beginWizard(completed);
-    }
-    if (!result) {
+    if (operation === 'software-picker') {
+      const { prepareSoftware } = await import('./setup-prompts.mjs');
+      result = await prepareSoftware(completed);
+    } else {
       const { runSetup } = await import('./setup.mjs');
       result = await runSetup(operation, values, completed);
     }
-    if (operation === 'wizard') {
+    if (operation === 'wizard' || operation === 'software-picker') {
       if (completed.length) console.log('Completed steps  ' + completed.join(', '));
       console.log(result.next);
       if (['cancelled', 'needs-memory-login'].includes(result.status)) process.exitCode = 1;
