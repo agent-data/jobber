@@ -1,3 +1,49 @@
 #!/usr/bin/env bash
 # setup.sh has selected this checkout and exported an absolute JOBBER_HOME.
+set -e
+. scripts/setup-runtime.sh
+stop() { printf '%s\n' "$@" >&2; exit 1; }
+confirm() {
+  printf '%s [y/N] ' "$1" >&2
+  IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]] || stop 'Setup stopped.'
+}
+
+select_runtime
+printf 'Node %s\nnpm %s %s\n' "$node_info" "$npm_version" "$(type -P npm)" >&2
+# Preserve the actual tool directories, not the owner's entire PATH.
+remember_runtime() (
+  local temp tool path
+  temp=$(mktemp "$JOBBER_HOME/.tools.XXXXXXXX")
+  trap 'rm -f -- "$temp"' EXIT
+  for tool in node npm uv; do
+    path=$(type -P "$tool" || true)
+    if [[ -n $path ]]; then
+      path=$(cd -P -- "$(dirname -- "$path")" && pwd)
+      [[ $path != *$'\n'* && $path != *:* ]] || exit 1
+    fi
+    printf '%s\n' "$path"
+  done >"$temp"
+  mv "$temp" "$JOBBER_HOME/installation-tools"
+)
+remember_runtime
+
+# npm ci clears node_modules. Check the direct dependencies and maintained
+# Eve outputs before offering it. See docs/storage.md#installation.
+base_ready() {
+  [[ -d node_modules ]] && npm ls --offline --depth=0 --include=dev >/dev/null 2>&1 &&
+    node scripts/check-eve-patch.mjs >/dev/null 2>&1
+}
+if ! base_ready; then
+  [[ -w . ]] || stop 'Use a writable Jobber checkout to install its packages.'
+  [[ ! -L node_modules ]] || stop 'Check the linked node_modules. Setup leaves linked packages untouched.'
+  if [[ -e node_modules ]]; then
+    echo 'Package checks failed. npm ci replaces node_modules. Stop Jobber and preserve any edits first.' >&2
+  fi
+  echo 'npm ci downloads the locked packages here, runs installation scripts and applies the Eve patch.' >&2
+  confirm 'Install base packages to open the wizard?'
+  npm ci --include=dev --ignore-scripts=false --no-audit --no-fund >&2 ||
+    stop 'Base installation failed. Check npm output, network and disk space.'
+  base_ready || stop 'Check the installed packages and Eve patch before retrying.'
+  echo 'Base packages and Eve patch verified.' >&2
+fi
 exec node scripts/jobber.mjs setup

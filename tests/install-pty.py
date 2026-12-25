@@ -6,6 +6,7 @@ from pathlib import Path
 import pty
 import select
 import shlex
+import shutil
 import signal
 import struct
 import subprocess
@@ -14,6 +15,7 @@ import termios
 import time
 
 checkout = Path(__file__).resolve().parents[1]
+cache = subprocess.check_output(["npm", "config", "get", "cache"], text=True).strip()
 wizard = ("Set up Jobber", "Provider connection")
 
 
@@ -22,7 +24,9 @@ def terminal(home, command, steps, **options):
     # https://docs.python.org/3/library/pty.html#pty.fork
     env = dict(HOME=str(home), PATH=os.environ["PATH"], TERM="xterm-256color",
                EVE_TELEMETRY_DISABLED="1", GIT_ALLOW_PROTOCOL="file",
-               GIT_CONFIG_NOSYSTEM="1", **options)
+               GIT_CONFIG_NOSYSTEM="1", npm_config_offline="true",
+               npm_config_cache=cache)
+    env.update(options)
     pid, fd = pty.fork()
     if not pid:
         os.chdir(home)
@@ -32,7 +36,7 @@ def terminal(home, command, steps, **options):
     responses = iter(steps)
     prompt = next(responses, None)
     start = 0
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 90
     try:
         while True:
             if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
@@ -70,9 +74,21 @@ with tempfile.TemporaryDirectory() as tmp:
                       JOBBER_HOME=str(owner / "private data"))
     assert str(checkout) in output and str(owner / "private data") in output
     assert "Setup cancelled" in output
+    node = subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip()
+    assert node in output and "npm " in output, output[:500]
     print("Checkout opens the wizard in place with the selected private home.")
 
-    output = terminal(owner, manual, [(("Continue",), "y\r"), *cancel])
+    # Reopen without the original Node, npm or uv directory in PATH.
+    tools = owner / "utilities"
+    tools.mkdir()
+    for name in ("bash", "grep", "stat", "mkdir", "dirname", "basename", "mktemp", "mv",
+                 "rm", "uname", "sw_vers", "getconf", "curl", "tar", "sha256sum", "shasum",
+                 "ps", "env", "sed", "cat"):
+        if shutil.which(name):
+            (tools / name).symlink_to(shutil.which(name))
+    clean = str(tools)
+    output = terminal(owner, manual, [(("Continue",), "y\r"), *cancel], PATH=clean)
+    assert node in output
     assert str(owner / "private data") in output
     print("Returning without an override reuses the same private home.")
 
@@ -141,12 +157,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert str(owner / "private data") in output and not list(owner.iterdir())
     print("Detached pipe gives a usable command and decline leaves no installation.")
 
-    # Compatible dependencies already present. Leave package installation
-    # to the host-preparation tests. No network or owner credentials.
-    (root / "node_modules").symlink_to(checkout / "node_modules")
+    # npm ci must be able to use the packages cached by the base installation.
+    prepare = [(("Install base packages",), "y\r")]
     app = owner / ".jobber" / "app"
     download = [(("Application folder",), "\r"), (("Download",), "y\r")]
-    output = terminal(owner, command, [*download, *cancel], **rewrite)
+    output = terminal(owner, command, [*download, (("Install base packages",), "n\r")], **rewrite)
+    assert not (app / "node_modules").exists()
+    retry = output.strip().splitlines()[-1]
+    output = terminal(owner, retry, [(("Continue",), "y\r"), *prepare, *cancel])
+    assert (app / "node_modules/eve/package.json").exists()
+    assert not (app / "optional/linq/node_modules").exists()
+    assert "Base packages and Eve patch verified" in output
+    print("Decline leaves packages absent. The printed command resumes with the real npm cache.")
     assert str(app) in output and "Setup cancelled" in output
     assert git(app, "rev-parse", "HEAD").decode() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
@@ -165,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print("An interrupted Git transfer leaves no partial checkout and gives a retry command.")
     retry = output.strip().splitlines()[-1]
     assert retry == command, retry
-    output = terminal(owner, retry, [(("Download",), "y\r"), *cancel], **rewrite)
+    output = terminal(owner, retry, [(("Download",), "y\r"), *prepare, *cancel], **rewrite)
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
 
@@ -198,6 +220,7 @@ with tempfile.TemporaryDirectory() as tmp:
     old_owner.mkdir()
     legacy = root / "original checkout"
     git(root, "clone", "-q", "--no-local", "-b", "codex/apt584-preview", str(source), str(legacy))
+    (legacy / "node_modules").symlink_to(checkout / "node_modules")
     subprocess.run(["node", "scripts/jobber.mjs", "setup", "--provider", "openai", "--model", "gpt-4.1"],
                    cwd=legacy, check=True, capture_output=True,
                    env=dict(local, HOME=str(old_owner), EVE_TELEMETRY_DISABLED="1",
