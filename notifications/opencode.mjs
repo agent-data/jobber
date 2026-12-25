@@ -1,4 +1,4 @@
-import { createOpencodeClient } from '@opencode-ai/sdk/v2/client';
+import { openCodeClientFactory } from '../scripts/optional-software.mjs';
 
 /** One attributed original. The attempt identity is correlation, not an idempotency key. */
 export function openCodeInput(original, attemptId) {
@@ -28,6 +28,8 @@ async function retainFailure(request) {
 
 /** Client-only V1 ingress. Native noReply persists input without starting a model loop. See OPENCODE.md. */
 export async function openOpenCode(destination, signal) {
+  signal.throwIfAborted();
+  const createOpencodeClient = await openCodeClientFactory();
   signal.throwIfAborted();
   const stopped = new AbortController();
   const requestSignal = AbortSignal.any([signal, stopped.signal]);
