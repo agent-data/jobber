@@ -75,6 +75,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert str(owner / "private data") in output
     print("Returning without an override reuses the same private home.")
 
+    (owner / "private data").rename(owner / "moved data")
+    output = terminal(owner, manual, [])
+    assert "unavailable" in output and "JOBBER_HOME" in output
+    assert not (owner / "private data").exists()
+    print("A missing private home must be located before continuing.")
+
 with tempfile.TemporaryDirectory() as tmp:
     owner = Path(tmp).resolve()
     detached = subprocess.run(["bash", str(checkout / "setup.sh")], capture_output=True,

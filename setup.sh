@@ -80,6 +80,10 @@ fi
 home=${JOBBER_HOME-"${saved:-$base}"}
 [[ -n $home ]] || stop 'JOBBER_HOME must name a directory.'
 [[ $home == /* ]] || home="$PWD/$home"
+if [[ $home == "$saved" && ! -d $saved ]]; then
+  stop "The private home is unavailable at $saved." \
+       'Reconnect the drive or set JOBBER_HOME to the existing private folder before retrying.'
+fi
 check_private "$home"
 home=$(folder "$home")
 if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
