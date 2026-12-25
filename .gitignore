@@ -9,3 +9,6 @@ node_modules
 .jobber-build/
 /agent/channels/linq-jobber-*.ts
 /agent/channels/telegram-jobber-*.ts
+
+/optional/*/current
+/optional/*/.install-*
