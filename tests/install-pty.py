@@ -105,13 +105,15 @@ with tempfile.TemporaryDirectory() as tmp:
         assert state["state"] == "stopped" and state["home"] == str(owner / "private data")
         print(f"Fresh {executable} finds the selected private home outside the application.")
 
-    assert "jobber setup" in state["modelSettings"]["next"]
+    assert "jobber setup" in state["modelSettings"]["next"] and state["next"].endswith("jobber setup")
     full = owner / ".local/bin/jobber"
     direct = shell(owner, shlex.quote(str(full)) + " --help", path="/usr/bin:/bin:/usr/sbin:/sbin")
     assert str(full) in direct.stdout and "npm run" not in direct.stdout
     for command in ["jobber", 'jobber --print "one message"', "jobber usage --session ID"]:
         failed = shell(owner, command, path=fresh_path, code=1)
         assert not failed.stdout and failed.stderr.strip().endswith("jobber setup"), failed.stderr
+    start = shell(owner, "jobber start", path=fresh_path, code=1)
+    assert start.stderr.strip().endswith("jobber setup") and "npm run" not in start.stderr, start.stderr
     assert not (owner / "private data/runtime.json").exists()
     assert json.loads(shell(owner, "jobber status", path=fresh_path).stdout)["state"] == "stopped"
     print("An unconfigured chat points to setup and leaves the installation stopped.")
@@ -124,6 +126,12 @@ with tempfile.TemporaryDirectory() as tmp:
     repair = terminal(owner, "jobber setup --software-only", [(("Which features",), "\x1b")], PATH=fresh_path)
     assert repair.strip().endswith("jobber setup --software-only")
     print("One-shot and resume help plus optional software repair use the same entry.")
+
+    # Contributor setup saves the selection without preparing this home or a build.
+    shell(owner, "JOBBER_HINDSIGHT_MODE=external jobber setup --provider openai --model gpt-4.1", path=fresh_path)
+    assert shell(owner, "jobber", path=fresh_path, code=1).stderr.strip().endswith("jobber setup")
+    assert not (owner / "private data/runtime.json").exists()
+    print("Saved choices alone never make a different home's build ready.")
 
     # Reopen without the original Node, npm or uv directory in PATH.
     tools = owner / "utilities"
@@ -139,7 +147,7 @@ with tempfile.TemporaryDirectory() as tmp:
         output = terminal(fresh, manual, [(("Download private Node",), "n\r")], PATH=clean)
         assert not (fresh / ".jobber/node").exists() and "24.24.0" in output
         print("A missing Node/npm pair offers a private runtime. Decline installs nothing.")
-    output = terminal(owner, manual, [(("Continue",), "y\r"), *cancel], PATH=clean)
+    output = terminal(owner, manual, [(("Continue",), "y\r"), (("Choose all connections",), "\x1b")], PATH=clean)
     assert node in output
     assert str(owner / "private data") in output
     print("Returning without an override reuses the same private home.")

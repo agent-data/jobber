@@ -222,7 +222,6 @@ function bindWorkflowData(appRoot, dataDirectory) {
 }
 export function buildState(appRoot) {
   const builtPath = join(appRoot, '.output', 'jobber-config.json');
-  if (!existsSync(builtPath)) throw new Error('Finish setup before starting Jobber.\n' + command('setup'));
   const config = readJson(builtPath);
   // Never combine an old route with live credentials from a different connection.
   const requested = settings().values;
@@ -269,6 +268,11 @@ async function start(appRoot) {
     const existing = await status();
     if (existing.state === 'ready') { reportStart(existing, true); return; }
     throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} and the recorded logs, then ${command('stop')} before restarting. No replacement services were started.`);
+  }
+  if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
+    console.error('Finish setup before starting Jobber.\n' + command('setup'));
+    process.exitCode = 1;
+    return;
   }
   const { config, nativeModels, pendingBuild } = buildState(appRoot);
   showModelReadiness(await modelReadiness(modelSettingsReport(readModelSettings())));
@@ -448,22 +452,44 @@ async function lock(operation) {
   }
   writeFileSync(lockPath, JSON.stringify({ operation, process: processIdentity(process.pid) }), { flag: 'wx', mode: 0o600 });
 }
+
+// A ready model catalog belongs to the checkout. Another private home
+// can still need a build. Check the supervisor's actual inputs before
+// recommending a restart, without launching anything or acquiring its lock.
+function returnAdvice(current, appRoot, operation) {
+  if (current.state === 'incomplete')
+    return operation === 'status'
+      ? 'Inspect the listed logs before stopping the remaining services.\n' + command('stop')
+      : 'Some services may still be running. Inspect their status before restarting.\n' + command('status');
+  if (operation === 'connect' && current.modelReadiness && !current.connections.some(item => item.channel === 'terminal'))
+    return 'Terminal is not selected. To enable it, reopen setup.\n' + command('setup');
+  if (current.state === 'ready') return;
+  if (current.modelReadiness?.build.inspection !== 'ready' || current.modelReadiness.main.status === 'blocked')
+    return 'Finish setup before opening a conversation.\n' + command('setup');
+  try {
+    if (buildState(appRoot).pendingBuild)
+      return 'The build does not match your saved settings. Reopen setup.\n' + command('setup');
+  } catch {
+    // A broken private file can include sensitive input in a parser error.
+    return 'Cannot verify this build against the current settings. Reopen setup.\n' + command('setup');
+  }
+  return 'Jobber is stopped. Starting can resume scheduled work and incur charges.\n' + command('start');
+}
+
 export async function operate(operation, appRoot) {
-  if (operation === 'status') { console.log(JSON.stringify(await status(), null, 2)); return; }
+  if (operation === 'status') {
+    const current = await status();
+    console.log(JSON.stringify({ ...current, next: returnAdvice(current, appRoot, operation) }, null, 2));
+    return;
+  }
   if (['connect', 'usage', 'remote-info'].includes(operation)) {
     const { terminalOptions, operateTerminal } = await import('./terminal.mjs');
     const options = terminalOptions(operation, process.argv.slice(3));
     if (!options) return;
     const current = await status();
-    const disabled = operation === 'connect' && !current.connections.some(item => item.channel === 'terminal');
-    if (current.state !== 'ready' || disabled) {
-      const incomplete = current.state === 'incomplete';
-      const needsSetup = current.modelReadiness?.build.inspection !== 'ready' || current.modelReadiness.main.status === 'blocked';
-      const [reason, action] = incomplete ? ['Some services may still be running. Inspect their status before restarting.', 'status']
-        : needsSetup ? ['Finish setup before opening a conversation.', 'setup']
-        : disabled ? ['Terminal is not selected. To enable it, reopen setup.', 'setup']
-        : ['Jobber is stopped. Starting can resume scheduled work and incur charges.', 'start'];
-      console.error(reason + '\n' + command(action));
+    const next = returnAdvice(current, appRoot, operation);
+    if (next) {
+      console.error(next);
       process.exitCode = 1;
       return;
     }
