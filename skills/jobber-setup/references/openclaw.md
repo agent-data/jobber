@@ -9,7 +9,7 @@ Direct sends were checked against v2026.12.7 and reviewed again with actions at 
 
 ## 1. Identify the native owner
 
-Follow [local setup](local-setup.md) to identify the actual Jobber installation.
+Confirm the [selected Jobber installation](../../../docs/storage.md#installation) with the owner.
 Inspect the selected OpenClaw executable, version, profile, state directory, configuration file, Gateway and agent.
 Read the installed command help before using version-specific options.
 Resolve a required upgrade with the user before changing the installation.

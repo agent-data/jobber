@@ -8,7 +8,7 @@ This path uses Jobber's existing launcher and generated owner credential. Claude
 
 ## 1. Check the selected service and client
 
-Follow [local setup](local-setup.md) if the application is not ready. For an installed application, run:
+If Jobber is not ready, return to [the wizard](../../../README.md#get-started). For an installed application, check the service and client.
 
 ```sh
 npm run status

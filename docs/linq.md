@@ -1,6 +1,6 @@
 # Connect iMessage, RCS or SMS through Linq
 
-Choose **Linq (iMessage, RCS or SMS as available)** in `npm run setup`. Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
+Choose **Linq (iMessage, RCS or SMS as available)** in the [setup wizard](channels.md#choose-connections). Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
 
 **Connect only trusted senders.** Anyone who can reach Jobber on the line, including eligible group participants, can ask it to access files, run commands and use shared memory and schedules. Choosing your direct chat for updates does not limit who can talk to Jobber.
 
@@ -10,11 +10,11 @@ Use an existing Linq account, API key and assigned number. Linq processes phone 
 
 Ordinary setup offers the Linq CLI when Jobber will run a local listener. Several lines can share that tool. Each keeps its own registration and direct chat. An [existing signed webhook](#manual-listeners) alone needs no CLI.
 
-Use a line you control. Setup reuses the saved [assigned line](https://docs.linqapp.com/channel/imessage/api/resources/phone_numbers/methods/list/), selects the sole line or asks you to choose privately. For setup with a coding assistant you can save the line first with `npm run setup -- --credential JOBBER_LINQ_LINE` in your own terminal. Include the plus sign and country code.
+Use a line you control. Setup reuses the saved [assigned line](https://docs.linqapp.com/channel/imessage/api/resources/phone_numbers/methods/list/), selects the sole line or asks you to choose privately. For structured setup you can save the line first with `jobber setup --credential JOBBER_LINQ_LINE` in your own terminal. Include the plus sign and country code.
 
 For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), check the contact list first, even if you run your own webhook. Jobber leaves account sign-in and contact changes to you.
 
-1. Run `npm run setup -- --software-only` and choose **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
+1. Run `jobber setup --software-only` and choose **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
 2. In your own terminal at the checkout root, set `LINQ_CLI` to the [verified command](../optional/README.md#how-preparation-works) below. Keep this terminal open for the following steps.
 
    ```sh
@@ -32,15 +32,15 @@ For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-star
 
 ## Choose your direct chat
 
-1. Stop a running instance with `npm run stop`. If you already operate a webhook, read [Manual listeners](#manual-listeners) first.
-2. Run `npm run setup`. Select Linq. For additional lines, select **Add a named account or assistant**, choose Linq and enter a short name such as `work`. Choose each line only once.
+1. Stop a running instance with `jobber stop`. If you already operate a webhook, read [Manual listeners](#manual-listeners) first.
+2. Run `jobber setup`. Select Linq. For additional lines, select **Add a named account or assistant**, choose Linq and enter a short name such as `work`. Choose each line only once.
 3. Enter the API key privately. Enter your own phone with the plus sign and country code to find your direct chat, or choose **No** when asked to match a phone number and pick the chat yourself. Review the account lookup and listener registration before saving.
 4. If you have no chat yet, give setup your own phone number. After startup, select your line under **Finish a connection**. Check that the listener is connected or verify your manual webhook first. Send one ordinary direct text from the selected phone to that line. This can start a model turn and incur charges. Choose **Check live status again**. If you texted while stopped or several chats match, stop Jobber and choose **Repair a saved connection** in setup. Select the intended chat privately.
-5. Check `npm run status`. Look for `state` of `ready`, the connection’s `conversation` of `listener connected` and `delivery` of `bound, unverified`. A manual webhook has separate status. Send a message to check for a visible reply. Ask Jobber which destinations are available for updates.
+5. Check `jobber status`. Look for `state` of `ready`, the connection’s `conversation` of `listener connected` and `delivery` of `bound, unverified`. A manual webhook has separate status. Send a message to check for a visible reply. Ask Jobber which destinations are available for updates.
 
 If your direct chat is already bound, skip the first text. Check your plan before relying on scheduled sends. [SMS has no delivery receipts](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/#protocol-capabilities). A missing receipt alone is no reason to resend.
 
-For [assistant setup](../skills/jobber-setup/references/linq.md), review private input names in setup. For a selected connection you can finish choosing the chat in your own terminal with `node scripts/linq-setup.mjs linq:work`. Rebuild and restart after a change.
+For [structured setup and repair](../skills/jobber-setup/references/linq.md), review private input names in setup. For a selected connection you can finish choosing the chat in your own terminal with `node scripts/linq-setup.mjs linq:work`. Rebuild and restart after a change.
 
 | Private input | Default line | Additional line named `work` |
 | --- | --- | --- |
@@ -49,20 +49,20 @@ For [assistant setup](../skills/jobber-setup/references/linq.md), review private
 | Assigned line | `JOBBER_LINQ_LINE` | `JOBBER_LINQ_LINE_work` |
 | Operator-managed signing secret only | `LINQ_WEBHOOK_SECRET` | `LINQ_WEBHOOK_SECRET_work` |
 
-Only the API key can be shared by default. To use a different account, save its named key before selection. Use `npm run setup -- --credential LINQ_API_KEY_work` and add `--replace` to change a saved value. Setup [escapes label characters](https://nodejs.org/api/environment_variables.html#variable-names) in private input names, doubling `_` and replacing `-` with `_d`. Use the names shown by setup.
+Only the API key can be shared by default. To use a different account, save its named key before selection. Use `jobber setup --credential LINQ_API_KEY_work` and add `--replace` to change a saved value. Setup [escapes label characters](https://nodejs.org/api/environment_variables.html#variable-names) in private input names, doubling `_` and replacing `-` with `_d`. Use the names shown by setup.
 
 ## Start, stop and restart
 
-`npm run start` reuses the saved build and tries to start one listener per managed line. A second start reuses a running instance. `npm run stop` stops forwarding and checks removal of each owned subscription. The next start obtains fresh signing secrets and keeps existing chat selections. Closing a terminal chat leaves Jobber running.
+`jobber start` reuses the saved build and tries to start one listener per managed line. A second start reuses a running instance. `jobber stop` stops forwarding and checks removal of each owned subscription. The next start obtains fresh signing secrets and keeps existing chat selections. Closing a terminal chat leaves Jobber running.
 
 Keep the computer and services running. Eve needs the listener’s secret before startup. Messages during this interval or downtime can be missed. [Linq’s retry guarantees](https://docs.linqapp.com/channel/imessage/guides/webhooks/#delivery-guarantees) stop at the relay. A connected listener or acknowledged webhook cannot confirm a visible reply. The [notification sender](../notifications/LINQ.md) separately tracks outbound attempts and receipts.
 
 | Observation | Action |
 | --- | --- |
-| The CLI is missing or the listener failed its startup check | [Prepare software only](channels.md#prepare-optional-software) for **Receive messages with a local Linq listener**. Setup checks that the command loads, even when `software.filesVerified` is true. A connected listener can keep running. If it failed at startup, that failure stays in status after repair. Once setup confirms readiness, run `npm run stop`, `npm run start` and `npm run status`. Check outbound updates separately. |
+| The CLI is missing or the listener failed its startup check | [Prepare software only](channels.md#prepare-optional-software) for **Receive messages with a local Linq listener**. Setup checks that the command loads, even when `software.filesVerified` is true. A connected listener can keep running. If it failed at startup, that failure stays in status after repair. Once setup confirms readiness, run `jobber stop`, `jobber start` and `jobber status`. Check outbound updates separately. |
 | A private input is missing | Use the credential command above with the reported name. Repair that connection. |
-| A listener stops or reports `target_update_failed` | Check the network, that connection under `linqStatus` in `npm run status` and `JOBBER_HOME/logs/linq.log` privately. Stop before restarting. |
-| Stop cannot verify removal | Keep the private receipts. Restore the original key and connectivity. Repeat `npm run stop`. Jobber withholds a replacement listener on that line while cleanup remains unresolved. |
+| A listener stops or reports `target_update_failed` | Check the network, that connection under `linqStatus` in `jobber status` and `JOBBER_HOME/logs/linq.log` privately. Stop before restarting. |
+| Stop cannot verify removal | Keep the private receipts. Restore the original key and connectivity. Repeat `jobber stop`. Jobber withholds a replacement listener on that line while cleanup remains unresolved. |
 | Ownership is uncertain or changed | Compare the private receipt with the subscription in Linq. Resolve any remaining registration before repeating stop. Never delete based on an event name or relay target alone. |
 | A message gets no reply | Check the connection, shared-line contacts, Eve health and `linq.message` diagnostics in the private Eve log. |
 | Updates remain unbound | Check the intended phone and line. Repair the selected connection to check the direct chat again. |

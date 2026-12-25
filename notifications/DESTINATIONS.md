@@ -8,7 +8,7 @@ Reachability stays unknown. No model-visible tool can enroll an address.
 
 ## Connections and receivers
 
-Both setup paths use the [same connection choices](../docs/channels.md#choose-connections).
+The wizard and JSON review share the [same connection choices](../docs/channels.md#choose-connections).
 A named account keeps its owner-selected ID across edits. This follows
 [OpenClaw's account pattern](https://docs.openclaw.ai/cli/channels#second-accounts).
 [Eve's channel files](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/index.mdx#where-channels-live)

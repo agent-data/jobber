@@ -45,13 +45,9 @@ Use a regular account on macOS or Linux. [Eve runs on the host](https://eve.dev/
 
 Run `bash setup.sh` in your Jobber checkout. The [installer](../setup.sh) opens that copy’s wizard. Keep the folder and the [private home](#paths-and-access) it shows. To use a different private home, set `JOBBER_HOME` before setup. Choose a directory outside the checkout that only your account can access.
 
-**Without a checkout**, the preview command needs Bash, Git and curl. It runs the [bootstrap](../install.sh) from GitHub and requires a private terminal. Check that your preview includes both scripts before using it.
+**Without a checkout**, use the [preview command](../README.md#get-started) and inspect [the bootstrap](../install.sh) before running it. A [manual clone](https://github.com/git/git/blob/v2.39.5/Documentation/git-clone.txt#L186-L193) selects the preview branch explicitly. Setup keeps the checked-out revision. It does not migrate workspaces from the [earlier plugin](https://github.com/agent-data/jobber/tree/dba0c0992e9d7fc6533dd1be3003df7a311168f0).
 
-```sh
-(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)
-```
-
-Press Enter for `~/.jobber/app` (or `app` under your selected home). To use another drive, enter a new folder under an existing directory, or enter the path to your existing Jobber checkout. Confirm both paths before downloading. Removing the parent folder can erase your personal data.
+When the installer asks for an application folder, press Enter for `~/.jobber/app` (or `app` under your selected home). To use another drive, enter a new folder under an existing directory, or enter the path to your existing Jobber checkout. Confirm both paths before downloading. Removing the parent folder can erase your personal data.
 
 **On return**, use [the jobber command](terminal.md#return-from-any-folder) or its printed full path from any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. Retry a failed download with the same command. A completed download stays in place through later setup failures. Running setup again keeps the installed version and local edits.
 
@@ -89,14 +85,16 @@ Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/wo
 
 The [wizard](../scripts/setup-wizard.mjs) keeps messages on the [prompt stream](https://clig.dev/#the-basics) even when output is redirected. Its [startup confirmation](https://bomb.sh/docs/clack/packages/prompts/#confirmation) defaults to No. The [installer](../setup.sh) handles recovery until [Bash exec](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html#index-exec) hands control to Jobber. Closing or killing a process can interrupt the final message.
 
-For a read-only check in the checkout, use either command.
+#### Structured review
+
+For [automation or recovery](../skills/jobber-setup/references/local-setup.md), use `jobber setup --help` or `jobber setup --json`. With your own Node and npm in the checkout, use either equivalent read-only command.
 
 ```sh
 npm run --silent setup -- --help
 npm run --silent setup -- --json
 ```
 
-[npm forwards flags after `--`](https://docs.npmjs.com/cli/v11/commands/npm-run/#description). The [setup command](../scripts/setup-options.mjs) handles help before [loading settings](https://nodejs.org/api/esm.html#import-expressions). It opens the wizard only when input and the [prompt stream](https://nodejs.org/api/tty.html) are terminals. This keeps [redirected commands](https://clig.dev/#interactivity) from waiting for invisible prompts. Run `npm run setup` privately for the wizard.
+[npm forwards flags after `--`](https://docs.npmjs.com/cli/v11/commands/npm-run/#description). The [setup command](../scripts/setup-options.mjs) handles help before [loading settings](https://nodejs.org/api/esm.html#import-expressions). It opens the wizard only when input and the [prompt stream](https://nodejs.org/api/tty.html) are terminals. This keeps [redirected commands](https://clig.dev/#interactivity) from waiting for invisible prompts. Use [the wizard](../README.md#get-started) for interactive setup.
 
 A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services`, `software`, `downloads` and `next` before acting. Review reads the local runtime record. A live status check can contact your external memory service using its configured access.
 
@@ -127,7 +125,7 @@ The [pg0 package on PyPI](https://pypi.org/project/pg0-embedded/0.18.1/#files) a
 
 **On first start**, pg0 [extracts bundled PostgreSQL](https://github.com/hindsightai/pg0/blob/b9a5e3ad46b8beb8c66f8a30cd3e5bff78b4a96b/src/main.rs#L564-L586) and creates local data. Managed Hindsight may [fetch retrieval files](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/local_device.py#L97-L124). Cached [BGE](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) and [reranker](https://huggingface.co/hindsight-ai/hs-rerank-1/tree/6bc7caf42bfcd5873ed76309cd0785cb1f550f51) snapshots totaled about 397 MB. Model choices, revisions and cache hits affect actual traffic.
 
-**If interrupted**, [review again](#review-and-resume-setup). Setup checks which steps remain. The private wizard shows [uv progress](https://github.com/astral-sh/uv/blob/0.12.3/crates/uv/src/printer.rs#L34-L45) during installation. Keep terminal output private. Assisted setup reports [stage progress](https://clig.dev/#robustness) on stderr and keeps raw [installer output](https://nodejs.org/api/child_process.html#child_processspawnsynccommand-args-options) out of the JSON result.
+**If interrupted**, [review again](#review-and-resume-setup). Setup checks which steps remain. The private wizard shows [uv progress](https://github.com/astral-sh/uv/blob/0.12.3/crates/uv/src/printer.rs#L34-L45) during installation. Keep terminal output private. Structured setup reports [stage progress](https://clig.dev/#robustness) on stderr and keeps raw [installer output](https://nodejs.org/api/child_process.html#child_processspawnsynccommand-args-options) out of the JSON result.
 
 ### Private input
 

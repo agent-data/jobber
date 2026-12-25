@@ -20,13 +20,13 @@ Propose a workaround only when evidence shows that no supported approach meets a
 
 ## Help with setup
 
-Follow [Jobber setup](skills/jobber-setup/SKILL.md) for installation, startup, and connecting accounts. Preserve the user’s settings, data, and edits. Have the user enter secrets in their own terminal. Keep credentials, enrollment details, histories, and logs out of chat and Git.
+For installation, resuming setup or changing connections, use the [terminal handoff](skills/jobber-setup/SKILL.md). Give the owner one command for the computer they’ll keep running. They run the wizard and enter secrets privately. Caller registration is a [separate choice](docs/mcp.md#connect-a-trusted-assistant). Keep credentials, enrollment details, histories and logs out of chat and Git.
 
 ## Where to work
 
 - Keep the agent definition, instructions, runtime skills, and tools in `agent/`. Use native eve channels, sessions, memory, sandbox, and tools. Preserve the agent’s behavior unless a change is requested.
 - Keep the external [setup skill](skills/jobber-setup/) and [calling skill](skills/jobber/) separate from Jobber’s runtime skills.
-- Use the shared [model controls](docs/model-controls.md), [managed memory](docs/managed-memory.md), and [storage](docs/storage.md) contracts. Keep both setup methods on the same operations.
+- Use the shared [model controls](docs/model-controls.md), [managed memory](docs/managed-memory.md), and [storage](docs/storage.md) contracts. Keep both install commands on one wizard. Preserve [structured operations](skills/jobber-setup/references/local-setup.md) for recovery, automation and tests.
 - For background work, trace the [schedule](scheduling/README.md) through [destination selection](notifications/DESTINATIONS.md) and [delivery](notifications/README.md).
 - Preserve the pinned [patches](patches/README.md). Keep the npm package private.
 

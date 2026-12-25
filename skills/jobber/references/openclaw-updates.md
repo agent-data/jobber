@@ -15,7 +15,7 @@ A repeated original retains its identity and time. Treat it as the same update.
 The native send cache does not provide restart-safe deduplication.
 A lost response, partial send or native queue-custody error can leave delivery uncertain.
 Preserve that uncertainty. Do not resend the whole message merely because the CLI failed.
-Use `jobber-setup` to inspect the retained attempt and native channel when recovery remains unresolved.
+For unresolved delivery, check the retained attempt and native channel using the [delivery evidence table](received-updates.md#delivery-evidence-and-recovery).
 
 A literal send does not start another host model to relay finished text.
 Normal follow-up can use the host's configured model and tools.

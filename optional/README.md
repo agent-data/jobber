@@ -57,7 +57,7 @@ node --test tests/optional-software.mjs
 
 The [software checks](../tests/optional-software.mjs) exercise reuse, failed replacement, retry and status. Repeat the base install in the disposable checkout and review both features again. Expect reuse, empty `downloads` and the same active copy.
 
-For release checks, [vary platform and runtime](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations#about-matrix-strategies) on the same revision. Use fresh homes for the wizard and assisted paths on macOS and Linux. Exercise both CLI features and a [managed restart](../CONTRIBUTING.md#check-a-managed-restart). Record architecture, emulation, Node, npm, cache conditions, failures and skips. Keep [live conversations and delivery](../docs/channels.md#check-each-connection) separate.
+For release checks, [vary platform and runtime](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations#about-matrix-strategies) on the same revision. Run the [two install commands](../README.md#get-started) in separate fresh homes on macOS and Linux. Exercise both CLI features and a [managed restart](../CONTRIBUTING.md#check-a-managed-restart). Record architecture, emulation, Node, npm, cache conditions, failures and skips. Keep [live conversations and delivery](../docs/channels.md#check-each-connection) separate.
 
 ### Review dependencies
 

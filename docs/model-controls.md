@@ -1,8 +1,8 @@
 # Choose Jobber’s model
 
-Use [guided setup](../README.md#choose-a-setup-method) to choose a connection, an exact model ID and optional reasoning effort. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
+Use [guided setup](../README.md#get-started) to choose a connection, an exact model ID and optional reasoning effort. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
 
-For agent assistance, follow [JSON review, preparation, and startup](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Without `--json`, `npm run setup -- --provider "$PROVIDER" --model "$MODEL_ID"` only saves configuration. It does not complete the guided installation.
+For automation, follow [JSON review, preparation, and startup](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Without `--json`, `npm run setup -- --provider "$PROVIDER" --model "$MODEL_ID"` only saves configuration. It does not complete the guided installation.
 
 Use the arrow keys to choose your first provider. Enter on the opening instruction keeps the question open. Select **Back to providers** from the model list to change the connection. Escape cancels the draft.
 

@@ -8,7 +8,7 @@ Verify native registration and proactive delivery separately. Honor the user's s
 
 ## 1. Identify the installation and selected host
 
-Follow [local setup](local-setup.md) for Jobber readiness. Run supported inspection commands from the selected checkout root:
+If Jobber is not ready, return to [the wizard](../../../README.md#get-started). Check the service and client from the selected checkout root.
 
 ```sh
 npm run status

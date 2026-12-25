@@ -5,10 +5,10 @@ description: Give the owner the terminal command to install Jobber, resume setup
 
 # Jobber setup
 
-Give the owner **one command** and say where to run it. Ask only if the intended computer, operating system or existing copy is unclear. On Windows, complete [WSL2 setup](https://learn.microsoft.com/en-us/windows/wsl/install) first and use the Linux terminal.
+Give the owner **one command** and say where to run it. Ask only if the intended computer, operating system or existing copy is unclear. On Windows, point the owner to [WSL2 setup](https://learn.microsoft.com/en-us/windows/wsl/install) first. Jobber commands run in the Linux terminal.
 
 - **Returning** — Use the recovery command setup printed, or `jobber setup` if the owner enabled that command. Keep the same installation and private home.
 - **Existing checkout** — Run `bash setup.sh` at its root. For an older copy without that file, follow its README. Preserve its revision and edits.
-- **New installation** — Copy the install command from [Get started](https://github.com/agent-data/jobber/tree/codex/apt584-preview#get-started). Mention the prerequisites and link to the script for inspection. If you cannot verify the requested version, say so.
+- **New installation** — Read **Get started** in the preview’s root README or [on GitHub](https://github.com/agent-data/jobber/tree/codex/apt584-preview#get-started). Confirm that the requested version includes `install.sh` and `setup.sh` before copying the install command. Mention prerequisites and link to the script for inspection. If you can’t verify the version, explain the gap.
 
 The owner runs the wizard, chooses settings and enters secrets in a private terminal or provider app. Leave installation and account access on their computer. Stop after the handoff. Helping with setup grants no caller or update access.

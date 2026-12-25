@@ -1,22 +1,22 @@
 # Failure diagnosis and recovery
 
-Read this reference when setup or operation fails. For Claude registration, connection, or caller-skill problems, use [MCP troubleshooting](claude-mcp.md#diagnose-this-connection). Start with the failed command, current configuration origins, and the service status. Keep raw diagnostics private. The user can check the recorded log paths locally.
+For an interruption, use the [printed command](../../../docs/storage.md#review-and-resume-setup) on your Jobber computer. Use this reference for a specific failure. For Claude registration, connection, or caller-skill problems, use [MCP troubleshooting](claude-mcp.md#diagnose-this-connection). Start with the failed command, current configuration origins, and the service status. Keep raw diagnostics private. The user can check the recorded log paths locally.
 
 | Observed result | Next useful check |
 | --- | --- |
-| Node is below the package requirement | Select an installed compatible Node executable. Change only this task's environment unless the user requests a persistent change. |
+| Node is below the package requirement | Run `bash setup.sh` in your checkout. Review the offered [private tools](../../../docs/storage.md#private-tools). |
 | A local Linq line reports `software.filesVerified: false` | Follow `software.next` in the same checkout. [Review and repair only that software](local-setup.md#prepare-software-only). Check the listener separately. |
-| Setup stopped during downloads | Preserve `completed`. Repeat the same scope with the unsaved features. Check the remaining downloads and approvals before following `next`. |
+| Setup stopped during downloads | Use the last command setup printed. Recheck paths and remaining downloads. For automation, [repeat only the unfinished steps](local-setup.md#prepare-the-installation). |
 | An npm package is unavailable | Check the exact package version in the selected registry. Distinguish an unavailable release from an installed development copy. |
-| Hindsight's environment is missing | Check `uv --version` and the selected Python executable. Resume [preparation](local-setup.md#prepare-the-installation). |
-| Hindsight does not become ready | Have the user check local service logs privately for download progress or failures. For external memory, check the configured URL and `/health/ready`. |
+| Hindsight's environment is missing | Check the selected Python executable and [reopen setup](../../../docs/storage.md#private-tools) for any missing software. |
+| Hindsight does not become ready | Check local service logs privately for download progress or failures. For external memory, check the configured URL and `/health/ready`. |
 | `pendingBuild` is true | Compare requested configuration, its origins, and native source with the last successful build. Rebuild before restarting. |
-| Setup requests a missing main choice | Ask for the connection and exact model ID, then follow [model setup](local-setup.md#create-personal-configuration). Keep the original source and settings for unresolved custom selections. |
+| Setup requests a missing main choice | Choose the connection and model in [setup](../../../README.md#get-started). Keep the original source and settings for unresolved custom selections. |
 | `EADDRINUSE` | Identify the process using the reported port. Preserve unrelated services. Change the intended service's configured port when appropriate. |
 | Native Workflow state already exists | Inspect the project's `.eve/.workflow-data`. Preserve existing state and resolve its intended location before rebinding. |
-| Jobber cannot verify the PostgreSQL bootstrap password | Preserve the instance. Have the user check the selected home and [database recovery steps](../../../docs/storage.md#postgresql-password-and-recovery) privately. |
+| Jobber cannot verify the PostgreSQL bootstrap password | Preserve the instance. Check the selected home and [database recovery steps](../../../docs/storage.md#postgresql-password-and-recovery) privately. |
 | A database is running outside the runtime record | Inspect its instance path and process identity. Resolve ownership instead of adopting or killing an unrelated database. |
-| The recorded runtime is incomplete | Check `npm run status` privately. Use the normal stop command for recorded Jobber services before restarting. |
+| The recorded runtime is incomplete | Check `jobber status` privately. Use the normal stop command for recorded Jobber services before restarting. |
 | Credentials appear present but a request fails | Check the provider error category and credential source privately. Presence is not authentication. |
 | A local Linq listener failed to start | After any software repair, [check ownership and restart](../../../docs/linq.md#start-stop-and-restart) with approval. Check sending separately. |
 | OpenCode can call Jobber but misses updates | Verify the [Events watch](opencode-notifications.md#subscribe-to-updates) in the intended session. Check reconnect time and prompt size. Ordinary MCP calls create no subscription. |
@@ -37,7 +37,7 @@ Report separately whether configuration is ready, the build succeeded, services 
 
 ## Investigate a missing update
 
-1. Check the intended time window, time zone and [saved task](daily-wake-up.md#check-the-saved-schedule). For the heartbeat, check `dailyWakeUp` in `npm run status`. If it says `missing_preferences`, follow [guidance recovery](daily-wake-up.md#notification-guidance). A running worker or next-run time cannot establish a completed check.
+1. Check the intended time window, time zone and [saved task](daily-wake-up.md#check-the-saved-schedule). For the heartbeat, check `dailyWakeUp` in `jobber status`. If it says `missing_preferences`, follow [guidance recovery](daily-wake-up.md#notification-guidance). A running worker or next-run time cannot establish a completed check.
 2. With authorized evidence, distinguish admission, a completed agent turn and its decision. Only report a quiet decision when you can verify it. A cancelled or failed turn and an unavailable transcript leave different gaps. Silence alone explains none of them.
 3. If the notification ID is available, ask Jobber to read the retained original with [`get_notification`](../../../agent/tools/get_notification.ts) when a conversation is authorized. Omitting the ID checks only the current turn. If the original cannot be identified, report what remains unknown. Keep private records out of setup chat.
 4. Use [the saved result](../../../notifications/README.md#capture-and-identity) to choose the next action.

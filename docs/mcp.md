@@ -4,8 +4,8 @@ Jobber exposes its complete agent to trusted local callers. Each conversation ha
 
 ## Connect a trusted assistant
 
-1. In [setup](channels.md#choose-connections), select MCP or A2A. Add a named connection for each additional client. Select an assistant that helped with installation only if you want it to retain access. These names organize setup. Every holder of the shared credential [acts as the same owner](https://eve.dev/docs/channels/mcp#invocation-ownership). They can [inspect the running agent](https://eve.dev/docs/channels/eve), use your local files and commands and act on a known conversation in the same protocol, including approvals.
-2. Start Jobber. Check `npm run status` privately. Find the selected ID under `connections`. When Jobber is ready, its `url` points to the current MCP endpoint or A2A Agent Card. Jobber cannot confirm a host registration from this record. Existing authenticated clients can keep using their registrations even if they predate the setup list.
+1. In [setup](channels.md#choose-connections), select MCP or A2A. Add a named connection for each additional client. Helping with setup grants no access. Register a client only if you want it to call Jobber. These names organize setup. Every holder of the shared credential [acts as the same owner](https://eve.dev/docs/channels/mcp#invocation-ownership). They can [inspect the running agent](https://eve.dev/docs/channels/eve), use your local files and commands and act on a known conversation in the same protocol, including approvals.
+2. Start Jobber. Check [`jobber status`](terminal.md#return-from-any-folder) privately. Find the selected ID under `connections`. When Jobber is ready, its `url` points to the current MCP endpoint or A2A Agent Card. Jobber cannot confirm a host registration from this record. Existing authenticated clients can keep using their registrations even if they predate the setup list.
 3. Use the host’s private configuration on this computer. Keep the launcher on loopback. Only the owner or a trusted local operation should read the generated password from [`JOBBER_HOME/connection.json`](storage.md#paths-and-access). Use HTTP Basic with username `jobber-local`. For a header field, supply `Basic ` followed by Base64 of UTF-8 `jobber-local:<password>`. Protect the entire header like the password. Keep both out of chats, command arguments, logs and shared files.
 4. Verify the connection in the selected host. A card or tool list verifies discovery only. Before submitting work, confirm the user wants the call and understands possible model and search charges.
 
@@ -36,13 +36,15 @@ Eve 1.27.0 supplies start, get, update and cancel. The [maintained MCP patch](..
 
 ## Guidance ownership
 
+In a checkout, invoke `/jobber-setup` in Claude Code or `$jobber-setup` in Codex. The [Claude Code project directory](https://code.claude.com/docs/en/skills#choose-where-skills-load) and [Codex repository directory](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) link to [one handoff](../skills/jobber-setup/SKILL.md). Each client can list the [same description](https://agentskills.io/specification#frontmatter) without a personal install. A listing cannot guarantee automatic invocation. If your checkout [doesn’t preserve links](https://github.com/git/git/blob/v2.39.5/Documentation/config/core.txt#L221-L231) or you only have a URL, use the [README request](../README.md#get-started).
+
 | Material | Responsibility |
 | --- | --- |
 | Jobber's `agent/instructions.md` | Stable purpose, judgment, and behavior |
 | Discovered MCP descriptions and schemas | Exact operation arguments, results, and constraints |
 | External `skills/jobber/` | Delegation and conversation coordination |
-| External `skills/jobber-setup/` | Installation, private connection, and client setup |
-| Jobber's `agent/skills/` | Its own preference, research, and ongoing-search procedures |
+| External `skills/jobber-setup/` | Wizard handoff and references for individual clients |
+| [Jobber’s runtime skills](https://eve.dev/docs/skills) in [`agent/skills/`](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/discover/skills.ts#L50-L72) | Its own preference, research, and ongoing-search procedures |
 
 The caller uses returned `invocationId` and `deliveryId` values to follow selected work. Its normal conversation context retains these references. No additional registry or transcript store is introduced. A selected read follows the associated turn, including its eventual result after pending input. Several deliveries can share that turn.
 

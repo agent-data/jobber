@@ -25,7 +25,7 @@ Explain a missing native route instead of substituting a different receiving sur
 
 ## 2. Connect the ordinary Jobber tools
 
-Complete [local setup](local-setup.md) for the selected Jobber installation.
+Begin after the owner starts Jobber from [the terminal wizard](../../../README.md#get-started).
 Check its actual service status and selected origin before registration.
 Use that origin plus `/eve/v1/mcp`. An automatically selected port can change after restart.
 

@@ -1,6 +1,6 @@
 # Managed memory generation
 
-[Setup](../README.md#choose-a-setup-method) can prepare managed memory or connect an existing service. See [memory choices](../skills/jobber-setup/references/local-setup.md#choose-memory) for prerequisites. External mode skips local generation discovery. Both modes require [local scheduling storage](storage.md).
+[Setup](../README.md#get-started) can prepare managed memory or connect an existing service. Check [platform and disk requirements](storage.md#installation-size) before installing. External mode skips local generation discovery. Both modes require [local scheduling storage](storage.md).
 
 Keep the default managed Hindsight address `http://127.0.0.1:8888` when available. Switching from external to managed memory restores this default. If you need a different port, choose an available fixed port that [Node’s `fetch` allows](https://fetch.spec.whatwg.org/#port-blocking). For example, include `--memory-url http://127.0.0.1:8889` in both review and apply. [Node clears the default HTTP port 80](https://nodejs.org/api/url.html#urlport), and [port 0 lets Uvicorn choose a port at startup](https://uvicorn.dev/settings/#socket-binding), after Eve has compiled the address. Check `HINDSIGHT_API_URL` if your shell or private file overrides the saved address. Use [external memory](https://eve.dev/docs/memory#hindsight) for a service you run elsewhere.
 

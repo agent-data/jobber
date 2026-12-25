@@ -68,7 +68,7 @@ Each row states a different fact. None establishes human reading. A saved config
 
 Automatic recovery uses the retained original and the configured host route. A lost response can leave acceptance uncertain. Use native lookup only where the host supports it. An ambiguous assistant webhook result can stay unresolved. Repeating a send can duplicate input when the host lacks idempotency.
 
-Use the host's supported reconnect and resume controls. Respect an explicit stop. If recovery remains blocked, use `jobber-setup` to inspect the selected destination and actual error. Keep the original references available. Manual polling is a diagnostic action, not proof of automatic replay.
+Use the host's supported reconnect and resume controls. Respect an explicit stop. For a blocked delivery, direct the owner to check the selected destination and actual error privately. Keep the original references available. Manual polling is a diagnostic action, not proof of automatic replay.
 
 For MCP Events, the client owns the saved subscription cursor and duplicate detection. Standard Events has no processing-confirmation tool.
 A missing cursor starts from now. Resume that exact subscription from its saved cursor. Omit `maxAgeMs` when possible. Deduplicate by `eventId` and treat `truncated` as a potential gap.
