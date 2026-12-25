@@ -14,6 +14,8 @@ Use a dedicated [BotFather bot](https://core.telegram.org/bots/features#botfathe
 
 If Start has not arrived, check the same link again. A second attempt leaves an active link in place. Use its original terminal or wait for expiry if that terminal closed. After cancellation or expiry, retry pairing or [finish later](channels.md#check-each-connection). To authorize an additional chat deliberately, run `jobber setup --pair telegram` in your private terminal. For a named bot, use its full connection ID.
 
+Before saving a new bot, choose **Change connections** and leave the bot checked. Its current [receiving mode](https://core.telegram.org/bots/api#getting-updates) is [preselected](https://bomb.sh/docs/clack/packages/prompts/#selection). Press Enter to keep it, switch modes or choose **Set up later**.
+
 Use **Add a named account or assistant** for another bot. To repair one, stop Jobber, revisit its saved selection, update private credentials, then rebuild and restart. A new token for the same bot preserves its registration. Replacing the bot or removing and adding the connection requires pairing again. To withdraw that connection, stop Jobber, deselect it, rebuild and restart. Saved updates and historical references remain in storage. Removing a connection does not erase its private credentials or cancel work already admitted.
 
 ## Keep an existing webhook

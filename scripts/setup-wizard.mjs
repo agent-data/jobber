@@ -9,6 +9,7 @@ import { login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
 import { pickSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
+import { telegramKeys } from './telegram-account.mjs';
 import { providerKeys } from './setup-credentials.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
@@ -203,22 +204,21 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     for (const flag of ['telegram-poll', 'telegram-webhook'])
       edits[flag] = (edits[flag] ?? []).filter(id => selected.includes(id));
   }
-  async function telegramChoices() {
+  async function telegramChoices(view) {
     const selected = [...edits.channel, ...edits.repair ?? []];
-    for (const id of selected.filter(id => id.split(':')[0] === 'telegram')) {
-      if (edits['telegram-poll'].includes(id) || edits['telegram-webhook'].includes(id)) continue;
+    const bots = view.connections.filter(item => item.channel === 'telegram' && selected.includes(item.id));
+    for (const { id, mode: current } of bots) {
       say('Use a dedicated BotFather bot for local polling. It can interrupt another poller. Jobber never removes a webhook.');
       const mode = await choose('Receive messages on ' + id, [
         ['poll', 'Poll locally with a dedicated bot'], ['webhook', 'Keep my own HTTPS webhook'], ['later', 'Set up later'],
-      ], connectionsMode(id) ?? 'later');
+      ], current ?? 'later');
+      // Replace this draft only. Deferral drops both flags and keeps any saved receiver.
+      keepTelegramModes(selected.filter(other => other !== id));
       if (mode === 'later') continue;
       edits['telegram-' + mode].push(id);
-      const item = (await review(edits)).connections.find(entry => entry.id === id);
-      for (const credential of item.credentials) await key(credential);
+      for (const credential of telegramKeys(id, mode)) await key(credential);
     }
-  }
-  function connectionsMode(id) {
-    return saved.connections?.find(item => item.id === id)?.telegram?.mode;
+    return bots.length ? review(edits) : view;
   }
   async function timeZone() {
     edits.timezone = await ask(text({ output, message: 'IANA time zone', initialValue: edits.timezone ?? saved.scheduling?.timezone ?? defaults().scheduling.timezone,
@@ -312,9 +312,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         continue;
       }
       if (collect && chooseTelegram) {
-        await telegramChoices();
+        view = await telegramChoices(view);
         chooseTelegram = false;
-        if (edits['telegram-poll'].length || edits['telegram-webhook'].length) view = await review(edits);
       }
       const phone = collect && view.phones.find(item => item.preparing && item.missing.length && !pickChats.has(item.id));
       if (phone) {

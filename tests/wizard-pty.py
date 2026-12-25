@@ -319,6 +319,24 @@ assert checked + b"mcp:work" in accounts and checked + b"Trusted assistant via M
 assert checked + b"Terminal" not in accounts
 
 webhook = [(b"JOBBER_TELEGRAM_WEBHOOK_SECRET", typed), (b"JOBBER_TELEGRAM_WEBHOOK_URL", typed)]
+# Reopen a checked bot, keep polling on Enter, switch to a webhook with
+# the same token and finally defer it without removing the connection.
+edit_bot = [(b"Review your choices", down * 3 + b"\r"), (b"Choose all connections", b"\r")]
+bot = b"Receive messages on telegram"
+review = cancel_at(exact + [
+    (b"Choose all connections", down * 2 + b" \r"),
+    (bot, up * 2 + b"\r"),
+    (b"JOBBER_TELEGRAM_BOT_TOKEN", typed),
+    (b"OPENAI_API_KEY", typed),
+    (b"AGENT_DATA_API_KEY", typed),
+    *edit_bot, (bot, b"\r"),
+    *edit_bot, (bot, down + b"\r"), *webhook,
+    *edit_bot, (bot, down + b"\r"),
+    (b"Review your choices", b"\x1b"),
+])
+assert b"telegram  Conversation" in review and b"Select --telegram-poll" in review
+assert b"JOBBER_TELEGRAM_WEBHOOK" not in review and b"Verify this bot" not in review
+
 for mode, extra in [(up, webhook), (up * 2, [])]:
     review = cancel_at(exact + [
         (b"Choose all connections", down * 2 + b" \r"),
