@@ -16,7 +16,7 @@ import time
 
 checkout = Path(__file__).resolve().parents[1]
 cache = subprocess.check_output(["npm", "config", "get", "cache"], text=True).strip()
-wizard = ("Set up Jobber", "Provider connection")
+wizard = ("Provider connection",)
 
 
 def terminal(home, command, steps, **options):
@@ -237,7 +237,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Download" not in output and "existing" in output
 
     output = terminal(old_owner, command, [(("Application folder",), str(legacy) + "\r"),
-                                          (("Continue",), "y\r"), *cancel], **rewrite)
+                                          (("Continue",), "y\r"), (("Choose all connections",), "\x1b")], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
 

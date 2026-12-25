@@ -14,7 +14,7 @@ case $(uname -s) in
 esac
 if ! select_runtime; then
   echo 'Jobber needs a working Node 24+ and npm. System tools and shell settings stay unchanged.' >&2
-  bash scripts/setup-download.sh check
+  bash scripts/setup-download.sh check >&2
   confirm 'Download private Node and npm?'
   bash scripts/setup-download.sh install
   export PATH="$JOBBER_HOME/node/bin:$PATH"
