@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { openAIEnvironment } from '../models/direct-endpoints.mjs';
+import { softwareAdvice } from './optional-software.mjs';
 import { checkMemorySignIn } from './setup-memory.mjs';
 import { fromShell, home, settings } from './settings.mjs';
 
@@ -62,11 +63,12 @@ export async function startPrepared(review, completed) {
     throw error;
   }
   const checked = { ...review, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  const withRepairs = message => [message, softwareAdvice(current)].filter(Boolean).join('\n');
   if (current.dailyWakeUp?.code === 'missing_preferences')
-    return { ...checked, status: 'incomplete', next: current.dailyWakeUp.reason };
+    return { ...checked, status: 'incomplete', next: withRepairs(current.dailyWakeUp.reason) };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
       !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
-    return { ...checked, status: 'incomplete', next: 'Check npm run status for service health and schedule identity. Stop the instance before rebuilding.' };
-  return { ...checked, status: 'ready', next: [conversationNext(current),
-    'Check each connection in npm run status. Use npm run stop to stop background work.'].filter(Boolean).join(' ') };
+    return { ...checked, status: 'incomplete', next: withRepairs('Check npm run status for service health and schedule identity. Stop the instance before rebuilding.') };
+  return { ...checked, status: 'ready', next: withRepairs([conversationNext(current),
+    'Check each connection in npm run status. Use npm run stop to stop background work.'].filter(Boolean).join(' ')) };
 }

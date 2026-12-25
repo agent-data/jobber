@@ -13,6 +13,7 @@ import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSetting
 import { databaseOperation, storageSettings } from './postgres.mjs';
 import { processIdentity, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
+import { softwareAdvice, softwareStatus } from './optional-software.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
 import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
@@ -140,6 +141,11 @@ function launchAuthority(config) {
 }
 function connectionStatus(settings, runtime) {
   const { connections, destinations } = connectionReview(settings, runtime);
+  let listener, client;
+  for (const line of connections)
+    if (line.listenerMode === 'local') line.software = listener ??= softwareStatus('linq');
+  for (const receiver of destinations)
+    if (receiver.kind === 'opencode') receiver.software = client ??= softwareStatus('opencode');
   return { connections, destinations };
 }
 
@@ -156,8 +162,8 @@ export async function status() {
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
     : { state: 'not-configured', next: 'Run npm run setup to prepare shared model settings.' };
   const readiness = modelSettings.effective ? await modelReadiness(modelSettings) : undefined;
-  const requested = connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) });
-  const stopped = () => ({ modelSettings, modelReadiness: readiness, ...requested,
+  const stopped = () => ({ modelSettings, modelReadiness: readiness,
+    ...connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) }),
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
   if (!existsSync(receiptPath)) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
@@ -247,7 +253,10 @@ ${conversation}
 Memory authorization and generation are unverified. ${current.memoryReadiness.next}
 Diagnostics:    npm run status`);
   for (const item of current.connections.filter(entry => entry.channel === 'linq' || entry.channel === 'telegram'))
-    console.log(item.id + '  ' + item.conversation + '. Updates ' + item.delivery + '. ' + item.next);
+    console.log(item.id + '  ' + item.conversation + '. Updates ' + item.delivery + '.' +
+      (item.next === item.software?.next ? '' : ' ' + item.next));
+  const repair = softwareAdvice(current);
+  if (repair) console.warn(repair);
   for (const issue of current.linqCleanup ?? []) console.warn(issue.id + '  ' + issue.next);
   if (current.dailyWakeUp) {
     const wakeUp = current.dailyWakeUp;

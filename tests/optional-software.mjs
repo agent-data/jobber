@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -190,11 +190,62 @@ test('OpenCode delivery ignores a preview client and recognizes a restored insta
     sessionId: 'selected-session', passwordEnv: 'JOBBER_TEST_MISSING_OPENCODE_PASSWORD' };
   // Stop at credential lookup even if a regression tries to use the preview SDK.
   assert.equal(process.env[destination.passwordEnv], undefined);
-  await assert.rejects(openOpenCode(destination, new AbortController().signal), /OpenCode delivery client.*setup/);
+  await assert.rejects(openOpenCode(destination, new AbortController().signal), /OpenCode delivery client.*setup.*--software-only --feature opencode-updates/s);
   renameSync(join(root, 'saved'), current);
   const controller = new AbortController();
   const opening = openOpenCode(destination, controller.signal);
   controller.abort(new Error('Cancelled while loading the client'));
   await assert.rejects(opening, error => error === controller.signal.reason);
   await assert.rejects(openOpenCode(destination, new AbortController().signal), /credential environment variable/);
+});
+
+test('status separates an OpenCode receiver repair from credentials and caller access', t => {
+  const { env, run } = setupInstallation(t);
+  env.JOBBER_HINDSIGHT_MODE = 'external';
+  const setup = run('npm run --silent setup -- --provider openai --model gpt-4.1');
+  assert.equal(setup.status, 0, setup.stderr);
+  const path = join(env.JOBBER_HOME, 'config.json');
+  const settings = JSON.parse(readFileSync(path));
+  settings.connections = [{ id: 'mcp:opencode', channel: 'mcp' }];
+  settings.notifications.destination = { kind: 'opencode', baseUrl: 'http://127.0.0.1:1', directory: env.HOME,
+    sessionId: 'selected-session', passwordEnv: 'SELECTED_OPENCODE_PASSWORD' };
+  writeFileSync(path, JSON.stringify(settings));
+  const status = () => JSON.parse(run('npm run --silent status').stdout);
+  const { connections, destinations: [receiver] } = status();
+  assert.equal(connections[0].software, undefined);
+  assert.equal(receiver.delivery, 'missing credentials');
+  assert.match(receiver.next, /SELECTED_OPENCODE_PASSWORD/);
+  assert.equal(receiver.software.filesVerified, false);
+  const review = 'npm run --silent setup -- --json --software-only --feature opencode-updates';
+  assert.ok(receiver.software.next.endsWith(review));
+  assert.doesNotMatch(JSON.stringify(receiver), /selected-session|127\.0\.0\.1/);
+  env.SELECTED_OPENCODE_PASSWORD = 'private local input';
+  assert.equal(status().destinations[0].software.filesVerified, false);
+  assert.equal(JSON.parse(run(review + ' --install').stdout).status, 'software-ready');
+  const [prepared] = status().destinations;
+  assert.equal(prepared.software.filesVerified, true);
+  assert.equal(prepared.software.next, undefined);
+  assert.equal(prepared.delivery, 'configured, unverified');
+  assert.equal(prepared.destination_ref, receiver.destination_ref);
+});
+
+test('only a local Linq listener needs the CLI on its next start', t => {
+  const { env, run } = setupInstallation(t);
+  env.JOBBER_HINDSIGHT_MODE = 'external';
+  const setup = run('npm run --silent setup -- --provider openai --model gpt-4.1');
+  assert.equal(setup.status, 0, setup.stderr);
+  const path = join(env.JOBBER_HOME, 'config.json');
+  // Legacy owner input, without a registered line or a listener receipt.
+  const settings = JSON.parse(readFileSync(path));
+  settings.linq = { ownerId: 'setup-owner', line: '+15555550101' };
+  writeFileSync(path, JSON.stringify(settings));
+  const line = () => JSON.parse(run('npm run --silent status').stdout).connections.find(item => item.id === 'linq');
+  env.LINQ_WEBHOOK_SECRET = 'private local input';
+  assert.equal(line().software, undefined);
+  delete env.LINQ_WEBHOOK_SECRET;
+  const local = line();
+  assert.equal(local.delivery, 'not established');
+  assert.equal(local.software.filesVerified, false);
+  assert.match(local.software.next, /Linq CLI.*\n.*--software-only --feature linq-listener$/);
+  assert.doesNotMatch(JSON.stringify(local), /setup-owner|5555550101|private local input/);
 });

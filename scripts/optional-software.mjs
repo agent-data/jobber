@@ -7,6 +7,12 @@ import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
 const labels = { linq: 'Linq CLI', opencode: 'OpenCode delivery client' };
+const repair = {
+  linq: 'The Linq CLI is missing or needs repair. Review setup before starting the local listener.\n' +
+    'npm run --silent setup -- --json --software-only --feature linq-listener',
+  opencode: 'The OpenCode delivery client needs repair before the next attempt. Review setup.\n' +
+    'npm run --silent setup -- --json --software-only --feature opencode-updates',
+};
 const inputs = ['package.json', 'package-lock.json'];
 
 function project(id, root) {
@@ -14,7 +20,7 @@ function project(id, root) {
   return join(realpathSync(root), 'optional', id);
 }
 
-function verify(id, root, stage) {
+function verifyFiles(id, root, stage) {
   const projectDir = project(id, root);
   const path = stage ?? realpathSync(join(projectDir, 'current'));
   if (dirname(path) !== projectDir) throw new Error('Expected software in this project.');
@@ -32,7 +38,29 @@ function verify(id, root, stage) {
     if (realpathSync.native(manifest) !== manifest || JSON.parse(readFileSync(manifest)).version !== pkg.version)
       throw new Error('A local dependency differs from the reviewed installation.');
   }
-  return id === 'linq' ? linq(root, path) : openCode(path);
+  return id === 'linq' ? linqFiles(root, path) : openCodeFiles(path);
+}
+
+function verify(id, root, stage) {
+  const files = verifyFiles(id, root, stage);
+  return id === 'linq' ? linq(files) : openCode(files);
+}
+
+/** Status checks the selected files without running the CLI or importing the client. */
+export function softwareStatus(id) {
+  const label = labels[id];
+  try {
+    verifyFiles(id, checkout);
+    return { id, label, filesVerified: true };
+  } catch {
+    return { id, label, filesVerified: false, next: repair[id] };
+  }
+}
+
+// Multiple lines or receivers can share a single repair.
+export function softwareAdvice({ connections, destinations }) {
+  const steps = [...connections, ...destinations].map(item => item.software?.next).filter(Boolean);
+  return [...new Set(steps)].join('\n');
 }
 
 function entry(dir, name, target, sha256) {
@@ -45,19 +73,23 @@ function entry(dir, name, target, sha256) {
   return { path, pkg };
 }
 
-function linq(root, dir) {
+function linqFiles(root, dir) {
   const target = './bin/run.js';
   const { path, pkg } = entry(dir, '@linqapp/cli', target,
     'cf42f058ab23f43022018056dbe9fcc053daf161456a911bd0bc3e8848be9fc7');
   const expected = JSON.parse(readFileSync(join(root, 'patches/linq-cli-2.8.0.json')));
-  if (pkg.version !== expected.version ||
+  if (pkg.bin.linq !== target || pkg.version !== expected.version ||
       hash('sha256', readFileSync(join(root, expected.patch))) !== expected.patchSha256 ||
       hash('sha256', readFileSync(join(dir, expected.file))) !== expected.sha256)
     throw new Error('The CLI version, patch or listener differs from the recorded installation.');
+  return { dir, path, pkg };
+}
+
+function linq({ dir, path, pkg }) {
   const result = spawnSync(process.execPath, [path, '--version'], {
     cwd: dir, env: { HOME: dir, LINQ_TELEMETRY: '0', NO_UPDATE_NOTIFIER: '1' }, encoding: 'utf8',
   });
-  if (pkg.bin.linq !== target || result.status !== 0 || !result.stdout.startsWith(pkg.name + '/' + pkg.version + ' '))
+  if (result.status !== 0 || !result.stdout.startsWith(pkg.name + '/' + pkg.version + ' '))
     throw new Error('Cannot run the installed Linq CLI.');
   return path;
 }
@@ -68,19 +100,22 @@ export function linqExecutable(root = checkout) {
   try {
     return verify('linq', root);
   } catch (cause) {
-    throw new LinqSoftwareError('The Linq CLI is missing or needs repair. Review setup before restarting Jobber.\n' +
-      'npm run --silent setup -- --json --software-only --feature linq-listener', { cause });
+    throw new LinqSoftwareError(repair.linq, { cause });
   }
 }
 
 // The SDK exports ./v2/client only under the ESM import condition. Use its
 // verified local URL so an ancestor copy can never satisfy a missing install.
 // https://nodejs.org/api/packages.html#conditional-exports
-async function openCode(dir) {
+function openCodeFiles(dir) {
   const target = './dist/v2/client.js';
   const { path, pkg } = entry(dir, '@opencode-ai/sdk', target,
     'e6472daf9077817e86079cecaeaf5abd44a3a0e9d4d9ccabba9e2712b0686807');
   if (pkg.exports['./v2/client'].import !== target) throw new Error('Unexpected OpenCode client export.');
+  return { path };
+}
+
+async function openCode({ path }) {
   const { createOpencodeClient } = await import(pathToFileURL(path));
   const { session } = createOpencodeClient();
   if (!['get', 'messages', 'message', 'prompt'].every(key => typeof session[key] === 'function'))
@@ -92,7 +127,7 @@ export async function openCodeClientFactory(root = checkout) {
   try {
     return await verify('opencode', root);
   } catch (cause) {
-    throw new Error('Prepare the OpenCode delivery client in npm run setup before sending updates.', { cause });
+    throw new Error(repair.opencode, { cause });
   }
 }
 

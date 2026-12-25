@@ -156,7 +156,7 @@ export function connectionReview(settings, runtime, retained) {
         : connected ? 'Send a message to check for a reply.' : manual ? 'Check the manual webhook and message delivery.'
         : listener ? 'Check the private Linq log. Stop Jobber before restarting.'
         : config ? 'Start Jobber and check the listener in status.' : choice.prerequisite);
-      return { id, channel, conversation, delivery, next };
+      return { id, channel, conversation, delivery, next, listenerMode: config ? (manual ? 'manual' : 'local') : undefined };
     }
     if (channel === 'mcp' || channel === 'a2a') {
       const url = callerUrl(channel, runtime);
