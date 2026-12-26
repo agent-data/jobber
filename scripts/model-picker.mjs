@@ -28,9 +28,17 @@ export async function modelPicker({ input = process.stdin, output = process.stde
   return choice ? updateModelSettings(role, choice) : cancelled();
 }
 
-// Collect a complete choice before setup creates any files. Clack highlights
-// the first enabled row. Keep a neutral row until the first deliberate choice.
-// https://github.com/bombshell-dev/clack/blob/50c8ea04ac165df77a874af54ec8ff0cdc135453/packages/core/src/prompts/select.ts#L24-L46
+// Clack's select highlights the first row. A provider without a saved
+// choice needs an explicit answer. https://bomb.sh/docs/clack/packages/prompts/#text
+export async function chooseProvider(message, choices, io) {
+  const match = input => choices.find(([id], index) =>
+    input?.trim() === String(index + 1) || input?.trim().toLowerCase() === id);
+  io.output.write(choices.map(([, label], i) => '  ' + (i + 1) + '. ' + label).join('\n') + '\n');
+  const answer = await text({ ...io, message: message + ' · enter a number',
+    validate: value => match(value) ? undefined : 'Choose a number from 1 to ' + choices.length + '.' });
+  return isCancel(answer) ? answer : match(answer)[0];
+}
+
 export async function pickSelection(current, io = {}) {
   const picked = await pickModelChoice(current, io);
   return picked ? tuneSelection(picked.choice, picked.metadata, io) : null;
@@ -43,14 +51,14 @@ export async function pickModelChoice(current, { input = process.stdin, output =
   let signedIn = false;
   if (current) output.write(`Current choice: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
   while (true) {
-    const provider = await select({ ...io, message: 'Provider connection', initialValue: current?.provider, options: [
-      ...(!current ? [{ value: 'choose', label: 'Use the arrow keys to choose a provider' }] : []),
-      { value: 'openai', label: 'OpenAI (direct API)' }, { value: 'anthropic', label: 'Anthropic (direct API)' },
-      { value: 'gateway', label: 'Vercel AI Gateway (credits)' },
-      { value: 'chatgpt', label: 'ChatGPT (eligible plan, separate from API billing)' },
-    ] });
+    const providers = [
+      ['openai', 'OpenAI (direct API)'], ['anthropic', 'Anthropic (direct API)'],
+      ['gateway', 'Vercel AI Gateway (credits)'], ['chatgpt', 'ChatGPT (eligible plan, separate from API billing)'],
+    ];
+    const provider = current ? await select({ ...io, message: 'Provider connection', initialValue: current.provider,
+      options: providers.map(([value, label]) => ({ value, label })) })
+      : await chooseProvider('Provider connection', providers, io);
     if (isCancel(provider)) return null;
-    if (provider === 'choose') continue;
     const plan = provider === 'chatgpt';
     const direct = !plan && provider !== 'gateway';
     const base = provider.toUpperCase() + '_BASE_URL';
@@ -84,10 +92,12 @@ export async function pickModelChoice(current, { input = process.stdin, output =
       const listed = inventory?.models ?? [];
       const available = inventory ? languageModels(inventory) : [];
       if (available.length !== listed.length) output.write(`Showing ${available.length} language models from ${listed.length} listed models. Exact ID remains available.\n`);
+      if (inventory?.provider === 'gateway')
+        output.write('Gateway base rates in USD per million tokens (input / output). Rates may vary by provider or context length.\n');
       const rows = new Map(available.map(row => [row.id, row]));
       if (sameProvider && !rows.has(current.model)) rows.set(current.model, { id: current.model, name: current.model });
       const choices = [...rows.values()].map(row => ({ value: { model: row.id }, label: row.id,
-        hint: [sameProvider && row.id === current.model ? (available.includes(row) ? 'current' : 'saved, not in this list') : '', row.name !== row.id ? row.name : '', row.type ?? ''].filter(Boolean).join(' · ') }));
+        hint: [sameProvider && row.id === current.model ? (available.includes(row) ? 'current' : 'saved, not in this list') : '', row.name !== row.id ? row.name : '', row.details].filter(Boolean).join(' · ') }));
       const currentChoice = choices.find(choice => choice.value.model === current?.model)?.value;
       const options = [...choices,
         ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),

@@ -1,4 +1,4 @@
-import { inspectLinq, prepareLinq } from './optional-software.mjs';
+import { contactInstructions, inspectLinq, prepareLinq } from './optional-software.mjs';
 import { softwareCommand } from './setup-commands.mjs';
 import { linqInputs } from './linq-settings.mjs';
 
@@ -55,5 +55,6 @@ export async function softwareOnly({ feature, install }, completed, approveInsta
     review.downloads = [];
   }
   return { ...review, status: 'software-ready',
-    next: review.software.flatMap(item => item.features.map(task => task.next)).join(' ') };
+    next: review.software.flatMap(item => item.features.map(task =>
+      task.id === 'linq-contacts' ? contactInstructions() : task.next)).join('\n') };
 }

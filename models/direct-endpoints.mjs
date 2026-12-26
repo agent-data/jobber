@@ -33,6 +33,7 @@ export function privateInput(name) {
 
 export function setPrivateInput(name, value) {
   if (custom && name === 'OPENAI_API_KEY') custom[name] = value;
+  else if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
 

@@ -16,7 +16,7 @@ Startup and restart have been checked on Apple silicon macOS 15.5. Native Linux 
 This command runs [install.sh](install.sh) from the GitHub preview branch. It fetches [setup.sh](setup.sh) and the new application at the same commit. The branch can change. Use a checkout to inspect that exact copy first.
 
 ```sh
-(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)
+curl -fsSL https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash
 ```
 
 **From a checkout** — If you already have this preview, open its folder and skip the clone. Otherwise, clone the preview and enter its folder.
@@ -43,9 +43,9 @@ Check the application folder and private home. Setup reuses compatible tools and
 
 Model providers receive prompts and tool context. Hindsight receives conversation details and job evidence. Searches send criteria to agent-data. Phone services handle contacts and messages. These services can charge for use, including [quiet background checks](docs/heartbeat-costs.md).
 
-1. Choose how to access your [AI model](docs/model-controls.md). Sign in to an eligible ChatGPT plan, use an OpenAI or Anthropic API key, or select Vercel AI Gateway. Choose a model from the list or enter its exact ID. API billing is separate from ChatGPT.
+1. Choose how to access your [AI model](docs/model-controls.md). Sign in to an eligible ChatGPT plan, use an OpenAI or Anthropic API key, or select Vercel AI Gateway. Choose a model from your provider’s list or enter an exact ID. Gateway shows published prices and capabilities when available. API billing is separate from ChatGPT.
 2. Keep **Terminal** checked for a first chat. Use Space to add or remove [connections](#conversation-channels). Enter the requested keys privately, including your [agent-data search key](https://agent-data.motie.dev/).
-3. Review your choices. Jobber suggests [local memory](docs/managed-memory.md) on compatible computers. Hindsight is required and needs separate permission to use ChatGPT. The heartbeat runs **every four hours** by default. Use **Change settings** to adjust a choice or connect an existing memory service.
+3. Review your choices. Jobber suggests [local memory](docs/managed-memory.md) on compatible computers. Hindsight is required and needs separate permission to use ChatGPT. The heartbeat runs **every four hours** by default. Use **Change settings** to connect an existing service or open **Heartbeat and notification preferences**. Edit the instructions, press Tab and then Enter to return to review.
 4. Save your choices, approve any downloads and confirm startup. **Startup can resume scheduled work and deliveries that incur charges.** Follow the steps for each selected connection or finish it later. If you selected Terminal, choose **Yes** to open your first chat.
 
 ## Conversation channels

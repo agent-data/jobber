@@ -124,7 +124,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Local Hindsight needs disk space and RAM. Retrieval uses CPU by default.' : 'You run the external Hindsight API.'),
     'Starting may resume scheduled work and pending deliveries. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ] : [];
-  if (overview.connections.some(item => item.channel === 'telegram' && (options.json || item.mode)))
+  if (overview.connections.some(item => item.channel === 'telegram' && (options.json || (item.mode && selected.has(item.id)))))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const preparingPhone = phones.some(item => item.preparing);
   if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
@@ -203,7 +203,7 @@ function confirmation(review, approved) {
   if (review.endpoints.length && !approved) return { ...review, status: 'needs-confirmation' };
 }
 
-async function prepare(options, privateInputs, completed, approveInstall) {
+async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
   const { preparingPhone, phones } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
@@ -250,6 +250,16 @@ async function prepare(options, privateInputs, completed, approveInstall) {
     }
     installSoftware(review.software, completed, resume);
     review = telegramStatus(await inspect(remaining, privateInputs));
+    // Hindsight's installed provider decides whether it needs an API key.
+    // Start a fresh edit against the .env just saved. Never replay receivers.
+    const { credential } = review.memory;
+    if (askMemory && credential && review.missing.includes(credential) &&
+        !review.manualInputs.includes(credential) && !review.services.issue) {
+      privateInputs = readPrivateInputs();
+      if (!await askMemory(review.memory, privateInputs)) return { status: 'memory-paused' };
+      completed.push(...privateInputs.save([credential]));
+      review = telegramStatus(await inspect(remaining, privateInputs));
+    }
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
     if (services.install.length) setup(undefined, {}, review.memory);
@@ -334,7 +344,7 @@ export async function runSetup(operation, values, completed) {
     const { wizard } = await import('./setup-wizard.mjs');
     return wizard({ inputs: privateInputs, runtime: recordedState(), check: () => runningSetup(),
       review: options => inspect(options, privateInputs),
-      prepare: (options, approveInstall) => prepare(options, privateInputs, completed, approveInstall), start });
+      prepare: (options, approveInstall, askMemory) => prepare(options, privateInputs, completed, approveInstall, askMemory), start });
   }
   const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : await inspect(values, privateInputs);
   console.log(JSON.stringify({ ...report, completed }, null, 2));

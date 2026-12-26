@@ -72,7 +72,7 @@ test('the model picker accepts an exact ID without credentials', async t => {
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Provider connection', '\x1b[B\r'], ['Model ID', 'Enter exact\r'],
+    ['Provider connection', '1\r'], ['Model ID', 'Enter exact\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   assert.deepEqual(await pickSelection(undefined, ui), main, ui.transcript());
@@ -81,7 +81,7 @@ test('the model picker accepts an exact ID without credentials', async t => {
 
 test('the model picker accepts no provider or model on Enter alone', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
-  const ui = await pickerInputs(t, [['Provider connection', '\r'], ['Provider connection', '\x1b']]);
+  const ui = await pickerInputs(t, [['Provider connection', '\r'], ['Choose a number', '\x1b']]);
   assert.equal(await pickSelection(undefined, ui), null);
 });
 
@@ -200,7 +200,7 @@ test('conversational model search reports a missing direct key and preserves the
 test('setup can enter a ChatGPT ID without opening the credential store or listing the account', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [
-    ['Provider connection', '\x1b[A\r'], ['Model ID', 'Enter exact\r'],
+    ['Provider connection', '4\r'], ['Model ID', 'Enter exact\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   const selection = await pickSelection(undefined, { ...ui, beforeList() {

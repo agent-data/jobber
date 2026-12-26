@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
@@ -269,6 +269,29 @@ export function setupCandidate(saved, selection, edits = {}) {
   return candidate;
 }
 
+export function defaultNotificationPreferences() {
+  return readFileSync(new URL('../notifications/preferences-default.md', import.meta.url), 'utf8');
+}
+
+// Seed only on setup. Preserve existing files, including deliberate blanks.
+// Publish a reviewed edit as a complete file so a reader never sees a partial draft.
+// https://nodejs.org/api/fs.html#file-system-flags
+function savePreferences(workspace, draft) {
+  const path = join(workspace, 'notification-preferences.md');
+  const create = { flag: 'wx', mode: 0o600 };
+  if (!draft) {
+    try { writeFileSync(path, defaultNotificationPreferences(), create); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    return;
+  }
+  if (draft.original === undefined) return writeFileSync(path, draft.content, create);
+  if (readFileSync(path, 'utf8') !== draft.original)
+    throw new Error('Notification preferences changed during setup. Reopen setup to review them.');
+  const temporary = path + '.' + process.pid + '.tmp';
+  writeFileSync(temporary, draft.content, create);
+  renameSync(temporary, path);
+}
+
 export function setup(selection, edits, resolvedMemory, completed) {
   let message;
   function prepare(saved) {
@@ -299,11 +322,6 @@ export function setup(selection, edits, resolvedMemory, completed) {
   catch (cause) {
     throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
   }
-  // Explicit setup introduces editable policy; ordinary build/start never repopulate it.
-  // Exclusive create preserves existing edits and intentionally empty files.
-  try {
-    writeFileSync(join(workspace, 'notification-preferences.md'),
-      readFileSync(new URL('../notifications/preferences-default.md', import.meta.url), 'utf8'), { flag: 'wx', mode: 0o600 });
-  } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  savePreferences(workspace, edits?.notificationPreferences);
   return message;
 }

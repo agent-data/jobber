@@ -31,6 +31,26 @@ async function page(url, headers, signal) {
   return data;
 }
 
+// Gateway publishes base USD per token. Show only advertised capabilities
+// and rates. Missing metadata says nothing about model compatibility.
+// https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway
+function modelDetails(provider, row) {
+  const details = [];
+  if (provider === 'gateway') {
+    const { input, output } = row.pricing ?? {};
+    const perMillion = rate => '$' + (Number(rate) * 1e6).toLocaleString('en-US',
+      { maximumSignificantDigits: 8 });
+    if ([input, output].every(value => value != null && value !== '' && Number.isFinite(Number(value))))
+      details.push(perMillion(input) + ' / ' + perMillion(output));
+    if (row.tags?.includes('tool-use')) details.push('tools');
+    if (row.tags?.includes('structured-output')) details.push('structured output');
+    if (row.tags?.includes('reasoning')) details.push('reasoning');
+  } else if (provider === 'anthropic' && row.capabilities?.structured_outputs?.supported) {
+    details.push('structured output');
+  }
+  return details.join(' · ');
+}
+
 export async function discoverModels(provider, { signal } = {}) {
   if (provider === 'chatgpt') {
     // Eve filters hidden models. Keep the account's order. This is an explicit
@@ -71,8 +91,9 @@ export async function discoverModels(provider, { signal } = {}) {
         : provider === 'anthropic' && row.capabilities?.effort
           ? Object.entries(row.capabilities.effort).filter(([, value]) => value?.supported === true).map(([key]) => key)
           : undefined;
+      const details = modelDetails(provider, row);
       models.push({ id: row.id, name: row.display_name ?? row.name ?? row.id,
-        ...(row.type ? { type: row.type } : {}),
+        ...(row.type ? { type: row.type } : {}), ...(details ? { details } : {}),
         ...(provider === 'gateway' && Object.hasOwn(row.pricing?.service_tiers ?? {}, 'priority') ? { priority: true } : {}),
         ...(row.context_window ?? row.max_input_tokens ? { contextWindow: row.context_window ?? row.max_input_tokens } : {}),
         ...(effort ? { effort } : {}),

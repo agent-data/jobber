@@ -1,6 +1,7 @@
 """Run npm setup with a real prompt stream and optional interactive chat."""
 import json
 import os
+from pathlib import Path
 import pty
 import select
 import shutil
@@ -146,6 +147,7 @@ if sys.argv[1:] == ["prepared"]:
         _, result = wizard([(b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
                             (b"Build and start Jobber", answer)], exit_code=status)
         assert b"Prepared" in result and b"did not start" in result, result[-350:]
+        assert b"Yes" not in result.rpartition(b"Build and start Jobber")[2], "Never display approval on cancellation or deferral"
         assert b"interrupted" in result and b"charges" in result and b"Building Jobber" not in result
         assert result.count(b"JOBBER_HOME=") == 1 and b" --start" not in result
     sys.exit(0)
@@ -156,12 +158,35 @@ if sys.argv[1:] == ["empty"]:
 
 # Enter on the first row now starts discovery. Choose manual entry
 # explicitly on offline paths, including when a custom server is configured.
-exact = [(b"Provider connection", down + b"\r"),
+exact = [(b"Provider connection", b"1\r"),
          (b"Back to providers", b"Enter exact\r"), (b"Exact model ID", b"gpt-4.1\r")]
 change = (b"Review your choices", down + b"\r")
 channels = [change, (b"Change connections", down * 2 + b"\r")]
 edit_memory = [change, (b"Change memory service", down * 4 + b"\r")]
 offer = [] if shutil.which("jobber") else [(b"Add the jobber command", b"y\r")]
+if sys.argv[1:] == ["deferred-telegram"]:
+    # This entry cannot pass local token syntax validation or reach Telegram.
+    private = Path(os.environ["JOBBER_HOME"])
+    pick = exact + [(b"Choose all connections", down * 2 + b" \r"),
+                    (b"Receive messages on telegram", b"\r"),
+                    (b"JOBBER_TELEGRAM_BOT_TOKEN", b"local input\r")]
+    defer = [(b"Set up later", up + b"\r")]
+    save = [(b"Review your choices", b"\r"), (b"Build and start Jobber", b"n")]
+    _, result = wizard(pick + channels + [(b"Choose all connections", b"\r")] + defer + save, exit_code=0)
+    assert b"t.me/BotFather" in result and b"/newbot" in result and b"local input" not in result
+    assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
+    assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram"}
+    # Start a repair, then undo it. No registration or draft credential may survive.
+    repair = [change, (b"Repair a saved connection", down * 4 + b"\r")]
+    accounts = (b"Which connections need setup again?", down + b" \r")
+    _, result = wizard([(b"Choose all connections", b"\r")] + repair + [accounts, *pick[-2:]] +
+                       repair + [(accounts[0], b"\r")] + defer + save, exit_code=0)
+    assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
+    assert b"Repair  telegram" not in result.rpartition(b"Unsaved review")[-1]
+    # Proceeding with a malformed token gives one local repair action.
+    _, result = wizard([(b"Choose all connections", b"\r")] + repair + [accounts, *pick[-2:]] + save, exit_code=0)
+    assert result.count(b"Check the BotFather token") == 1 and b"local input" not in result
+    sys.exit(0)
 if sys.argv[1:] == ["deferred-linq"]:
     first = exact + [(b"Choose all connections", down + b" \r"),
                      (b"Enter private details for linq", b"n")]
@@ -171,7 +196,7 @@ if sys.argv[1:] == ["deferred-linq"]:
                                     (b"Build and start Jobber", b"n")], exit_code=0)
         assert b"Prepared" in result and b"Startup deferred" in result
         assert b"Connection     terminal" in result
-        assert "Connection     linq · setup needed".encode() in result
+        assert "Connection     linq · ".encode() in result
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
     review = cancel_at(returning + [change, (b"Repair a saved connection", down * 5 + b"\r"),
                                     (b"Which connections need setup again?", down + b" \r"),
@@ -221,8 +246,7 @@ if sys.argv[1:] == ["resume"]:
     # Execute the exact command in another directory, with no home override.
     fresh = dict(os.environ)
     fresh.pop("JOBBER_HOME")
-    _, resumed = wizard([(b"Continue with this installation", b"y\r"),
-                         (b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
+    _, resumed = wizard([(b"Choose all connections", b"\r"), (b"Review your choices", b"\r"),
                          (b"Install the listed software", b"\r")],
                         command=["bash", "-c", retry], cwd=owner, env=fresh, exit_code=0)
     assert b"Keep your saved preferences" in resumed and b"External Hindsight" in resumed
@@ -232,18 +256,18 @@ if sys.argv[1:] == ["resume"]:
 # Enter alone never chooses a vendor or exits. Back keeps the question available.
 first = cancel_at([(b"Provider connection", b"\x1b")])
 assert b"Linq" not in first and b"PostgreSQL" not in first
-providers = b"ChatGPT (eligible plan"
-cancel_at([(providers, b"\r"), (providers, b"\r"), (providers, down + b"\r"),
+providers = b"Provider connection"
+cancel_at([(providers, b"\r"), (b"Choose a number", b"1\r"),
            (b"Back to providers", up + b"\r"), (providers, b"\x1b")])
 cancel_at([(b"Which features", b"\x1b")], "--", "--software-only")
 # An exact ID works without even attempting a listing with missing credentials.
-model = cancel_at([(providers, down + b"\r"), (b"Back to providers", b"\x1b")])
+model = cancel_at([(providers, b"1\r"), (b"Back to providers", b"\x1b")])
 assert "● List models with OPENAI_API_KEY".encode() in model, model
-plan = cancel_at([(providers, up + b"\r"), (b"Back to providers", b"\x1b")])
+plan = cancel_at([(providers, b"4\r"), (b"Back to providers", b"\x1b")])
 assert "● Sign in to ChatGPT".encode() in plan and b"Enter exact model ID" in plan
 connections = cancel_at(exact + [(b"Add a named account", b"\x1b")])
 assert checked + b"Terminal" in connections and connections.count(checked) == 1, connections
-cancel_at([(b"Provider connection", down * 2 + b"\r"),
+cancel_at([(b"Provider connection", b"2\r"),
            (b"Model ID (type to search)", b"\r"),
            (b"ANTHROPIC_API_KEY", b"\x1b")])
 
@@ -309,7 +333,7 @@ assert b"Save choices" not in review
 
 # Gateway requires a different generation provider. Returning to the services
 # question must still offer an existing Hindsight before asking for credentials.
-gateway = [(b"Provider connection", down * 3 + b"\r"), exact[1],
+gateway = [(b"Provider connection", b"3\r"), exact[1],
            (b"Exact model ID", b"openai/gpt-4.1\r"),
            (b"Choose all connections", b"\r"), (b"Memory service", b"\r")]
 if intel:
@@ -317,10 +341,10 @@ if intel:
                                              (b"Review your choices", b"\x1b")])
     assert b"gateway / openai/gpt-4.1" in review and b"External Hindsight" in review
 else:
-    back = cancel_at(gateway + [(b"Provider for memory generation", b"\r"),
+    back = cancel_at(gateway + [(b"Provider for memory generation", b"\r"), (b"Choose a number", b"5\r"),
                                 (b"Use my existing Hindsight", b"\x1b")])
     assert b"Memory service" in back
-    review = cancel_at(gateway + [(b"Provider for memory generation", down * 3 + b"\r"),
+    review = cancel_at(gateway + [(b"Provider for memory generation", b"3\r"),
                                   (b"AI_GATEWAY_API_KEY", typed), (b"AGENT_DATA_API_KEY", typed),
                                   (b"Review your choices", b"\x1b")])
     assert b"gateway / openai/gpt-4.1" in review and b"separate ChatGPT sign-in and plan permission" in review

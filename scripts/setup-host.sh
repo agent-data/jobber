@@ -111,8 +111,12 @@ fi
 lookup=$(PATH="$owner_path" command -v jobber || true)
 select_entry
 if [[ $JOBBER_ENTRY == "$entry" && -z $lookup ]]; then
-  echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
-  offer_command_path
+  # A return through the full launcher already works, even if the owner
+  # previously declined a shell edit. Offer the change from setup.sh only.
+  if [[ $offer != launcher ]]; then
+    echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
+    offer_command_path
+  fi
 elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; then
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi

@@ -71,6 +71,8 @@ function assign(source, name, value) {
 export function privateInputs() {
   checkHome();
   const original = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+  // The wizard makes drafts visible to local configuration checks. Dropping
+  // a draft must also restore the value those checks used before editing.
   const pending = new Map();
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
@@ -91,16 +93,25 @@ export function privateInputs() {
       });
       if (isCancel(value)) return false;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
-      pending.set(name, value);
+      const previous = pending.has(name) ? pending.get(name).previous : privateInput(name);
+      pending.set(name, { previous, value });
       setPrivateInput(name, value);
       return true;
+    },
+    discard(names) {
+      for (const name of names) {
+        if (!pending.has(name)) continue;
+        const { previous } = pending.get(name);
+        setPrivateInput(name, previous);
+        pending.delete(name);
+      }
     },
     save(names) {
       if (!pending.size) return [];
       requirePrivateHome();
       const changed = names.filter(name => pending.has(name));
       if (!changed.length) return [];
-      const candidate = changed.reduce((source, name) => assign(source, name, pending.get(name)), original);
+      const candidate = changed.reduce((source, name) => assign(source, name, pending.get(name).value), original);
       // Exclusive sibling creation serializes Jobber writers. A competing edit
       // or interrupted write remains available for the owner to inspect.
       const lock = envPath + '.update';

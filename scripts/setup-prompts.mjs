@@ -1,5 +1,5 @@
 import { command } from './setup-commands.mjs';
-import { confirm, isCancel, multiselect, select } from '@clack/prompts';
+import { isCancel, multiselect, select, selectKey } from '@clack/prompts';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 
 export const output = process.stderr;
@@ -12,6 +12,16 @@ export async function ask(promise) {
 }
 export function choose(message, choices, initialValue) {
   return ask(select({ output, message, initialValue, options: choices.map(([value, label]) => ({ value, label })) }));
+}
+
+// Clack 1.9 confirm renders the cancellation symbol as a struck-through
+// "Yes", even when No was selected. Some terminals lose the strike-through.
+// https://bomb.sh/docs/clack/packages/prompts/#select-by-key
+export async function approve(message) {
+  const answer = await selectKey({ output, message, options: [
+    { value: 'n', label: 'No (Enter)' }, { value: 'y', label: 'Yes' },
+  ] });
+  return isCancel(answer) ? answer : answer === 'y';
 }
 
 export function pickFeatures(initialValues, required) {
@@ -38,7 +48,7 @@ export async function approveDownloads(review) {
     say('Settings saved. Software to install  ' + review.downloads.join(', '));
     for (const line of review.services.guidance) say(line);
   } else showSoftware(review);
-  const answer = await confirm({ output, message: 'Install the listed software now?', initialValue: false });
+  const answer = await approve('Install the listed software now?');
   return isCancel(answer) ? null : answer;
 }
 

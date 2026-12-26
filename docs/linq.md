@@ -17,20 +17,9 @@ Use a line you control. Setup reuses the saved [assigned line](https://docs.linq
 For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-start), check the contact list first, even if you run your own webhook. Jobber leaves account sign-in and contact changes to you.
 
 1. Run `jobber setup --software-only` and choose **Check contacts on a shared Linq line**. Approve any required download. Wait for the instruction to check your contacts. Jobber can keep running.
-2. In your own terminal at the checkout root, set `LINQ_CLI` to the [verified command](../optional/README.md#how-preparation-works) below. Keep this terminal open for the following steps.
-
-   ```sh
-   LINQ_CLI=optional/linq/current/node_modules/@linqapp/cli/bin/run.js
-   ```
-
-3. Check profile and token overrides. Use the profile for the same account. If needed, run `node "$LINQ_CLI" login` and [enter the token at the prompt](https://github.com/linq-team/linq-cli/blob/829bd720e661589bfe603b24a10395eab0d521b3/src/commands/login.ts). Confirm the assigned line and check for your phone. The [contact commands](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/contacts/add.ts) require an authenticated shared-line profile with organization details.
-
-   ```sh
-   node "$LINQ_CLI" phonenumbers
-   node "$LINQ_CLI" contacts list
-   ```
-
-4. If you want to register a missing phone, run `node "$LINQ_CLI" contacts add PHONE`. Replace `PHONE` with the number including the plus sign and country code. The number can appear in command history and process listings. Check the list again. A registered contact must text the shared line first.
+2. Setup prints commands for this installation. Run them in your private terminal from any folder. They use [the same Node executable as Jobber](https://nodejs.org/api/process.html#processexecpath), including a private copy.
+3. Check your profile and token overrides. If you need to sign in, use the printed `login` command and [enter the token at the prompt](https://github.com/linq-team/linq-cli/blob/829bd720e661589bfe603b24a10395eab0d521b3/src/commands/login.ts). Run the printed `phonenumbers` and `contacts list` commands to check the line and your phone. [Contact commands](https://github.com/linq-team/linq-cli/blob/v2.8.0/src/commands/contacts/add.ts) require an authenticated shared-line profile with organization details.
+4. To register a missing phone, replace only `contacts list` at the end of the printed command with `contacts add PHONE`. Use the number including the plus sign and country code. The number can appear in command history and process listings. Check the list again. A registered contact must text the shared line first.
 
 ## Choose your direct chat
 

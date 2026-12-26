@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { command, softwareCommand } from './setup-commands.mjs';
+import { command, quote, softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 const checkout = join(import.meta.dirname, '..');
@@ -89,6 +89,19 @@ function linq({ dir, path, pkg }, features = Object.keys(linqCommands)) {
   const loaded = spawnSync(process.execPath, [check, path, ...commands], { cwd: dir, env, stdio: 'ignore' });
   if (loaded.status !== 0) throw new Error('Cannot load the selected Linq commands.');
   return path;
+}
+
+// The shell may have no Node on PATH. Use the same runtime and verified
+// program as the installation check. https://nodejs.org/api/process.html#processexecpath
+export function contactInstructions() {
+  const { path } = verifyFiles(checkout);
+  const cli = quote(process.execPath) + ' ' + quote(path);
+  return [
+    'Use the profile for this line. If you need to sign in, enter your token at the login prompt.',
+    cli + ' login', 'Check the assigned numbers and allowed contacts.',
+    cli + ' phonenumbers', cli + ' contacts list',
+    'To add a contact, see docs/linq.md. The contact must text the shared line first.',
+  ].join('\n');
 }
 
 export class LinqSoftwareError extends Error {

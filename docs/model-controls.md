@@ -6,7 +6,7 @@ Use the [installed command or its full path](terminal.md#return-from-any-folder)
 
 For automation, follow [JSON review, preparation, and startup](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Without `--json`, `npm run setup -- --provider "$PROVIDER" --model "$MODEL_ID"` only saves configuration. It does not complete the guided installation.
 
-Use the arrow keys to choose your first provider. Enter on the opening instruction keeps the question open. Type to search in a long list. Select **Back to providers** to change the connection. Escape cancels the draft.
+Enter the number for your first provider. A blank answer keeps the question open. Use the arrow keys to change a saved choice. Type to search in a long list. [Gateway](https://vercel.com/docs/ai-gateway/models-and-providers#dynamic-model-discovery) shows base input and output prices in US dollars per million tokens. Rates can vary by provider and context length. Gateway and [Anthropic](https://platform.claude.com/docs/en/api/models/list) show reported capabilities when available. Missing labels leave support unknown. Select **Back to providers** to change the connection. Escape cancels the draft.
 
 An initial choice uses eve’s `provider-default` reasoning unless you open **Change settings** and choose **Reasoning and model options**. Repeating the same provider and ID preserves saved reasoning, speed and context unless you supply replacements. Changing the pair starts with the provider’s defaults. Keep keys in the user’s private terminal.
 

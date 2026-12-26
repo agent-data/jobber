@@ -57,7 +57,8 @@ is_jobber() {
 }
 
 install() (
-  stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX")
+  stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
+    stop "Check the drive and write access for $app. Retry with" "$retry_download"
   trap 'rm -rf -- "$stage"; printf "Download unfinished. Retry in a private terminal with\\n%s\\n" "$retry_download" >&2' EXIT
   git init -q "$stage"
   git -C "$stage" fetch -q --depth=1 --no-tags https://github.com/agent-data/jobber.git "$commit"
@@ -95,6 +96,13 @@ fi
 home=${JOBBER_HOME-"${saved:-$base}"}
 [[ -n $home ]] || stop 'JOBBER_HOME must name a directory.'
 [[ $home == /* ]] || home="$PWD/$home"
+# A failed transfer has no setup.sh yet. Check the remembered locations
+# before asking to download again, without recreating a missing parent.
+if [[ $1 == --download && $state == downloading ]]; then
+  if [[ ! -d $saved || ! -d $(dirname -- "$previous") ]]; then
+    stop "Reconnect the drive for $previous and $saved, then retry with" "$3"
+  fi
+fi
 if [[ $home == "$saved" && ! -d $saved ]]; then
   # The launcher always uses the recorded home. Reselect with the checkout
   # directly. Quoting the missing path keeps an unchanged retry harmless.
@@ -135,6 +143,8 @@ if [[ ! -e $entry && ! -L $entry && -z $lookup ]]; then offer=pending; fi
 if [[ $1 == --jobber ]]; then
   [[ $app == "$previous" && $home == "$saved" ]] && is_jobber "$app" ||
     stop "Check the selected application and private home in $record."
+  # An existing launcher already knows the owner's choice of command.
+  offer=launcher
   shift
   if [[ $# != 1 || $1 != setup ]]; then
     cd -- "$app"
@@ -159,7 +169,8 @@ if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downlo
   download=yes
 elif ! is_jobber "$app"; then
   stop "Check $app or run bash setup.sh in your existing Jobber folder."
-elif [[ -n $previous || -n $commit ]]; then
+elif [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]] ||
+     [[ -z $previous && -n $commit ]]; then
   [[ -f $app/scripts/jobber ]] || offer=skip
   confirm 'Continue with this installation?' command
 fi

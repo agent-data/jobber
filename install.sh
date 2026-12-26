@@ -3,7 +3,7 @@
 # installer and the application from the same commit (docs/storage.md).
 {
   set -e
-  retry_download='(set -o pipefail && curl -qfsS https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash)'
+  retry_download='curl -fsSL https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash'
   if [[ -n $JOBBER_HOME ]]; then
     [[ $JOBBER_HOME == /* ]] || JOBBER_HOME="$PWD/$JOBBER_HOME"
     printf -v retry_download '(export JOBBER_HOME=%q && %s)' "$JOBBER_HOME" "$retry_download"

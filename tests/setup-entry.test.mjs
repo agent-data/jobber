@@ -44,6 +44,14 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('deferring a bot or its repair saves only the account name', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with pg0 installed');
+  const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python,
+    JOBBER_HINDSIGHT_MODE: 'external', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  walkthrough(t, env, 'deferred-telegram');
+});
+
 test('interrupted preparation returns from another folder to the same saved choices', t => {
   const { env } = installation({ TERM: 'xterm-256color' });
   walkthrough(t, env, 'resume');

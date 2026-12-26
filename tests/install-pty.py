@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shlex
 import shutil
@@ -37,7 +38,7 @@ def terminal(home, command, steps, *, code=1, **options):
     pid, fd = pty.fork()
     if not pid:
         os.chdir(home)
-        os.execvpe("bash", ["bash", "-c", command], env)
+        os.execvpe("bash", ["bash", "-o", "pipefail", "-c", command], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 48, 128, 0, 0))
     result = bytearray()
     responses = iter(steps)
@@ -120,13 +121,12 @@ def check_persistent_path(checkout):
                                SHELL=executable)
             for profile in profiles:
                 assert profile.name in decline and profile.read_text() == "# previous configuration"
-            retry = [key("Continue with this installation", "y\r")]
-            terminal(owner, start, [*retry, key(ask, "y\r"), *cancel], SHELL=executable)
+            terminal(owner, start, [key(ask, "y\r"), *cancel], SHELL=executable)
             written = [profile.read_text() for profile in profiles]
             assert all(text.startswith("# previous configuration\n") and text.count("export PATH=") == 1 for text in written)
             if name == "bash":
                 assert not (owner / ".profile").exists()
-            again = terminal(owner, start, [*retry, *cancel], SHELL=executable)
+            again = terminal(owner, start, cancel, SHELL=executable)
             assert ask not in again and written == [profile.read_text() for profile in profiles]
             for flags in ["-ic", "-lic"]:
                 env = dict(HOME=str(owner), SHELL=executable, PATH="/usr/bin:/bin:/usr/sbin:/sbin",
@@ -222,7 +222,7 @@ def check_launcher(checkout):
             output = terminal(fresh, manual, [(("Download private Node",), "n\r")], PATH=clean)
             assert not (fresh / ".jobber/node").exists() and "24.24.0" in output
             print("A missing Node/npm pair offers a private runtime. Decline installs nothing.")
-        output = terminal(owner, manual, [(("Continue",), "y\r"), (("Choose all connections",), "\x1b")], PATH=clean)
+        output = terminal(owner, manual, [(("Choose all connections",), "\x1b")], PATH=clean)
         assert node in output
         assert str(owner / "private data") in output
         print("Returning without an override reuses the same private home.")
@@ -256,7 +256,7 @@ def check_launcher(checkout):
         assert not (owner / ".local/bin/jobber").exists()
         fallback = output.strip().splitlines()[-1]
         assert fallback.endswith(" setup") and fallback != "jobber setup"
-        assert "Setup cancelled" in terminal(owner, fallback, [(("Continue",), "s\r"), *cancel])
+        assert "Setup cancelled" in terminal(owner, fallback, cancel)
         assert not (owner / ".local/bin/jobber").exists()
         assert str(owner / "private data") in output
         print("Detached checkout writes nothing. Its command works in a new terminal.")
@@ -364,7 +364,7 @@ def managed_return(owner, app, resume, steps):
 def review_and_return(owner, app, retry):
     private = owner / ".jobber"
     down = "\x1b[B"
-    choose = [key("ChatGPT (eligible plan"), key("ChatGPT (eligible plan", down + "\r"),
+    choose = [key("Provider connection"), key("Choose a number", "1\r"),
               key("Back to providers", "Enter exact\r"), key("Exact model ID", "gpt-4.1\r"),
               key("Add a named account")]
     details = [key("OPENAI_API_KEY", "local input\r"), key("AGENT_DATA_API_KEY", "local input\r")]
@@ -374,8 +374,7 @@ def review_and_return(owner, app, retry):
     external = [*memory, *details] if intel else [
         *details, change, key("Change memory service", down * 4 + "\r"),
         key("Memory service", down + "\r"), key("Hindsight API URL")]
-    confirm = key("Continue with this installation", "y\r")
-    output = terminal(owner, retry, [confirm, *prepare, *choose, *memory, *details,
+    output = terminal(owner, retry, [*prepare, *choose, *memory, *details,
                       change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 3 + " \r"),
                       key("Review your choices", "\x1b")])
     # Clack colors the tick separately from the label in a controlling PTY.
@@ -417,14 +416,19 @@ def review_and_return(owner, app, retry):
     assert shlex.split(resume) == [str(owner / ".local/bin/jobber"), "setup"]
     elsewhere = "cd 'another folder' && " + resume
     if "JOBBER_TEST_MANAGED" in os.environ:
-        return managed_return(owner, app, elsewhere, [confirm, *choose])
-    saved = terminal(owner, elsewhere, [confirm, *choose, *external,
+        return managed_return(owner, app, elsewhere, choose)
+    edit = [change, key("Heartbeat and notification", "\x1b[A" * 2 + "\r"),
+            key("Notification preferences", "Use Terminal for brief updates.\t\r")]
+    draft = terminal(owner, elsewhere, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
+    assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
+    saved = terminal(owner, elsewhere, [*choose, *external, *edit,
                      key("Review your choices"), key("Install the listed software", "\x1b")])
     assert saved.strip().endswith(resume) and "local input" not in saved
     assert all(label in saved for label in ["Settings saved", "Preparation unfinished", "External Hindsight"])
     files = [private / name for name in ("config.json", ".env", "workspace/notification-preferences.md")]
+    assert files[-1].read_text() == (app / 'notifications/preferences-default.md').read_text() + 'Use Terminal for brief updates.'
     before = [file.read_bytes() for file in files]
-    resumed = terminal(owner, elsewhere, [confirm, key("Choose all connections"),
+    resumed = terminal(owner, elsewhere, [key("Choose all connections"),
                        key("Review your choices"), key("Install the listed software")], code=0)
     assert resumed.strip().endswith(resume) and "local input" not in resumed
     assert all(label in resumed for label in ["Keep your saved preferences", "External Hindsight", "Preparation unfinished"])
@@ -468,11 +472,10 @@ def exercise(root, entry):
     url = b"https://raw.githubusercontent.com/agent-data/jobber"
     program = git(source, "show", f"{revision}:install.sh")
     bootstrap.write_bytes(program.replace(url, root.as_uri().encode()))
-    clone = f"git clone --branch {branch} {remote} && cd jobber"
-    install = f"(set -o pipefail && curl -qfsS {url.decode()}/{branch}/install.sh | bash)"
-    setup = "bash setup.sh"
-    for snippet in ([clone, setup] if entry == "checkout" else [install]):
-        assert f"```sh\n{snippet}\n```" in readme, "README install command changed"
+    install, clone, setup = re.findall(r"```sh\n([^\n]+)\n```", readme)[:3]
+    assert install == f"curl -fsSL {url.decode()}/{branch}/install.sh | bash"
+    assert clone == f"git clone --branch {branch} {remote} && cd jobber"
+    assert setup == "bash setup.sh"
 
     if entry == "checkout":
         folder = root / "new checkout"
@@ -485,12 +488,12 @@ def exercise(root, entry):
     else:
         command = install.replace(url.decode(), root.as_uri())
         before = baseline(owner)
-        detached = subprocess.run(["bash", "-c", command], cwd=owner, capture_output=True,
+        detached = subprocess.run(["bash", "-o", "pipefail", "-c", command], cwd=owner, capture_output=True,
                                   stdin=subprocess.DEVNULL, start_new_session=True,
                                   env=dict(local, JOBBER_HOME="private data", **rewrite))
         assert detached.returncode != 0 and set(owner.rglob("*")) == before
         handoff = detached.stderr.decode().strip().splitlines()[-1]
-        assert str(owner) in handoff and command[1:-1] in handoff
+        assert str(owner) in handoff and command in handoff
         output = terminal(owner, handoff, [(("Application folder",), "\r"), (("Download",), "n\r")], **rewrite)
         assert str(owner / "private data") in output and set(owner.rglob("*")) == before
         print("Detached pipe gives a usable command and decline leaves no installation.")
@@ -525,6 +528,16 @@ def exercise(root, entry):
     print("An interrupted Git transfer leaves no partial checkout and gives a retry command.")
     retry = output.strip().splitlines()[-1]
     assert retry == command
+    record = owner / ".jobber/installation"
+    location = record.read_bytes()
+    missing = root / "unavailable"
+    drive.rename(missing)
+    recovery = terminal(owner, retry, [], **rewrite)
+    assert "Reconnect the drive" in recovery and "Download Jobber" not in recovery
+    assert not drive.exists() and record.read_bytes() == location
+    assert recovery.strip().splitlines()[-1] == retry
+    missing.rename(drive)
+    print("Unavailable transfer directory prompts for reconnect before any download.")
     output = terminal(owner, retry, [(("Download",), "y\r"), *prepare, *cancel], **rewrite)
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode().strip() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
@@ -537,7 +550,7 @@ def exercise(root, entry):
     elsewhere = root / "elsewhere"
     elsewhere.mkdir()
     output = terminal(owner, f"cd {shlex.quote(str(elsewhere))} && {resume}",
-                      [(("Continue",), "y\r"), *cancel])
+                      cancel)
     assert str(app) in output and "Setup cancelled" in output
     assert git(app, "rev-parse", "HEAD").decode().strip() == revision
     assert readme.read_text().endswith("Personal note\n") and note.read_text() == "Keep me\n"

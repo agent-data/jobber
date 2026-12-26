@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 
 // Bash single quotes cannot contain a quote. Close, escape it and reopen.
 // https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html
-const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+export const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 
 // The installer checks the incoming PATH before restoring private tools.
 // Only fixed command names and validated option values belong in these hints.

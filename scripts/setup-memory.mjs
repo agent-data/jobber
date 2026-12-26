@@ -1,5 +1,6 @@
 import { command } from './setup-commands.mjs';
-import { confirm, isCancel } from '@clack/prompts';
+import { isCancel } from '@clack/prompts';
+import { approve } from './setup-prompts.mjs';
 import { spawnSync } from 'node:child_process';
 import { memoryLoginCommand } from './managed-memory.mjs';
 import { platformEnvironment } from './service-environment.mjs';
@@ -46,8 +47,7 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
   if (interactive && grant.signedIn !== null && !(grant.signedIn && grant.planUsage)) {
     console.error(grant.signedIn ? 'Signed in. ChatGPT plan permission is missing.' : 'Hindsight needs a separate ChatGPT sign-in.');
     console.error('Background memory generation can use your plan or credits. Manage usage at https://chatgpt.com/settings/usage');
-    const accepted = await confirm({ output: process.stderr, initialValue: false,
-      message: 'Continue with ChatGPT in your browser and allow Hindsight to use your plan?' });
+    const accepted = await approve('Continue with ChatGPT in your browser and allow Hindsight to use your plan?');
     if (isCancel(accepted)) return { ...review, status: 'cancelled',
       next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
     if (accepted) {

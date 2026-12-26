@@ -49,7 +49,7 @@ Run `bash setup.sh` in your Jobber checkout. The [installer](../setup.sh) opens 
 
 When the installer asks for an application folder, press Enter for `~/.jobber/app` (or `app` under your selected home). To use another drive, enter a new folder under an existing directory, or enter the path to your existing Jobber checkout. Confirm both paths before downloading. Removing the parent folder can erase your personal data.
 
-**On return**, use [the jobber command](terminal.md#return-from-any-folder) or its printed full path from any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. Retry a failed download with the same command. A completed download stays in place through later setup failures. Running setup again keeps the installed version and local edits.
+**On return**, use [the jobber command](terminal.md#return-from-any-folder) or its printed full path from any folder. The installer remembers the application and home in `~/.jobber/installation`, even if you change drives. If the download stops, reconnect the drive at its original location before retrying the same command. Setup checks that the saved private home and application parent exist. Verify the drive yourself if another volume can appear at the same path. A completed download stays in place through later setup failures. Running `jobber setup` opens that installation directly and keeps the installed version and local edits. You’ll see both locations before switching to another copy.
 
 If a saved location is missing, reconnect the drive. If you moved the private home, replace the old `JOBBER_HOME` value in the printed `bash` command with the new path to that existing folder. Quote paths containing spaces. If the checkout also moved, open its folder and use its `setup.sh`. The `jobber` command always uses the remembered home, even with a [shell override](https://www.gnu.org/software/bash/manual/html_node/Environment.html). Check both paths before accepting the new selection. This does not migrate files. For a preview without `setup.sh`, run `npm run setup` in its existing folder.
 
@@ -79,7 +79,7 @@ To resume, use the last command printed in your private terminal. It keeps your 
 | --- | --- |
 | Unsaved review | Enter unsaved choices again. A separate account sign-in or renewal can survive cancellation. |
 | Settings saved | Fix the reported problem and reopen setup. A credential or settings write can succeed before workspace creation or downloads fail. Review the saved selection. Repeat unfinished repairs or extra software choices only. |
-| Prepared | Check any remaining account permissions. Approve the build and startup when ready. Pressing Enter at startup leaves Jobber stopped. |
+| Prepared | Check any remaining account permissions. Approve the build and startup when ready. Press **y** to start. Enter or **n** leaves Jobber stopped. Escape cancels startup and keeps saved settings. |
 | Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |
 | Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to review locally. Stop Jobber before changing settings. |
 

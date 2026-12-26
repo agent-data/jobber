@@ -2,6 +2,7 @@ import { command } from './setup-commands.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
+import { approve } from './setup-prompts.mjs';
 import { Pool } from 'pg';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { telegramBindings } from '../notifications/telegram-bindings.mjs';
@@ -48,10 +49,9 @@ export async function pairTelegram(id, expectedRegistration) {
       }
       const { ownerId, chatId, threadId } = claim.destination;
       const name = claim.username ? '@' + claim.username + ' ' : '';
-      const approve = await confirm({ output, initialValue: false,
-        message: 'Allow ' + name + 'user ' + ownerId + ' in private chat ' + chatId +
-          (threadId ? ' topic ' + threadId : '') + ' to use Jobber and receive updates via @' + account.telegram.username + '?' });
-      if (isCancel(approve) || !approve) throw new TelegramIssue('Telegram pairing cancelled. You can retry or finish later.');
+      const approved = await approve('Allow ' + name + 'user ' + ownerId + ' in private chat ' + chatId +
+          (threadId ? ' topic ' + threadId : '') + ' to use Jobber and receive updates via @' + account.telegram.username + '?');
+      if (isCancel(approved) || !approved) throw new TelegramIssue('Telegram pairing cancelled. You can retry or finish later.');
       if (!await pairs.confirm(account, challenge.hash, claim.destination))
         throw new TelegramIssue('That link expired or is no longer active. Retry pairing for a new link.');
       output.write('Paired. When ready, check a private reply. Model use can cost money. Verify updates separately.\n');
