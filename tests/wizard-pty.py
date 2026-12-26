@@ -88,7 +88,9 @@ if sys.argv[1:] == ["running"]:
     _, opened = wizard(live + [(b"Open Terminal now?", b"y"), (b"end a message", b"/exit\r")],
                        exit_code=0, chat=True)
     assert opened.count(b"Jobber session ") == 1 and b"No model input recorded" in opened
-    assert b"Resume" in opened and b"remains running" in opened
+    session_id = opened.split(b"Jobber session ", 1)[1].split()[0]
+    assert b"--session " + session_id in opened.rpartition(b"/exit")[2]
+    assert b"remains running" in opened
 
     for index, item in enumerate(accounts):
         if item["channel"] not in ("telegram", "linq"):

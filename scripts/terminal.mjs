@@ -76,6 +76,10 @@ export async function operateTerminal(operation, options, baseUrl, authorization
     console.log(await sessionReport(events, session));
     return;
   }
-  console.log(context + ' · Resume with ' + command('connect', '--session ' + id));
+  const resume = command('connect', '--session ' + id);
+  console.log(context + ' · Resume with ' + resume);
   await runEveCli([...args, '--name', 'Jobber', '--assistant-response-stats', 'tokens', '--session', id, '-H', 'X-Jobber-Terminal: interactive']);
+  // Eve's --session targets the original ID. /new ends that session.
+  // https://eve.dev/docs/reference/cli#eve-remote-connect
+  if (!process.exitCode) console.log('To resume the opening chat unless you ended it with /new, run\n' + resume);
 }

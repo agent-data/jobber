@@ -418,7 +418,7 @@ def review_and_return(owner, app, retry):
     if "JOBBER_TEST_MANAGED" in os.environ:
         return managed_return(owner, app, elsewhere, choose)
     edit = [change, key("Heartbeat and notification", "\x1b[A" * 2 + "\r"),
-            key("Notification preferences", "Use Terminal for brief updates.\t\r")]
+            key("Tab then Enter", "Use Terminal for brief updates.\t\r")]
     draft = terminal(owner, elsewhere, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
     saved = terminal(owner, elsewhere, [*choose, *external, *edit,

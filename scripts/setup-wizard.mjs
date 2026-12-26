@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
-import { confirm, multiline, multiselect, password, text } from '@clack/prompts';
+import { MultiLinePrompt } from '@clack/core';
+import { confirm, multiselect, password, text } from '@clack/prompts';
 import { approve, approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
@@ -49,10 +50,20 @@ async function editPreferences(view, draft) {
   const original = draft ? draft.original : existsSync(path) ? content : undefined;
   const initialValue = draft?.content ?? original ?? defaultNotificationPreferences();
   say('Jobber uses these instructions to choose where to send updates. Keep secrets out of this file.');
-  say('Edit below. Press Tab, then Enter to return to review. Changes apply when you save.');
-  const edited = await ask(multiline({ output, message: 'Notification preferences',
-    initialValue, showSubmit: true,
-    validate: value => value?.trim() || value === initialValue ? undefined : 'Dynamic notifications need instructions.' }));
+  // A long document scrolls the prompt title away. Clack handles editing
+  // and validation. Keep the keys below the document on every redraw.
+  // https://bomb.sh/docs/clack/packages/core/
+  const edited = await ask(new MultiLinePrompt({
+    output, initialValue, showSubmit: true,
+    validate: value => value?.trim() || value === initialValue ? undefined : 'Dynamic notifications need instructions.',
+    render() {
+      if (this.state === 'cancel') return 'Edit cancelled.';
+      if (this.state === 'submit') return 'Notification preferences · Return to review';
+      const action = this.focused === 'submit' ? 'Enter to return to review · Tab to keep editing' : 'Tab then Enter to return to review';
+      return 'Notification preferences\n' + this.userInputWithCursor + '\n' +
+        (this.state === 'error' ? this.error + '\n' : '') + action + ' · Save at review';
+    },
+  }).prompt());
   return edited === initialValue ? draft : { original, content: edited };
 }
 
@@ -175,7 +186,7 @@ async function finishRunning(result, check, selected) {
   const accepted = await approve('Open Terminal now?');
   if (accepted !== true) return { status: 'ready', next: 'Jobber remains running. ' + fresh };
   return { status: 'ready', next: openTerminal()
-    ? 'Jobber remains running. Use the displayed resume command to return to that conversation.'
+    ? 'Jobber remains running. Keep your resume command private.'
     : 'Setup saved. Chat closed unexpectedly. If you received a session ID, use its resume command.\n' + fresh };
 }
 

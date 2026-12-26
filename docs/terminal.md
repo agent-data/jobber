@@ -27,7 +27,7 @@ When setup installs the command outside your shell’s search path, it shows the
 
 ## Start or resume a conversation
 
-Choose Terminal in setup and start Jobber. Run `jobber` without redirecting input or output for a fresh conversation. Copy the session ID Jobber prints before opening the terminal. Opening the conversation requires no model call. Sending a prompt can incur charges.
+Choose Terminal in setup and start Jobber. Run `jobber` without redirecting input or output for a fresh conversation. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
 
 Replace `ID` with the exact ID from the same Jobber home.
 
