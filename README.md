@@ -37,15 +37,16 @@ bash setup.sh
 
 ### Finish setup
 
-Check the application folder and private home. Setup reuses compatible tools and asks before [installing missing software](docs/storage.md#private-tools). Accept the optional `jobber` command or use the printed full path in its place. If interrupted, [resume from the last completed step](docs/storage.md#review-and-resume-setup).
+Check the application folder and private home. Setup reuses compatible tools and asks before [installing missing software](docs/storage.md#private-tools). Accept the optional `jobber` command or use the full path setup prints. If your shell cannot find the command, setup can [enable it in new terminals](docs/terminal.md#return-from-any-folder) with your permission. If interrupted, [resume from the last completed step](docs/storage.md#review-and-resume-setup).
 
 **Only connect people and assistants you trust.** They can ask Jobber to [run commands and access files under your account](docs/channels.md#choose-connections). Conversations share memory and schedules. Protect your checkout and [private home](docs/storage.md#paths-and-access), which stores keys in plaintext by default.
 
 Model providers receive prompts and tool context. Hindsight receives conversation details and job evidence. Searches send criteria to agent-data. Phone services handle contacts and messages. These services can charge for use, including [quiet background checks](docs/heartbeat-costs.md).
 
-1. Choose a [model](docs/model-controls.md) with an eligible ChatGPT plan, an OpenAI or Anthropic API key, or a Vercel AI Gateway key and credits. API billing is separate from ChatGPT. Get a separate search key from your [agent-data dashboard](https://agent-data.motie.dev/).
-2. Keep **Terminal** checked for a first chat or select any [connections](#conversation-channels) you want. Jobber requires [Hindsight memory](docs/managed-memory.md). Run it locally or connect an existing service. Local memory uses CPU retrieval by default and a separate model for generation. ChatGPT memory requires its own sign-in and permission.
-3. Check the time zone, notification preferences and costs. Save your choices, then approve the required downloads. **Startup can resume schedules and deliveries that incur charges.** Approve the build and startup when ready. Check the services, heartbeat and [each connection](docs/channels.md#check-each-connection). You can finish a connection later.
+1. Choose how to access your [AI model](docs/model-controls.md). Sign in to an eligible ChatGPT plan, use an OpenAI or Anthropic API key, or select Vercel AI Gateway. Choose a model from the list or enter its exact ID. API billing is separate from ChatGPT.
+2. Keep **Terminal** checked for a first chat. Use Space to add or remove [connections](#conversation-channels). Enter the requested keys privately, including your [agent-data search key](https://agent-data.motie.dev/).
+3. Review your choices. Jobber suggests [local memory](docs/managed-memory.md) on compatible computers. Hindsight is required and needs separate permission to use ChatGPT. The heartbeat runs **every four hours** by default. Use **Change settings** to adjust a choice or connect an existing memory service.
+4. Save your choices, approve any downloads and confirm startup. **Startup can resume scheduled work and deliveries that incur charges.** Follow the steps for each selected connection or finish it later. If you selected Terminal, choose **Yes** to open your first chat.
 
 ## Conversation channels
 

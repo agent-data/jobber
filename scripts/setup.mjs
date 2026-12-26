@@ -118,11 +118,13 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     memory.message = `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
     if (memory.chatgpt) memory.message += ' ' + memoryPlan;
   }
-  const notices = [...overview.notices,
+  // The wizard already covers general access, billing and storage at
+  // the corresponding steps. Preserve the self-contained JSON review.
+  const notices = options.json ? [...overview.notices,
     'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Local Hindsight needs disk space and RAM. Retrieval uses CPU by default.' : 'You run the external Hindsight API.'),
     'Starting may resume scheduled work and pending deliveries. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
-  ];
-  if (connections.some(item => item.channel === 'telegram'))
+  ] : [];
+  if (overview.connections.some(item => item.channel === 'telegram' && (options.json || item.mode)))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const preparingPhone = phones.some(item => item.preparing);
   if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
@@ -135,7 +137,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       throw new Error('Choose an installed provider (ChatGPT, OpenAI, Anthropic or Gateway). Other direct connections require an SDK and adapter.');
     keys.add(providerKeys[model.provider]);
   }
-  if (usesEvePlan(models)) notices.push(chatGptSetup);
+  if (options.json && usesEvePlan(models)) notices.push(chatGptSetup);
   const priority = Object.keys(models).filter(role => models[role]?.speed === 'fast' ||
     (models[role]?.provider === 'chatgpt' && models[role].model.trim().endsWith('-fast')));
   if (priority.length) notices.push(`Priority requested for ${priority.join(', ')}. Availability and charges depend on the connection.`);

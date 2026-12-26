@@ -31,8 +31,16 @@ export async function modelPicker({ input = process.stdin, output = process.stde
 // Collect a complete choice before setup creates any files. Clack highlights
 // the first enabled row. Keep a neutral row until the first deliberate choice.
 // https://github.com/bombshell-dev/clack/blob/50c8ea04ac165df77a874af54ec8ff0cdc135453/packages/core/src/prompts/select.ts#L24-L46
-export async function pickSelection(current, { input = process.stdin, output = process.stderr, signal, beforeList } = {}) {
+export async function pickSelection(current, io = {}) {
+  const picked = await pickModelChoice(current, io);
+  return picked ? tuneSelection(picked.choice, picked.metadata, io) : null;
+}
+
+// Authentication and discovery precede the searchable list, as in Eve's login
+// flow. Manual IDs still need no account request. See docs/model-controls.md.
+export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal, beforeList } = {}) {
   const io = { input, output, signal };
+  let signedIn = false;
   if (current) output.write(`Current choice: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
   while (true) {
     const provider = await select({ ...io, message: 'Provider connection', initialValue: current?.provider, options: [
@@ -62,6 +70,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
         try {
           const list = signal => discoverModels(provider, { signal });
           inventory = plan ? await accountProgress('Reading ChatGPT account models', list, signal) : await list(signal);
+          if (plan) signedIn = true;
           output.write(`Listed ${inventory.models.length} models from ${inventory.source}. Access and inference are unverified.\n`);
         } catch (error) {
           if (signal?.aborted) return null;
@@ -80,12 +89,14 @@ export async function pickSelection(current, { input = process.stdin, output = p
       const choices = [...rows.values()].map(row => ({ value: { model: row.id }, label: row.id,
         hint: [sameProvider && row.id === current.model ? (available.includes(row) ? 'current' : 'saved, not in this list') : '', row.name !== row.id ? row.name : '', row.type ?? ''].filter(Boolean).join(' · ') }));
       const currentChoice = choices.find(choice => choice.value.model === current?.model)?.value;
-      const picked = await autocomplete({ ...io, message: 'Model ID (type to search)', initialValue: sameProvider ? currentChoice : undefined,
-        filter: (query, option) => Boolean(option.value.action) || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase()),
-        options: [{ value: { action: 'exact' }, label: 'Enter exact model ID' }, ...choices,
-          ...(custom ? [] : [{ value: { action: 'refresh' }, label: (inventory ? 'Refresh ' : 'List ') + listSource }]),
-          ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),
-          { value: { action: 'back' }, label: 'Back to providers' }],
+      const options = [...choices,
+        ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),
+        ...(custom ? [] : [{ value: { action: 'refresh' }, label: (inventory ? 'Refresh ' : 'List ') + listSource }]),
+        { value: { action: 'exact' }, label: 'Enter exact model ID' },
+        { value: { action: 'back' }, label: 'Back to providers' }];
+      const picked = await autocomplete({ ...io, message: 'Model ID (type to search)',
+        initialValue: currentChoice, options,
+        filter: (query, option) => `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase()),
       });
       if (isCancel(picked)) return null;
       if (picked.action === 'refresh') {
@@ -98,6 +109,7 @@ export async function pickSelection(current, { input = process.stdin, output = p
       if (picked.action === 'login') {
         try {
           await login();
+          signedIn = true;
           output.write('ChatGPT sign-in complete. The connection remains if you cancel setup. Hindsight authorization is separate.\n');
           refresh = true;
         } catch (error) {
@@ -117,28 +129,33 @@ export async function pickSelection(current, { input = process.stdin, output = p
     if (!model) continue;
     const metadata = inventory?.models.find(row => row.id === model);
     const sameModel = sameProvider && model === current.model;
-    if (metadata?.contextWindow) output.write(`Provider-listed context window: ${metadata.contextWindow} tokens.\n`);
-    if (metadata?.effort) output.write(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.\n`);
-    else output.write('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.\n');
-    output.write('Choose a model that supports this API, tools and structured output for quick review. Listing alone cannot verify support.\n');
-    let speed;
-    if (provider === 'gateway' && (metadata?.priority || (sameModel && current.speed))) {
-      speed = await select({ ...io, message: 'Gateway speed', initialValue: sameModel ? current.speed : 'standard',
-        options: [{ value: 'standard', label: 'Standard' },
-          { value: 'fast', label: 'Fast (request priority, may cost more)' }] });
-      if (isCancel(speed)) return null;
-    }
-    if (plan && model.trim().endsWith('-fast')) output.write('Eve requests priority for this ChatGPT ID. Plan usage can differ.\n');
-    const reasoning = await autocomplete({ ...io, message: 'Reasoning (Eve setting)',
-      initialValue: sameModel ? current.reasoning : 'provider-default',
-      options: reasoningLevels.map(value => ({ value, label: value,
-        hint: value === 'provider-default' ? 'Use the provider default' : metadata?.effort ? (metadata.effort.includes(value) ? 'listed by provider' : 'not listed by provider') : 'provider support unverified' })),
-    });
-    if (isCancel(reasoning)) return null;
-    // Keep ordinary selection focused. Explicit metadata remains in models set.
-    // https://www.nngroup.com/articles/progressive-disclosure/
-    if (sameModel && current.modelContextWindowTokens) output.write('Keeping this model\'s explicit context override.\n');
-    return { provider, model, reasoning, ...(speed ? { speed } : {}),
-      ...(sameModel && current.modelContextWindowTokens ? { modelContextWindowTokens: current.modelContextWindowTokens } : {}) };
+    // A new model uses Eve's default. Keep overrides only for the same ID
+    // and connection. https://eve.dev/docs/agent-config#reasoning-effort
+    const choice = sameModel ? current : { provider, model, reasoning: 'provider-default' };
+    return { choice, metadata, signedIn };
   }
+}
+
+export async function tuneSelection(current, metadata, { input = process.stdin, output = process.stderr, signal } = {}) {
+  const io = { input, output, signal };
+  const { provider, model } = current;
+  if (metadata?.contextWindow) output.write(`Provider-listed context window: ${metadata.contextWindow} tokens.\n`);
+  if (metadata?.effort) output.write(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.\n`);
+  else output.write('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.\n');
+  output.write('Choose a model that supports this API, tools and structured output for quick review. Listing alone cannot verify support.\n');
+  let speed;
+  if (provider === 'gateway' && (metadata?.priority || current.speed)) {
+    speed = await select({ ...io, message: 'Gateway speed', initialValue: current.speed ?? 'standard',
+      options: [{ value: 'standard', label: 'Standard' },
+        { value: 'fast', label: 'Fast (request priority, may cost more)' }] });
+    if (isCancel(speed)) return null;
+  }
+  if (provider === 'chatgpt' && model.trim().endsWith('-fast')) output.write('Eve requests priority for this ChatGPT ID. Plan usage can differ.\n');
+  const reasoning = await autocomplete({ ...io, message: 'Reasoning (Eve setting)',
+    initialValue: current.reasoning,
+    options: reasoningLevels.map(value => ({ value, label: value,
+      hint: value === 'provider-default' ? 'Use the provider default' : metadata?.effort ? (metadata.effort.includes(value) ? 'listed by provider' : 'not listed by provider') : 'provider support unverified' })),
+  });
+  if (isCancel(reasoning)) return null;
+  return { ...current, reasoning, ...(speed ? { speed } : {}) };
 }

@@ -15,7 +15,13 @@ During [installation](storage.md#installation), accept the offer to add `jobber`
 
 **Startup can resume scheduled work and deliveries and incur charges.** Checking status or trying to chat leaves a stopped installation stopped. If setup is incomplete, run `jobber setup`. If services are only partly running, check `jobber status` and the private logs before stopping or retrying.
 
-**If the command is missing**, use the full path that setup printed in place of `jobber`. For an installed command, try `"$HOME/.local/bin/jobber" status`. To enable it for the current shell, run `export PATH="$PATH:$HOME/.local/bin"` and check `command -v jobber` again. Jobber leaves shell startup files unchanged.
+**If the command is missing**, use the full path setup printed. For an installed command, try `"$HOME/.local/bin/jobber" status`. To enable it in the current shell, run `export PATH="$PATH:$HOME/.local/bin"` and check `command -v jobber`.
+
+When setup installs the command outside your shell’s search path, it shows the line and files it can update for future terminals. Choose **Yes** to append that line or press Enter to leave the files alone. Open a new terminal and check `command -v jobber` again. Jobber leaves another command of the same name in place.
+
+- [Bash](https://man7.org/linux/man-pages/man1/bash.1.html#INVOCATION) reads `~/.bashrc` for interactive non-login sessions. Login sessions use the first available file among `~/.bash_profile`, `~/.bash_login` and `~/.profile`. Setup offers both paths and uses `~/.profile` when no login file exists.
+- [Zsh](https://zsh.sourceforge.io/Doc/Release/Files.html) reads `.zshrc` for interactive sessions, including login sessions. Setup uses the exported `ZDOTDIR` or your home directory.
+- For other shells, linked startup files or a shell you launch separately, add the directory to your own shell configuration. The full command works independently of this change.
 
 **If the name belongs to another tool**, keep using setup’s full command. If you skipped the offer or the command file was occupied, the full command starts with the path to `scripts/jobber` in your checkout. You can also run `bash setup.sh` there to confirm both [saved locations](storage.md#installation). Reconnect any missing drive first.
 

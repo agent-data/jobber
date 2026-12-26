@@ -62,7 +62,7 @@ Python, memory, database and [optional Linq software](channels.md#prepare-option
 | Location in your private home | Purpose |
 | --- | --- |
 | `installation-tools` | Selected Node, npm and uv directories, one per line. An empty third line means no uv on the original search path. Setup restores these directories only in [Jobber’s process tree](https://nodejs.org/api/child_process.html#child-process). |
-| `node/`, `uv/` | Private fallback tools if needed. No shell profile edits or system upgrades. An earlier `bin/uv` still works. |
+| `node/`, `uv/` | Private fallback tools if needed. Installing private tools leaves system tools and shell settings alone. The [optional jobber command](terminal.md#return-from-any-folder) can update your shell settings with your permission. An earlier `bin/uv` still works. |
 | `python/`, `hindsight/venv/` | Downloaded base Python and the separate environment for service packages. [uv’s cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory) can be shared with other projects. |
 
 **For private tool downloads**, have curl with trusted certificates, tar with gzip, and sha256sum or shasum. The [installer](../scripts/setup-download.sh) follows the [private runtime pattern](https://docs.openclaw.ai/install/installer#private-node-recovery) with [HTTPS-only redirects](https://curl.se/docs/manpage.html#--proto-redir). It checks the archive against the pinned [Node 24.24.0 checksums](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt.asc) or [Astral uv 0.14.0 asset digest](https://api.github.com/repos/astral-sh/uv/releases/tags/0.14.0) before extraction. It runs the staged binaries before moving them into place. Use one installer at a time. If verification fails, check the source, disk space and permission to run programs on the selected drive. Retry with the command shown. A conflicting private tool directory stays in place.
@@ -71,7 +71,9 @@ The private [Node build](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.m
 
 ### Review and resume setup
 
-Use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
+At review, choose **Change settings** to edit a choice or **View technical details** to check credential sources, model diagnostics and installation estimates. For notification instructions, choose **Change settings**, then **Heartbeat and notification preferences**.
+
+To resume, use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
 
 | Where setup stopped | What to do |
 | --- | --- |

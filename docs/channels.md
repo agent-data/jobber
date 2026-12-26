@@ -12,7 +12,7 @@ On repeat setup, saved choices stay selected. Use **Add a named account or assis
 
 ## Prepare optional software
 
-Setup includes the Linq CLI in the download review for local listeners. Use **Choose additional software for Linq** for contact checks. The CLI appears once even if you select several lines.
+Setup includes the Linq CLI in the download review for local listeners. With a line selected, open **Change settings** and choose **Choose additional software for Linq** for contact checks. The CLI appears once even if you select several lines.
 
 | What you want to do | What Jobber needs |
 | --- | --- |
@@ -25,7 +25,9 @@ Follow the private next step for each task. Preparing software leaves services, 
 
 ## Check each connection
 
-After startup, **Finish a connection** lists your selected accounts. Pick one to see its next step. Choose **Check live status again** after completing a step, **Back to connections** to try another, or **Finish later and continue** to skip the rest. To return while Jobber runs, reopen setup and approve the live check. This can contact an external Hindsight service. It leaves services running.
+After startup, setup walks through new and repaired connections. Follow the instructions for each account. Choose **Check live status again** after a step or **Finish this connection later** to move on. Setup skips phones you deferred and chats already paired or bound.
+
+To return while Jobber runs, reopen setup and approve the live check. This can contact your external Hindsight service. Under **Finish a connection**, choose the account you want to revisit. You can go back to the list or choose **Finish later and continue**.
 
 - For [Telegram](telegram.md#set-up-a-local-bot), wait for the selected receiver and pair privately. For [Linq](linq.md#choose-your-direct-chat), check the line and direct chat separately. A paired or bound chat needs no repeat enrollment.
 - For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. Setup cannot verify the client. A caller needs a separate receiver to get updates.
@@ -40,7 +42,7 @@ Conversation and delivery checks can use models and incur charges.
 
 For a local Linq line, check `software.filesVerified` on its entry in `connections`. This [file check](../optional/README.md#start-status-and-recovery) is independent of the running listener and receiver credentials. Follow `software.next` for a repair. Check outbound delivery separately if an incoming listener fails.
 
-To change one connection, stop Jobber, reopen setup and choose **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
+To change one connection, stop Jobber, reopen setup, then choose **Change settings** and **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
 
 ## Native extensions
 

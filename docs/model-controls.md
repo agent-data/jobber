@@ -1,14 +1,14 @@
 # Choose Jobber’s model
 
-Use [guided setup](../README.md#get-started) to choose a connection, an exact model ID and optional reasoning effort. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
+Use [guided setup](../README.md#get-started) to choose a connection and model. Sign in or list available models when prompted. You can also enter an exact model ID. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
 
 Use the [installed command or its full path](terminal.md#return-from-any-folder) from any folder. The [npm commands](https://docs.npmjs.com/cli/v11/configuring-npm/folders/#more-information) below require the selected checkout, Node 24+, npm and the same `JOBBER_HOME`.
 
 For automation, follow [JSON review, preparation, and startup](../skills/jobber-setup/references/local-setup.md#create-personal-configuration). Without `--json`, `npm run setup -- --provider "$PROVIDER" --model "$MODEL_ID"` only saves configuration. It does not complete the guided installation.
 
-Use the arrow keys to choose your first provider. Enter on the opening instruction keeps the question open. Select **Back to providers** from the model list to change the connection. Escape cancels the draft.
+Use the arrow keys to choose your first provider. Enter on the opening instruction keeps the question open. Type to search in a long list. Select **Back to providers** to change the connection. Escape cancels the draft.
 
-An initial choice uses eve’s `provider-default` reasoning unless you select another setting. Repeating the same provider and ID preserves saved reasoning, speed and context unless you supply replacements. Changing the pair starts with the provider’s defaults. Keep keys in the user’s private terminal.
+An initial choice uses eve’s `provider-default` reasoning unless you open **Change settings** and choose **Reasoning and model options**. Repeating the same provider and ID preserves saved reasoning, speed and context unless you supply replacements. Changing the pair starts with the provider’s defaults. Keep keys in the user’s private terminal.
 
 ## Connect an eligible ChatGPT plan
 

@@ -102,6 +102,43 @@ cancel = [(wizard, "\x1b")]
 prepare = [(("Install base packages",), "y\r")]
 
 
+def check_persistent_path(checkout):
+    # Real interactive login and non-login shells start without the previous
+    # terminal's exports. Exercise refusal, acceptance and idempotence.
+    for name in ("bash", "zsh"):
+        executable = shutil.which(name)
+        if not executable:
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            owner = Path(tmp).resolve()
+            profiles = [owner / ".bashrc", owner / ".bash_profile"] if name == "bash" else [owner / ".zshrc"]
+            for profile in profiles:
+                profile.write_text("# previous configuration")
+            start = "bash " + shlex.quote(str(checkout / "setup.sh"))
+            ask = "Update these shell settings?"
+            decline = terminal(owner, start, [key("Add the jobber command", "y\r"), key(ask, "n\r"), *cancel],
+                               SHELL=executable)
+            for profile in profiles:
+                assert profile.name in decline and profile.read_text() == "# previous configuration"
+            retry = [key("Continue with this installation", "y\r")]
+            terminal(owner, start, [*retry, key(ask, "y\r"), *cancel], SHELL=executable)
+            written = [profile.read_text() for profile in profiles]
+            assert all(text.startswith("# previous configuration\n") and text.count("export PATH=") == 1 for text in written)
+            if name == "bash":
+                assert not (owner / ".profile").exists()
+            again = terminal(owner, start, [*retry, *cancel], SHELL=executable)
+            assert ask not in again and written == [profile.read_text() for profile in profiles]
+            for flags in ["-ic", "-lic"]:
+                env = dict(HOME=str(owner), SHELL=executable, PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+                           EVE_TELEMETRY_DISABLED="1", npm_config_offline="true")
+                result = subprocess.run([executable, flags, "command -v jobber && jobber status"],
+                                        env=env, cwd=owner, text=True, stdin=subprocess.DEVNULL,
+                                        capture_output=True, check=True, timeout=30)
+                path, state = result.stdout.split("\n", 1)
+                assert path == str(owner / ".local/bin/jobber") and json.loads(state)["state"] == "stopped"
+            print(f"Fresh {name} finds jobber after explicit approval. Decline and repeat preserve profiles.")
+
+
 def check_launcher(checkout):
     manual = "bash " + shlex.quote(str(checkout / "setup.sh"))
     with tempfile.TemporaryDirectory() as tmp:
@@ -328,18 +365,18 @@ def review_and_return(owner, app, retry):
     private = owner / ".jobber"
     down = "\x1b[B"
     choose = [key("ChatGPT (eligible plan"), key("ChatGPT (eligible plan", down + "\r"),
-              key("Model ID (type to search)"), key("Exact model ID", "gpt-4.1\r"),
-              key("Reasoning (Eve setting)"), key("Add a named account")]
+              key("Back to providers", "Enter exact\r"), key("Exact model ID", "gpt-4.1\r"),
+              key("Add a named account")]
     details = [key("OPENAI_API_KEY", "local input\r"), key("AGENT_DATA_API_KEY", "local input\r")]
-    external = [key("Memory service", down + "\r"), key("Hindsight API URL")]
-    # On an Intel Mac only external memory is available. No local wheel.
     intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
-    if intel:
-        external = [key("Memory service"), key("Hindsight API URL")]
-    memory = external if intel else [key("Memory service")]
+    memory = [key("Memory service"), key("Hindsight API URL")] if intel else []
+    change = key("Review your choices", down + "\r")
+    external = [*memory, *details] if intel else [
+        *details, change, key("Change memory service", down * 4 + "\r"),
+        key("Memory service", down + "\r"), key("Hindsight API URL")]
     confirm = key("Continue with this installation", "y\r")
     output = terminal(owner, retry, [confirm, *prepare, *choose, *memory, *details,
-                      key("Review your choices", down * 3 + "\r"), key("Add a named account", down * 3 + " \r"),
+                      change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 3 + " \r"),
                       key("Review your choices", "\x1b")])
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr
@@ -348,11 +385,11 @@ def review_and_return(owner, app, retry):
         input=output, text=True)
     for label in ["Base packages and Eve patch verified", "Provider connection", "◼ Terminal",
                   "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
-                  "External Hindsight" if intel else "PyTorch CPU index"]:
+                  "External Hindsight" if intel else "Local Hindsight (CPU)"]:
         assert label in visible, label
     first, _, edited = visible.partition("Review your choices")
-    assert "terminal  Conversation" in first and "terminal  Conversation" in edited
-    assert "mcp  Conversation" not in first and "mcp  Conversation" in edited
+    assert "Connection     terminal" in first and "Connection     terminal" in edited
+    assert "Connection     mcp" not in first and "Connection     mcp" in edited
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()
     assert (app / "node_modules/eve/package.json").exists()
@@ -381,7 +418,7 @@ def review_and_return(owner, app, retry):
     elsewhere = "cd 'another folder' && " + resume
     if "JOBBER_TEST_MANAGED" in os.environ:
         return managed_return(owner, app, elsewhere, [confirm, *choose])
-    saved = terminal(owner, elsewhere, [confirm, *choose, *external, *details,
+    saved = terminal(owner, elsewhere, [confirm, *choose, *external,
                      key("Review your choices"), key("Install the listed software", "\x1b")])
     assert saved.strip().endswith(resume) and "local input" not in saved
     assert all(label in saved for label in ["Settings saved", "Preparation unfinished", "External Hindsight"])
@@ -390,7 +427,7 @@ def review_and_return(owner, app, retry):
     resumed = terminal(owner, elsewhere, [confirm, key("Choose all connections"),
                        key("Review your choices"), key("Install the listed software")], code=0)
     assert resumed.strip().endswith(resume) and "local input" not in resumed
-    assert all(label in resumed for label in ["Keep your existing guidance", "External Hindsight", "Preparation unfinished"])
+    assert all(label in resumed for label in ["Keep your saved preferences", "External Hindsight", "Preparation unfinished"])
     assert before == [file.read_bytes() for file in files]
     assert not (private / "runtime.json").exists() and not (private / "uv").exists()
     stopped = shell(owner, status, path="/usr/bin:/bin:/usr/sbin:/sbin", login=True)
@@ -470,6 +507,7 @@ def exercise(root, entry):
     if "JOBBER_TEST_MANAGED" in os.environ:
         return
     if entry == "checkout":
+        check_persistent_path(app)
         check_launcher(app)
         return
 

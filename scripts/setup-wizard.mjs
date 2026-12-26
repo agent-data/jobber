@@ -5,9 +5,9 @@ import { confirm, multiselect, password, text } from '@clack/prompts';
 import { approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { login } from './chatgpt-login.mjs';
+import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
-import { pickSelection } from './model-picker.mjs';
+import { pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { providerKeys } from './setup-credentials.mjs';
@@ -19,56 +19,87 @@ import { supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaults, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
 
-// Review the draft in one place and return here after an edit. Keep private
-// guidance out of the transcript. See docs/channels.md and docs/model-controls.md.
+// Keep the approval screen about what will happen. Credentials, build
+// metadata and installation estimates stay available in technical details.
+// https://design-system.service.gov.uk/patterns/check-answers/
+function showModelIssues(report) {
+  const messages = new Set();
+  for (const role of ['main', 'quick', 'deep']) {
+    const item = report[role];
+    if (item.status === 'blocked' || item.status === 'unknown-capacity') messages.add(item.next);
+  }
+  for (const message of messages) say(message);
+}
+
+function showDetails(review) {
+  say('Private home  ' + review.host.home);
+  say('Credentials  ' + Object.entries(review.credentials).map(([name, source]) => name + ' (' + source + ')').join(', '));
+  showModelReadiness(review.modelReadiness);
+  if (usesEvePlan(review.models)) say(chatGptSetup);
+  say(review.memory.message + ' ' + review.memory.origin);
+  for (const line of heartbeatGuidance(review.timezone)) say(line);
+  for (const item of review.connections) say(connectionSummary(item) + ' ' + item.next);
+  for (const line of review.services.guidance) say(line);
+  showSoftware(review);
+}
+
 async function showReview(review) {
   const { main, quick, deep } = review.models;
   function model(choice) {
     if (!choice) return 'Unavailable';
-    const details = [choice.reasoning, choice.speed, choice.modelContextWindowTokens && choice.modelContextWindowTokens + ' tokens'];
-    return choice.provider + ' / ' + choice.model + ' (' + details.filter(Boolean).join(', ') + ')';
+    const reasoning = choice.reasoning === 'provider-default' ? 'default reasoning' : choice.reasoning + ' reasoning';
+    return choice.provider + ' / ' + choice.model + ' (' +
+      [reasoning, choice.speed, choice.modelContextWindowTokens && choice.modelContextWindowTokens + ' tokens'].filter(Boolean).join(', ') + ')';
   }
-  say('\nUnsaved review · ' + review.host.home);
-  say('Conversation and scheduled work  ' + model(main));
-  say('Quick review  ' + (quick === main ? 'Follows main' : model(quick)));
-  say('Deep review  ' + (deep === main ? 'Follows main' : model(deep)));
-  showModelReadiness(review.modelReadiness);
-  say('Memory  ' + review.memory.message + ' ' + review.memory.origin);
-  say('Credentials  ' + Object.entries(review.credentials).map(([name, source]) => name + ' (' + source + ')').join(', '));
-  const overrides = ['JOBBER_TIMEZONE', 'JOBBER_HINDSIGHT_MODE', 'HINDSIGHT_API_URL', 'HINDSIGHT_API_LLM_PROVIDER']
-    .filter(name => process.env[name]);
-  if (overrides.length) say('To change these overrides, update the shell or private .env and rerun setup  ' + overrides.join(', '));
-
-  say('\nLocal time zone  ' + review.timezone);
-  for (const line of heartbeatGuidance(review.timezone)) say(line);
-  // Saving creates only a missing file. Distinguish it from intentionally
-  // blank guidance without writing during review. https://nodejs.org/api/fs.html#fsexistssyncpath
+  say('\nUnsaved review');
+  say('Model          ' + model(main));
+  if (quick !== main) say('Quick review   ' + model(quick));
+  if (deep !== main) say('Deep review    ' + model(deep));
+  showModelIssues(review.modelReadiness);
+  const { memory, services } = review;
+  say('Memory         ' + (services.managed
+    ? 'Local Hindsight (CPU) · ' + [memory.provider, memory.model ?? 'provider default'].filter(Boolean).join(' / ')
+    : 'External Hindsight · ' + memory.origin));
+  if (memory.chatgpt) say('Hindsight needs a separate ChatGPT sign-in and plan permission.');
+  if (memory.missing?.length || (memory.chatgpt && memory.chatgptRequired === false)) say(memory.message);
+  say('Time zone      ' + review.timezone);
+  say('Heartbeat      Every four hours on first start. Existing schedules stay as set.');
   const preferences = await readNotificationPreferences(review.host.workspace);
-  say('Notification preferences  ' + preferences.path);
-  if (preferences.available) say('Keep your existing guidance. Edit this file to change it.');
-  else if (existsSync(preferences.path)) say('This file is blank. Setup keeps it blank. Add guidance before creating a heartbeat.');
-  else say('Saving adds a preference for direct mobile messages, adjusted for your instructions, urgency and conversation context.');
-
-  say('\nConnections and updates');
+  if (preferences.available) say('Notifications  Keep your saved preferences');
+  else if (existsSync(preferences.path)) say('This file is blank. Add guidance before creating a heartbeat. ' + preferences.path);
+  else say('Notifications  Prefer mobile chats, adjusted for urgency and your instructions.');
   if (!review.connections.length) say('No conversations selected.');
-  for (const item of review.connections) say(connectionSummary(item) + ' ' + item.next);
+  for (const item of review.connections) {
+    let note;
+    if (item.channel === 'terminal') note = 'Open a chat after startup';
+    else if (item.channel === 'telegram') {
+      const mode = item.mode === 'poll' ? 'Local polling' : 'HTTPS webhook';
+      note = item.mode ? mode + ' · Check pairing after startup' : 'Set up later';
+    } else if (item.channel === 'linq') {
+      const phone = review.phones.find(candidate => candidate.id === item.id);
+      note = phone?.preparing ? 'Check line and chat on save' : item.conversation;
+    } else note = 'Check registration in your assistant';
+    say('Connection     ' + item.id + ' · ' + note);
+  }
   for (const item of review.destinations)
     say([item.connectionId, item.kind, item.destination_ref, item.delivery, item.next].filter(Boolean).join('  '));
   if (review.removing.length) say('Remove on save  ' + review.removing.join(', '));
   if (review.repairing.length) say('Repair  ' + review.repairing.join(', '));
   const channels = new Set(review.connections.map(item => item.channel));
-  for (const line of review.notices) {
-    if (assistantNotices.includes(line) && !channels.has('mcp') && !channels.has('a2a')) continue;
-    say(line);
-  }
-  say('Models receive prompts and tool context. Hindsight receives conversations and job evidence. Search criteria go to agent-data.');
+  if (channels.has('mcp') || channels.has('a2a')) for (const notice of assistantNotices) say(notice);
+  const overrides = ['JOBBER_TIMEZONE', 'JOBBER_HINDSIGHT_MODE', 'HINDSIGHT_API_URL', 'HINDSIGHT_API_LLM_PROVIDER']
+    .filter(name => process.env[name]);
+  if (overrides.length) say('Set outside setup  ' + overrides.join(', '));
+  for (const line of review.notices) say(line);
+  if (review.downloads.length) say('Downloads      ' + review.downloads.join(', '));
+  for (const tool of review.software) say(tool.label + ' · ' + tool.features.map(item => item.label).join(', '));
+  if (services.torchBackend) say('Allow several GB for local memory. Review sizes before downloading.');
+  if (services.issue) say(services.issue);
+  say('\nKeys are stored in plaintext in your private .env. Models receive prompts and tool context.');
+  say('Hindsight can send conversations and job evidence to its model provider.');
+  say('Search criteria go to agent-data.');
   if (channels.has('linq') || channels.has('telegram')) say('Messaging services handle contacts and messages.');
-
-  say('\nPreparation');
-  for (const line of review.services.guidance) say(line);
-  showSoftware(review);
-  if (review.services.issue) say(review.services.issue);
-  say('Saving updates config.json and writes keys for selected services to .env in plaintext. Downloads and startup need separate approval.');
+  say('Providers can charge for use, including quiet checks.');
 }
 
 function unfinished(result) {
@@ -85,7 +116,7 @@ function paused(reason, status = 'cancelled') {
 
 // A fresh status after an approved launch and an explicit return to a running
 // installation share this handoff. Review alone never contacts services.
-async function finishRunning(result, check) {
+async function finishRunning(result, check, selected) {
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   const health = ok => ok ? 'ready' : 'unverified';
@@ -97,12 +128,12 @@ async function finishRunning(result, check) {
   say('Heartbeat  ' + state + saved + (nextRun ? ' · next scheduled time ' + nextRun : ''));
   if (live.missingPreferences) say('Heartbeat not created. Restore notification-preferences.md and restart Jobber.');
   if (live.pendingBuild) say('The running build has pending changes. Stop Jobber before rebuilding.');
-  showModelReadiness(modelReadiness);
+  showModelIssues(modelReadiness);
   say('Memory generation, conversation replies and visible updates remain unverified.');
   for (const item of result.connections) say(connectionSummary(item));
   if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
-  try { result = await guideConnections(result, check); }
+  try { result = await guideConnections(result, check, selected); }
   catch (error) {
     if (error !== cancel) throw error;
     return { status: 'cancelled', next: 'Jobber remains running. Resume connections privately with\n' + ownerCommand(home) };
@@ -110,10 +141,12 @@ async function finishRunning(result, check) {
   if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
   const terminal = result.connections.some(item => item.channel === 'terminal');
-  if (result.connections.length) {
+  if (result.connections.some(item => !['setup needed', 'unavailable'].includes(item.conversation))) {
     say('When ready, send your first search and ask about one result in the same chat. Models and searches can cost money.');
-    say('Check delivery separately. Ask for one scheduled update after restart and verify it appears once, only in the intended chat.');
+    say('Verify a scheduled update separately in the intended chat.');
   }
+  if (!terminal && result.connections.some(item => item.conversation === 'setup needed'))
+    say('To finish a deferred account, stop Jobber and reopen setup. Choose Change settings, then Repair a saved connection.');
   if (!terminal) return { status: 'ready', next: 'Check your connections privately with\n' + ownerCommand(home, 'status') };
   const fresh = 'Open a new chat in a fresh terminal without redirecting input or output.\n' + ownerCommand(home, 'connect');
   if (!canOpenTerminal()) return { status: 'ready', next: 'Setup saved. ' + fresh };
@@ -153,9 +186,17 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     say('Check these destinations privately before sending data or credentials. ' + view.endpoints.join(', '));
     return ask(confirm({ output, initialValue: false, message: 'Approve these destinations for this step?' }));
   }
+  let metadata;
+  let signedIn = false;
   async function pickModel() {
     say('Choose AI access for Jobber. Escape cancels setup.');
-    main = await ask(pickSelection(main, { beforeList: provider => key(providerKeys[provider]) }));
+    const picked = await ask(pickModelChoice(main, { beforeList: provider => key(providerKeys[provider]) }));
+    signedIn ||= picked.signedIn;
+    metadata = picked.metadata;
+    useModel(picked.choice);
+  }
+  function useModel(choice) {
+    main = choice;
     delete edits.speed;
     Object.assign(edits, main);
     if (main.modelContextWindowTokens) edits['context-window'] = String(main.modelContextWindowTokens);
@@ -210,10 +251,14 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       say('Use a dedicated BotFather bot for local polling. It can interrupt another poller. Jobber never removes a webhook.');
       const mode = await choose('Receive messages on ' + id, [
         ['poll', 'Poll locally with a dedicated bot'], ['webhook', 'Keep my own HTTPS webhook'], ['later', 'Set up later'],
-      ], current ?? 'later');
+      ], deferredPhones.has(id) ? 'later' : current ?? 'poll');
       // Replace this draft only. Deferral drops both flags and keeps any saved receiver.
       keepTelegramModes(selected.filter(other => other !== id));
-      if (mode === 'later') continue;
+      if (mode === 'later') {
+        deferredPhones.add(id);
+        continue;
+      }
+      deferredPhones.delete(id);
       edits['telegram-' + mode].push(id);
       for (const credential of telegramKeys(id, mode)) await key(credential);
     }
@@ -228,14 +273,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     }));
   }
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
-  async function memory() {
+  async function memory(suggest = false) {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
     const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
     const proposed = edits['memory-provider'] ?? configured ?? main.provider;
     const current = proposed === 'gateway' ? undefined : proposed;
     const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' : current;
-    say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
     // Inspect the host without applying local bind rules to an external URL.
     // The chosen mode still passes ordinary settings validation on review.
     const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
@@ -248,6 +292,10 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       return;
     }
     const local = mode !== 'external' && !problem;
+    // A compatible first install can use the same provider. Resolve the
+    // installed Hindsight default before startup. See docs/managed-memory.md.
+    if (suggest && local && current && !configured) return;
+    say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
     const service = await choose('Memory service', [
       ...(local ? [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']] : []),
       ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
@@ -302,7 +350,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     await pickChannel();
     if (!process.env.JOBBER_HINDSIGHT_MODE && (!saved.hindsight || (externalAddress && saved.hindsight.mode !== 'external')))
-      await memory();
+      await memory(true);
     let chooseTelegram = true;
     for (;;) {
       let view = await review(edits);
@@ -310,7 +358,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       // collecting any private inputs. Keep the draft editable in the meantime.
       const collect = !view.services.issue && !view.manualInputs.length;
       const needsMemoryAccess = view.services.managed && view.missing.some(name =>
-        name === view.memory.credential || name.startsWith('HINDSIGHT_API_'));
+        (name === view.memory.credential && name !== providerKeys[main.provider]) || name.startsWith('HINDSIGHT_API_'));
       if ((!edits.memory && needsMemoryAccess && !process.env.JOBBER_HINDSIGHT_MODE) ||
           (collect && view.missing.includes('memory-provider') && process.env.HINDSIGHT_API_LLM_PROVIDER !== 'gateway')) {
         await memory();
@@ -346,19 +394,40 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       const canSave = !view.services.issue && !view.missing.length;
       await showReview(view);
       if (view.missing.length && view.next !== view.services.issue) say(view.next);
-      const action = await choose('Review your choices', [
+      let action = await choose('Review your choices', [
         ...(canSave ? [['apply', view.downloads.length ? 'Save choices and review downloads' : 'Save and prepare Jobber']] : []),
-        ['model', 'Change provider or model'], ['keys', 'Change a private credential'], ['channel', 'Change connections'],
-        ['features', 'Choose additional software for Linq'],
+        ['change', 'Change settings'], ['details', 'View technical details'], ['cancel', 'Cancel setup'],
+      ]);
+      if (action === 'details') {
+        showDetails(view);
+        await choose('Technical details', [['back', 'Back to review']]);
+        continue;
+      }
+      if (action === 'change') action = await choose('Change settings', [
+        ['model', 'Change provider or model'], ['tune', 'Reasoning and model options'],
+        ['channel', 'Change connections'], ['keys', 'Change a private credential'],
+        ...(view.connections.some(item => item.channel === 'linq') ? [['features', 'Choose additional software for Linq']] : []),
         ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'],
         ...(process.env.JOBBER_TIMEZONE ? [] : [['timezone', 'Change time zone']]),
-        ['cancel', 'Cancel setup'],
+        ['notifications', 'Heartbeat and notification preferences'], ['back', 'Back to review'],
       ]);
+      if (action === 'tune') useModel(await ask(tuneSelection(main, metadata)));
+      if (action === 'notifications') {
+        for (const line of heartbeatGuidance(view.timezone)) say(line);
+        const preferences = await readNotificationPreferences(view.host.workspace);
+        say('Edit your notification instructions in this file, or ask Jobber to change them in chat.');
+        say(preferences.path);
+        if (!existsSync(preferences.path)) say('Saving creates this file. You can edit it before approving startup.');
+        await choose('Notification preferences', [['back', 'Back to review']]);
+      }
       if (action === 'cancel') throw cancel;
       if (action === 'model') await pickModel();
-      if (action === 'channel') await pickChannel();
+      if (action === 'channel') {
+        await pickChannel();
+        if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
+      }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
         const retained = view.connections.filter(item => !edits.channel.includes(item.id));
@@ -403,8 +472,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       prepared = true;
       say('Prepared · settings saved and required software ready. Connections and model access still need checking.');
       say(result.memory.message);
-      for (const item of result.connections) say(item.id + '  ' + item.next);
-      if (usesEvePlan(result.models)) {
+      for (const item of result.connections) if (item.conversation === 'unavailable') say(item.id + '  ' + item.next);
+      if (usesEvePlan(result.models) && !signedIn) {
         const accepted = await confirm({ output, initialValue: false,
           message: 'Check Eve’s ChatGPT sign-in and sign in if needed? This may renew your session.' });
         if (accepted !== true) return paused('Eve’s ChatGPT sign-in check is pending.');
@@ -423,7 +492,15 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
           message: 'Build and start Jobber now?' + destinations }));
       });
       if (!started) return paused('Startup deferred.', 'prepared');
-      return started.live ? finishRunning(started, check) : unfinished(started);
+      if (!started.live) return unfinished(started);
+      // Preparation and startup may be separate visits. A saved receiver can
+      // still need pairing even if its settings were untouched on this visit.
+      const selected = new Set([...edits.channel, ...edits.repair ?? []]);
+      for (const account of started.connections) {
+        if (account.mode || account.listenerMode) selected.add(account.id);
+      }
+      for (const id of deferredPhones) selected.delete(id);
+      return finishRunning(started, check, selected);
     }
   } catch (error) {
     if (error !== cancel) throw error;

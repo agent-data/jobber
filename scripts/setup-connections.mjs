@@ -31,7 +31,7 @@ function callerGuide({ channel, url }, receivers) {
 }
 
 function repair(id) {
-  say('When ready to interrupt service, stop Jobber. Reopen setup, choose Repair a saved connection for ' + id + ', then rebuild and start.');
+  say('When ready to interrupt service, stop Jobber. Reopen setup, open Change settings, choose Repair a saved connection for ' + id + ', then rebuild and start.');
 }
 
 // A long poll can take 30 seconds. Only the existing poller consumes updates.
@@ -96,16 +96,35 @@ function linqGuide(id, live) {
   say('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
 }
 
-export async function guideConnections(result, check) {
+// The owner already selected accounts in setup. Walk that selection in
+// order. On a later live check, let the owner choose an account to revisit.
+// See docs/channels.md and https://eve.dev/docs/channels/telegram/reference
+function finished(item, live) {
+  if (item.channel === 'telegram') {
+    const bot = live.telegram?.find(receiver => receiver.id === item.id);
+    return bot?.paired && !bot.issue && !bot.pairingIssue;
+  }
+  const line = live.linq?.[item.id];
+  return line && !line.issue && !line.deliveryIssue && !live.linqStatusIssue &&
+    (line.destinationRef || line.listener?.destinationRef);
+}
+
+export async function guideConnections(result, check, remaining) {
   let id;
   for (;;) {
     const accounts = result.connections.filter(item => item.channel !== 'terminal');
     if (!accounts.length) return result;
-    id ??= await choose('Finish a connection', [
-      ['later', 'Finish later and continue'],
-      ...accounts.map(item => [item.id, item.id + ' · ' + item.conversation + ' · ' + item.delivery]),
-    ]);
-    if (id === 'later') break;
+    if (remaining) {
+      const next = accounts.find(item => remaining.has(item.id) && !finished(item, result.live));
+      if (!next) break;
+      id = next.id;
+    } else {
+      id ??= await choose('Finish a connection', [
+        ...accounts.map(item => [item.id, item.id + ' · ' + item.conversation + ' · ' + item.delivery]),
+        ['later', 'Finish later and continue'],
+      ]);
+      if (id === 'later') break;
+    }
     const item = accounts.find(account => account.id === id);
     if (!item) {
       say('This connection is no longer selected.');
@@ -117,12 +136,15 @@ export async function guideConnections(result, check) {
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
     else if (item.channel === 'linq') linqGuide(id, result.live);
     else callerGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
-    const action = await choose('Next for ' + id, [
-      ...(registration ? [['pair', 'Pair a private chat with this bot']] : []),
-      ['back', 'Back to connections'], ['check', 'Check live status again'], ['later', 'Finish later and continue'],
-    ]);
-    if (action === 'later') break;
-    if (action === 'back') {
+    const actions = [['check', 'Check live status again']];
+    if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);
+    if (remaining) {
+      if (item.channel === 'mcp' || item.channel === 'a2a') actions.unshift(['next', 'Continue']);
+      actions.push(['defer', 'Finish this connection later']);
+    } else actions.push(['back', 'Back to connections']);
+    const action = await choose('Next for ' + id, actions);
+    if (action === 'next' || action === 'defer' || action === 'back') {
+      remaining?.delete(id);
       id = undefined;
       continue;
     }
@@ -136,6 +158,6 @@ export async function guideConnections(result, check) {
     result = check();
     if (result.status !== 'ready') return result;
   }
-  say('Return to these connections without restarting. Reopen setup and choose the live check.\n' + ownerCommand(home));
+  say('Reopen setup and choose the live check to return without restarting.\n' + ownerCommand(home));
   return result;
 }
