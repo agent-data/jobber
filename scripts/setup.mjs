@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { modelReadiness } from './model-readiness.mjs';
-import { prepareTelegram } from './telegram-setup.mjs';
+import { verifyTelegram } from './telegram-setup.mjs';
+import { TelegramIssue } from '../notifications/telegram-api.mjs';
+import { telegramKeys } from './telegram-account.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
@@ -126,7 +128,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     'Starting may resume scheduled work and pending deliveries. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ] : [];
   if (removing.length || options.checked?.size) notices.push(...connectionImpact(saved, proposed));
-  if (overview.connections.some(item => item.channel === 'telegram' && (options.json || (item.mode && selected.has(item.id)))))
+  if (options.json && overview.connections.some(item => item.channel === 'telegram'))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const preparingPhone = phones.some(item => item.preparing);
   if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
@@ -218,6 +220,32 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
     next: `Check live status privately before stopping this installation to prepare a new build.\n${command('status')}` };
+  const issues = new Map();
+  if (options.json) {
+    // The CLI already has its private inputs. Resolve selected receivers
+    // before the settings write, preserving any previously working bot.
+    const ids = new Set([options.channel, options.repair, options['telegram-poll'], options['telegram-webhook']].flat());
+    const saved = readSettingsFile();
+    const { connections } = connectionChanges(saved, options);
+    for (const entry of connections) {
+      const { id, telegram } = entry;
+      if (!telegram || !ids.has(id)) continue;
+      const previous = selectedConnections(saved).find(item => item.id === id);
+      const complete = telegramKeys(id, telegram.mode).every(name => process.env[name]?.trim());
+      if (!complete && !previous?.telegram?.botId) continue;
+      let checked;
+      try {
+        if (!complete) throw new TelegramIssue('Restore the missing Telegram credentials and repeat setup.');
+        checked = await verifyTelegram(entry, connections, telegram.mode);
+      } catch (error) {
+        if (!(error instanceof TelegramIssue)) throw error;
+        issues.set(id, error.message);
+        checked = previous?.telegram ? { telegram: previous.telegram } : { telegram: { mode: telegram.mode } };
+      }
+      Object.assign(entry, checked);
+      (options.checked ??= new Map()).set(id, checked);
+    }
+  }
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   completed.push(...privateInputs.save([...privateNames]));
@@ -229,7 +257,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   }
   if (options.defer) return { ...review, status: 'deferred' };
   if (!options.json) console.error('Settings saved. Checking selected services and software…');
-  const issues = await prepareTelegram(options, completed);
+  for (const id of options.checked?.keys() ?? []) if (id.startsWith('telegram') && !issues.has(id))
+    completed.push(id + ' identity and receiver check');
   function telegramStatus(value) {
     for (const item of value.connections) if (issues.has(item.id)) {
       item.conversation = 'unavailable';

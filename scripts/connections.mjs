@@ -106,9 +106,13 @@ export function connectionImpact(saved, proposed) {
 export function connectionChanges(saved, edits) {
   const connections = selectedConnections(saved, edits);
   selectTelegramModes(connections, edits);
+  for (const item of connections) {
+    const checked = edits.checked?.get(item.id);
+    if (checked) Object.assign(item, checked);
+  }
   const candidate = { ...saved, connections };
   delete candidate.setupChannel;
-  if (!connections.some(entry => entry.id === 'linq')) candidate.linq = null;
+  if (!connections.some(entry => entry.id === 'linq') || edits.checked?.has('linq')) candidate.linq = null;
   const removedLines = new Set(selectedConnections(saved).filter(item => item.channel === 'linq' &&
     !connections.some(entry => entry.id === item.id)).map(item => item.linq?.line ?? (item.id === 'linq' && saved.linq?.line)));
   const notifications = notificationSettings(saved.notifications);

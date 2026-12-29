@@ -29,19 +29,26 @@ export async function telegramRequest(token, method, body, signal) {
 
 export async function identifyBot(token, signal) {
   const bot = await telegramRequest(token, 'getMe', {}, signal);
-  if (!Number.isSafeInteger(bot.id) || !bot.is_bot || !/^[A-Za-z0-9_]+$/.test(bot.username ?? ''))
+  if (!(Number.isSafeInteger(bot.id) && bot.id > 0) || bot.is_bot !== true || typeof bot.username !== 'string' || !/^[A-Za-z0-9_]+$/.test(bot.username ?? ''))
     throw new TelegramIssue('Telegram did not identify this bot. Check its BotFather account.');
   return { botId: String(bot.id), username: bot.username };
 }
 
 // An empty webhook URL proves nothing about another poller. No getUpdates
 // probes, automatic webhook registration or removal. See docs/telegram.md.
-export async function checkReceiver({ token, secret, url, mode }, expected) {
-  const signal = AbortSignal.timeout(12000);
-  const actual = await identifyBot(token, signal);
+export async function checkReceiver({ token, secret, url, mode }, expected, { signal, evidence = {} } = {}) {
+  const timeout = AbortSignal.timeout(12000);
+  signal = signal ? AbortSignal.any([timeout, signal]) : timeout;
+  // The wizard can correct private webhook details without a second lookup.
+  // Runtime callers always start with fresh evidence.
+  if (evidence.token !== token) Object.assign(evidence, { token, actual: undefined, hook: undefined });
+  const actual = evidence.actual ??= await identifyBot(token, signal);
   if (expected && (actual.botId !== expected.botId || actual.username !== expected.username))
     throw new TelegramIssue('This Telegram bot or username changed. Repair setup and rebuild before using it.');
-  const hook = await telegramRequest(token, 'getWebhookInfo', {}, signal);
+  const hook = evidence.hook ?? await telegramRequest(token, 'getWebhookInfo', {}, signal);
+  if (typeof hook.url !== 'string' || (hook.allowed_updates != null && !Array.isArray(hook.allowed_updates)))
+    throw new TelegramIssue('Telegram did not confirm the webhook settings.');
+  evidence.hook = hook;
   if (mode === 'poll') {
     if (hook.url !== '') throw new TelegramIssue('Webhook conflict. Keep the current webhook or choose a dedicated polling bot.');
   } else {

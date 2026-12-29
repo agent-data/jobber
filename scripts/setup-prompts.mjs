@@ -1,5 +1,5 @@
 import { command } from './setup-commands.mjs';
-import { isCancel, multiselect, select, selectKey } from '@clack/prompts';
+import { isCancel, multiselect, select, selectKey, spinner } from '@clack/prompts';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 
 export const output = process.stderr;
@@ -64,5 +64,20 @@ export async function prepareSoftware(completed) {
   } catch (error) {
     if (error !== cancel) throw error;
     return { status: 'cancelled', next: `Setup cancelled. Resume with\n${command('setup', '--software-only')}` };
+  }
+}
+
+// Clack 1.9 interrupts progress on SIGINT or SIGTERM. A provider can wrap
+// an aborted request in its own error or even resolve after cancellation.
+// https://bomb.sh/docs/clack/packages/prompts/#spinner
+export async function channelCheck(message, read) {
+  const controller = new AbortController();
+  const progress = spinner({ output, accessible: true, onCancel: () => controller.abort() });
+  progress.start(message + ' · Ctrl+C cancels setup');
+  try {
+    return await read(controller.signal);
+  } finally {
+    progress.clear();
+    if (controller.signal.aborted) throw cancel;
   }
 }
