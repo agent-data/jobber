@@ -12,7 +12,7 @@ import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { telegramKeys } from './telegram-account.mjs';
-import { providerKeys } from './setup-credentials.mjs';
+import { providers, providerKeys } from '../models/native.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
@@ -233,8 +233,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   let explainedKeys = false;
   let prepared = false;
   async function key(name, replace = false) {
-    const service = { OPENAI_API_KEY: 'OpenAI', ANTHROPIC_API_KEY: 'Anthropic',
-      AI_GATEWAY_API_KEY: 'Vercel AI Gateway', AGENT_DATA_API_KEY: 'agent-data' }[name];
+    const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers).find(route => route.key === name)?.name;
     if (service) {
       if (replace && name === providerKeys[inventory?.provider]) inventory = undefined;
       return accountKey(inputs, name, service, replace);

@@ -135,7 +135,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const model of [models.main, models.quick, models.deep]) {
     if (!model || model.provider === 'chatgpt') continue;
     if (!Object.hasOwn(providerKeys, model.provider))
-      throw new Error('Choose an installed provider (ChatGPT, OpenAI, Anthropic or Gateway). Other direct connections require an SDK and adapter.');
+      throw new Error('Choose an installed provider (ChatGPT, OpenAI, Anthropic, Google, OpenRouter or Gateway). Other direct connections require an SDK and adapter.');
     keys.add(providerKeys[model.provider]);
   }
   if (options.json && usesEvePlan(models)) notices.push(chatGptSetup);

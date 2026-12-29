@@ -6,6 +6,7 @@ import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBa
 import { generationRoute, managedPort, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
+import { providers } from '../models/native.mjs';
 import { modelDefaults, modelsFromSettings, updateSettings, validateModelSettings } from '../models/settings.mjs';
 
 if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
@@ -18,8 +19,8 @@ export const fromShell = key => processKeys.has(key);
 // adapters. A saved standard key has an implicit standard URL. A later shell
 // must not redirect it. See docs/storage.md#private-input and node:util.parseEnv.
 export const connectionBases = {
-  OPENAI_API_KEY: 'OPENAI_BASE_URL', ANTHROPIC_API_KEY: 'ANTHROPIC_BASE_URL',
-  AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL', AI_GATEWAY_API_KEY: null,
+  ...Object.fromEntries(Object.values(providers).filter(route => route.key).map(route => [route.key, route.base])),
+  AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL',
 };
 if (existsSync(envPath)) {
   const saved = parseEnv(readFileSync(envPath, 'utf8'));
@@ -336,7 +337,7 @@ export function setup(selection, edits, resolvedMemory, completed) {
   // can safely use the saved choices instead of replaying a removal.
   completed?.push('settings');
   const workspace = settings().values.workspace;
-  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
+  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# GOOGLE_GENERATIVE_AI_API_KEY=\n# OPENROUTER_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
   // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
   try { mkdirSync(workspace, { recursive: true }); }
   catch (cause) {

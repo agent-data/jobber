@@ -1,5 +1,6 @@
 import { defineTool } from 'eve/tools';
 import { z } from 'zod';
+import { providerNames } from '../../models/native.mjs';
 import { listModels } from '../../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../../models/settings.mjs';
 
@@ -9,7 +10,7 @@ export default defineTool({
   description: 'Show saved settings, list current models on request or save the exact choice the user requested. Listing refreshes the provider catalog and can renew a login. Keep sign-in in the owner’s private terminal. Read current settings before changing one field. Deep review can follow main or use an explicit selection. Your current turn keeps its model. Report the returned saved status, shared scope, and application timing.',
   inputSchema: z.discriminatedUnion('operation', [
     z.object({ operation: z.literal('show') }),
-    z.object({ operation: z.literal('list'), provider: z.enum(['openai', 'anthropic', 'gateway', 'chatgpt']),
+    z.object({ operation: z.literal('list'), provider: z.enum(providerNames),
       search: z.string().optional().describe('Filter by part of a model ID or name.') }),
     z.object({ operation: z.literal('follow_main') }).describe('Make deep review follow the main model and reasoning settings.'),
     z.object({

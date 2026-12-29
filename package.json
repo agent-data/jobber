@@ -31,27 +31,29 @@
   },
   "dependencies": {
     "@agent-data/sdk": "0.3.0",
-    "@linqapp/sdk": "0.47.1",
+    "@ai-sdk/google": "4.0.137",
     "@ai-sdk/openai": "4.0.133",
     "@ai-sdk/provider-utils": "5.0.91",
+    "@clack/core": "1.6.0",
+    "@clack/prompts": "1.9.0",
+    "@linqapp/sdk": "0.47.1",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@openrouter/ai-sdk-provider": "3.1.0",
     "@vectorize-io/hindsight-eve": "0.3.1",
     "ai": "7.1.4",
     "eve": "1.27.0",
-    "zod": "4.6.7",
     "patch-package": "8.0.1",
     "pg": "8.23.1",
     "pg-boss": "12.41.0",
     "standardwebhooks": "1.4.2",
     "undici": "8.12.4",
-    "@modelcontextprotocol/sdk": "1.32.3",
-    "@modelcontextprotocol/server": "2.5.0",
-    "@clack/core": "1.6.0",
-    "@clack/prompts": "1.9.0"
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "26.6.11",
     "just-bash": "3.6.2",
-    "typescript": "7.0.2",
-    "@modelcontextprotocol/client": "2.5.0"
+    "typescript": "7.0.2"
   }
 }

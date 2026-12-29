@@ -12,6 +12,9 @@ test('quick review selects the language model on the chosen connection without o
     [specialist, 'anthropic.messages.decision'],
     [{ ...main, provider: 'chatgpt' }, 'codex.responses.decision'],
     [throughGateway, 'gateway.decision'],
+    // Same model creator, distinct public provider IDs. See docs/model-controls.md.
+    [{ ...main, provider: 'google', model: 'gemini-2.5-flash-lite' }, 'google.generative-ai.decision'],
+    [{ ...main, provider: 'openrouter', model: 'google/gemini-2.5-flash-lite' }, 'openrouter.decision'],
   ]) {
     const { model } = quickDecision(selection);
     assert.equal(model.provider, provider);

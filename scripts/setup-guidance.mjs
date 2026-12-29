@@ -7,7 +7,9 @@ import { home } from './settings.mjs';
 // @agent-data/sdk 0.3.0 README, line 15, and https://docs.agent-data.dev/usage/
 export const credentialHelp = {
   OPENAI_API_KEY: 'OpenAI API billing is separate from ChatGPT. Get a key at https://platform.openai.com/api-keys',
-  ANTHROPIC_API_KEY: 'Anthropic API usage is billed separately. Get a key at https://platform.claude.com/docs/en/get-api-key',
+  GOOGLE_GENERATIVE_AI_API_KEY: 'Use a Gemini API key from https://aistudio.google.com/apikey',
+  OPENROUTER_API_KEY: 'Get an OpenRouter API key at https://openrouter.ai/settings/keys',
+  ANTHROPIC_API_KEY: 'Use a workspace-scoped Developer key. Jobber sends no workspace ID. Get a key at https://platform.claude.com/docs/en/get-api-key',
   AI_GATEWAY_API_KEY: 'Vercel AI Gateway uses credits. Get a key at https://vercel.com/docs/ai-gateway/authentication-and-byok#set-up-an-api-key',
   AGENT_DATA_API_KEY: 'Get your API key at https://agent-data.motie.dev/settings/account#api-key',
 };

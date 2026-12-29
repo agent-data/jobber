@@ -17,7 +17,7 @@ const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOption
 const descriptions = {
   help: 'Show help (-h) before opening private settings.',
   json: 'Review without changes unless you request an action. Print one JSON result.',
-  provider: 'Main connection (chatgpt, openai, anthropic or gateway).',
+  provider: 'Main connection (chatgpt, openai, anthropic, google, openrouter or gateway).',
   speed: 'Gateway speed (standard or fast). Fast requests priority and can cost more.',
   model: 'Exact main model ID. Include the provider prefix for Gateway.',
   reasoning: 'Reasoning effort for this selection.',
