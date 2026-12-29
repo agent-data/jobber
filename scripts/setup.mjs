@@ -325,15 +325,15 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       return { ...checked, status: 'needs-confirmation', next: 'The verified connection changed the action. ' + checked.next };
     review = checked;
   } else if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
+  const privateNames = Object.keys(review.credentials);
   if (restart === 'jobber') {
     // The model writer can publish while the owner reviews this restart.
     // Save checks again for a change during shutdown.
-    privateInputs.verify();
+    privateInputs.verify(privateNames, review.memory);
     run('stop', true);
     if (recordedState() !== 'stopped') throw new Error('Cannot verify shutdown. Check status. Credentials remain unchanged.');
     completed.push('stopped Jobber');
   }
-  const privateNames = Object.keys(review.credentials);
   try {
     const release = !active && existsSync(home) ? lockActivation() : undefined;
     try {

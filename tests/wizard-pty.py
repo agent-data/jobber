@@ -266,6 +266,33 @@ if sys.argv[1:] == ["memory-key"]:
             assert review["credentials"]["ANTHROPIC_API_KEY"] == "file" and not review["missing"]
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-conflict"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    command = ["node", "scripts/jobber.mjs", "setup"]
+    subprocess.run(command + ["--provider", "openai", "--model", "gpt-4.1"], check=True,
+                   env=dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="anthropic"), stdout=subprocess.PIPE)
+    file = root / ".env"
+    file.write_text("OPENAI_API_KEY=local input\nAGENT_DATA_API_KEY=local input\n")
+    file.chmod(0o600)
+    original = file.read_bytes()
+    env = dict(os.environ, ANTHROPIC_API_KEY="local input", HINDSIGHT_API_LLM_API_KEY="local input separate")
+    def selected():
+        return json.loads(subprocess.check_output(command + ["--json"], env=env))["memory"]["credential"]
+    assert selected() == "HINDSIGHT_API_LLM_API_KEY"
+    edits = [change, (b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
+             (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r"),
+             (b"Use your existing Anthropic API key?", b"\r"), later]
+    _, transcript = wizard(edits, env=env, exit_code=1, step_timeout=30)
+    assert selected() == "HINDSIGHT_API_LLM_API_KEY"
+    assert file.read_bytes() == original and b"HINDSIGHT_API_LLM_API_KEY" in transcript
+    del env["ANTHROPIC_API_KEY"]
+    manual = subprocess.run(command + ["--credential", "ANTHROPIC_API_KEY", "--stdin"], input=typed.strip(),
+                            env=env, capture_output=True)
+    assert manual.returncode == 1 and b"HINDSIGHT_API_LLM_API_KEY" in manual.stderr
+    assert file.read_bytes() == original and selected() == "HINDSIGHT_API_LLM_API_KEY"
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-install"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()

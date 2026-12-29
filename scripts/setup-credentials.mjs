@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { configPath, environmentSource, memoryBinding, settings, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { configPath, savedGenerationKey, environmentSource, memoryBinding, settings, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
@@ -79,11 +79,33 @@ export function privateInputs() {
   // The wizard makes drafts visible to local configuration checks. Dropping
   // a draft must also restore the value those checks used before editing.
   const pending = new Map();
+  function edits(names, hindsight = baseline.hindsight) {
+    const changed = names.filter(name => pending.has(name));
+    const fields = Object.create(null);
+    for (const name of changed) {
+      const base = connectionBases[name];
+      if (base && fromShell(base) && privateInput(base)) fields[base] = privateInput(base);
+      fields[name] = pending.get(name).value;
+    }
+    // The next process applies saved connection precedence again. Never
+    // displace a separate shell account by saving a direct chat key.
+    if (changed.length && hindsight?.mode !== 'external' && fromShell('HINDSIGHT_API_LLM_API_KEY') &&
+        process.env.HINDSIGHT_API_LLM_API_KEY?.trim()) {
+      const next = { ...parseEnv(original), ...fields };
+      const provider = next.HINDSIGHT_API_LLM_PROVIDER ?? hindsight?.provider;
+      if (changed.includes(savedGenerationKey(provider, next)))
+        throw new Error('Saving this key would override your terminal’s HINDSIGHT_API_LLM_API_KEY. Keep the separate memory key and its address in your private .env, or unset the memory override to share the account. Reopen setup.');
+    }
+    return { changed, fields };
+  }
   return {
     // Resolve sign-in against this writer's committed configuration. Check
     // again after any prompt, without holding a lock across owner input.
     committed: () => settings(baseline).values,
-    verify: () => withSave(home, checkCurrent),
+    verify(names, hindsight) {
+      withSave(home, checkCurrent);
+      if (names) edits(names, hindsight);
+    },
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
@@ -119,9 +141,9 @@ export function privateInputs() {
         pending.delete(name);
       }
     },
-    save(names, publish, validate, address) {
+    save(names, publish, validate, address, hindsight) {
+      const { changed, fields } = edits(names, hindsight);
       requirePrivateHome();
-      const changed = names.filter(name => pending.has(name));
       const key = 'HINDSIGHT_API_KEY';
       const prior = parseEnv(original);
       const different = address && address !== memoryBinding.address;
@@ -131,11 +153,7 @@ export function privateInputs() {
         throw new Error('The Hindsight address changed after key entry. Enter its matching key before saving.');
       const bind = changed.includes(key) || (different && prior[key] && !prior.JOBBER_HINDSIGHT_KEY_URL);
       const source = bind ? assign(original, 'JOBBER_HINDSIGHT_KEY_URL', memoryBinding.address) : original;
-      const candidate = changed.reduce((source, name) => {
-        const base = connectionBases[name];
-        if (base && fromShell(base) && privateInput(base)) source = assign(source, base, privateInput(base));
-        return assign(source, name, pending.get(name).value);
-      }, source);
+      const candidate = Object.entries(fields).reduce((text, [name, value]) => assign(text, name, value), source);
       return withSave(home, () => {
         checkCurrent();
         validate?.();

@@ -33,6 +33,11 @@ export const memoryBinding = {};
 export function memoryKey(url) {
   return memoryBinding.address === url ? process.env.HINDSIGHT_API_KEY ?? '' : '';
 }
+export function savedGenerationKey(provider, env) {
+  const { credential = 'HINDSIGHT_API_LLM_API_KEY' } = memoryConnection(provider, name => env[name]);
+  return env[credential]?.trim() ? credential : undefined;
+}
+
 export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
 if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
   const saved = parseEnv(environmentSource);
@@ -59,8 +64,7 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     .map(field => 'HINDSIGHT_API_LLM_' + field);
   if (generation.some(fromShell)) {
     const provider = saved.HINDSIGHT_API_LLM_PROVIDER ?? readSettingsFile().hindsight?.provider;
-    const { credential } = memoryConnection(provider, name => saved[name]);
-    if (provider === 'chatgpt' || saved[credential ?? 'HINDSIGHT_API_LLM_API_KEY']?.trim()) {
+    if (provider === 'chatgpt' || savedGenerationKey(provider, saved)) {
       for (const name of generation) {
         processKeys.delete(name);
         delete process.env[name];
@@ -400,7 +404,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     preferences.publish();
     return { saved: serialized ? JSON.parse(serialized) : saved, seed };
   }
-  if (privateInputs) privateInputs.save(names, publish, preferences.check, address);
+  if (privateInputs) privateInputs.save(names, publish, preferences.check, address, candidate.hindsight);
   else {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     withSave(home, () => {
