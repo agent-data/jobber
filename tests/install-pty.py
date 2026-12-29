@@ -253,7 +253,7 @@ def check_launcher(checkout):
                 checked = shell(fresh, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
                 assert json.loads(checked.stdout)["home"] == str(fresh / ".jobber")
                 print(f"Declined private Node, restored tools and followed the printed retry ({mode}).")
-        output = terminal(owner, manual, [(("OpenAI API key", "Save and start"), "\x1b")], PATH=clean)
+        output = terminal(owner, manual, [(("OpenAI API key", "Review or change settings"), "\x1b")], PATH=clean)
         assert node in output
         assert str(owner / "private data") in output
         print("Returning without an override reuses the same private home.")
@@ -268,7 +268,7 @@ def check_launcher(checkout):
         retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
         terminal(owner, retry, [key("Choose a number:", "2\r")], PATH=fresh_path)
         assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
-        terminal(owner, retry, [*prepare, (("OpenAI API key", "Save and start"), "\x1b")], PATH=fresh_path)
+        terminal(owner, retry, [*prepare, (("OpenAI API key", "Review or change settings"), "\x1b")], PATH=fresh_path)
         state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
         assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
@@ -677,7 +677,7 @@ def exercise(root, entry):
     output = terminal(old_owner, command, [key("Choose another folder")], **rewrite)
     assert "download the app" not in output and "existing" in output
     output = terminal(old_owner, command, [key("Choose another folder", str(legacy) + "\r"),
-                      *prepare, (("OpenAI API key", "Save and start"), "\x1b")], **rewrite)
+                      *prepare, (("OpenAI API key", "Review or change settings"), "\x1b")], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
 
