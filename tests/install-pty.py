@@ -579,6 +579,15 @@ def exercise(root, entry):
         check_launcher(app)
         return
 
+    linked = root / "linked application"
+    (linked / ".jobber").mkdir(mode=0o700, parents=True)
+    (linked / ".jobber/app").symlink_to(app)
+    output = terminal(linked, command, [*prepare, *cancel], **rewrite)
+    status = next(line for line in output.splitlines() if line.endswith(" status"))
+    result = shell(linked, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
+    assert str(app) in output and json.loads(result.stdout)["home"] == str(linked / ".jobber")
+    print("An existing linked application opens from another folder with its selected home.")
+
     owner = root / "second user"
     owner.mkdir(mode=0o700)
     drive = root / "external drive"

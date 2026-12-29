@@ -66,7 +66,9 @@ inspect_target() {
     download=yes
   elif ! is_jobber "$app"; then
     stop "Check $app. Reconnect the drive or run bash setup.sh in your existing Jobber folder."
-  elif [[ -n $commit && -f $app/setup.sh && $(<"$app/setup.sh") != "$BASH_EXECUTION_STRING" ]]; then
+  elif [[ ! -f $app/setup.sh || ! -f $app/scripts/setup-host.sh || ! -x $app/scripts/jobber ]]; then
+    stop "This checkout lacks the current installer. Follow the instructions in $app/README.md."
+  elif [[ -n $commit && $(<"$app/setup.sh") != "$BASH_EXECUTION_STRING" ]]; then
     # An earlier checkout owns its own installer and record format.
     printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
     stop "This checkout has its own version of setup. Review it, then run" "$retry"
@@ -146,7 +148,7 @@ install() (
   git init -q "$stage"
   git -C "$stage" fetch -q --depth=1 --no-tags https://github.com/agent-data/jobber.git "$commit"
   git -C "$stage" checkout -q --detach "$commit"
-  is_jobber "$stage" && [[ -f $stage/setup.sh && -f $stage/scripts/setup-host.sh ]] ||
+  is_jobber "$stage" && [[ -f $stage/setup.sh && -f $stage/scripts/setup-host.sh && -x $stage/scripts/jobber ]] ||
     stop 'The selected version is missing Jobber files. Setup stopped.'
   [[ $(<"$stage/setup.sh") == "$BASH_EXECUTION_STRING" ]] ||
     stop 'The downloaded installer does not match this checkout.'
@@ -212,6 +214,7 @@ if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
   commit=$2
   retry_download=$3
   app=${previous:-"$home/app"}
+  if [[ -d $app ]]; then app=$(folder "$app"); fi
   if [[ -z $previous && ( -e $app || -L $app || -e $home/config.json || -e $home/.env || -d $home/workflow ) ]] &&
      ! is_jobber "$app"; then
     printf 'Jobber found existing files at %s.\n' "$home" >&2
@@ -287,14 +290,6 @@ printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
 cd -- "$app"
 export JOBBER_HOME="$home"
 trap 'printf "\nSetup unfinished. Resume from any folder with\n%s\n" "$retry" >&2' EXIT
-if [[ -f scripts/setup-host.sh ]]; then
-  . scripts/setup-host.sh
-  if [[ $install_approved == yes ]]; then remember installed; fi
-  exec node scripts/jobber.mjs setup
-else
-  # Existing previews before setup.sh already have the setup dispatcher.
-  remember installed
-  printf -v retry '(cd %q && JOBBER_HOME=%q node scripts/jobber.mjs setup)' "$app" "$home"
-  node scripts/jobber.mjs setup
-fi
-trap - EXIT
+. scripts/setup-host.sh
+if [[ $install_approved == yes ]]; then remember installed; fi
+exec node scripts/jobber.mjs setup
