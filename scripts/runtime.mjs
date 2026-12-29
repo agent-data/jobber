@@ -180,7 +180,23 @@ function schedulerLifecycle(scheduler) {
   return record.pid === scheduler.process.pid && record.at >= scheduler.startedAt ? record : null;
 }
 
+// Startup progress is advisory only. A launcher never owns service cleanup.
+// See docs/storage.md#timezone-independent-process-ownership.
+function launcherActive(identity) {
+  try { return Boolean(ownedProcess(identity)); }
+  catch { return false; } // A reused PID or unverifiable launcher cannot prove progress.
+}
+
 export async function status(password, recorded = runtimeRecord()) {
+  if (recorded?.state === 'starting') {
+    const launcher = recorded.foreground ?? recorded.startingProcess;
+    if (launcher?.startTimeZone === 'UTC') {
+      if (launcherActive(launcher)) return { state: 'starting', home, startedAt: recorded.startedAt };
+      // A manual start can publish readiness and exit between the read and ps.
+      const published = runtimeRecord();
+      if (published?.startedAt === recorded.startedAt && published.state === 'ready') recorded = published;
+    }
+  }
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(modelsFromSettings(saved))
     : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
@@ -191,7 +207,7 @@ export async function status(password, recorded = runtimeRecord()) {
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
   if (!recorded) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, notifications, inputs, refresh, chatgptSelected, receiverCredentials: launched, ...receipt } = recorded;
+  const { dailyWakeUp: startupWakeUp, startingProcess, notifications, inputs, refresh, chatgptSelected, receiverCredentials: launched, ...receipt } = recorded;
   publicLinqStatus(receipt);
   if (receipt.state === 'stopped') return { ...receipt, ...stopped() };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
@@ -343,7 +359,8 @@ async function start(appRoot, previous, foreground) {
   const port = await availablePort(config.runtime.port, 'Eve');
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
-  const receipt = { state: 'starting', home, appRoot, foreground, startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
+  const receipt = { state: 'starting', home, appRoot, foreground,
+    startingProcess: foreground ? undefined : processIdentity(process.pid), startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
     memory: config.memory, notifications: launchAuthority(config), linqListeners, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight, chatgpt } };
   if (managedMemory) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
@@ -417,6 +434,7 @@ async function start(appRoot, previous, foreground) {
     await delay(250);
   }
   await telegram.start(launch, saveReceipt);
+  delete receipt.startingProcess;
   receipt.state = 'ready'; saveReceipt(receipt);
   if (foreground) return receipt;
   reportStart(await status(password, receipt), false);
@@ -491,6 +509,7 @@ async function stop(appRoot, { recovering = false } = {}) {
     throw new Error('This runtime belongs to another installation. Check the recorded home and application. No signal sent.');
   const retryCleanup = receipt.state === 'stopped';
   if (retryCleanup && !ownedListeners(receipt).some(item => !item.removal)) { console.log('Jobber is stopped.'); return; }
+  delete receipt.startingProcess;
   const shutdownErrors = [];
   receipt.shutdownErrors = [];
   function recordError(stage, error) {
@@ -589,6 +608,8 @@ export function lockRuntime() {
 // can still need a build. Check the supervisor's actual inputs before
 // recommending a restart, without launching anything or acquiring its lock.
 function returnAdvice(current, appRoot, operation) {
+  if (current.state === 'starting')
+    return 'Jobber is starting. Wait for startup to finish, then check\n' + command('status');
   if (current.memoryIssue && current.eve?.healthy && current.postgres?.running && current.scheduler?.running &&
       current.scheduler.lifecycle?.state === 'ready')
     return operation === 'status' ? current.memoryIssue : undefined;

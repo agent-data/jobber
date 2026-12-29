@@ -95,6 +95,18 @@ if sys.argv[1:] == ["chat"]:
                        exit_code=0, chat=True)
     assert opened.count(b"Jobber session ") == 1 and b"No model input recorded" in opened
     sys.exit(0)
+# Run in a second terminal during a managed launch. See docs/install-checks.md.
+if sys.argv[1:] == ["starting"]:
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert current["state"] == "starting" and "Wait" in current["next"]
+    assert "dailyWakeUp" not in current and "startingProcess" not in current
+    assert "Connection refused" not in json.dumps(current) and "stop" not in current["next"]
+    chat = subprocess.run(["node", "scripts/jobber.mjs", "connect"], capture_output=True, text=True)
+    assert chat.returncode == 1 and chat.stderr.strip() == current["next"]
+    _, result = wizard([(b"Check live services", b"y")], chat=True)
+    assert b"Jobber is starting" in result and b"Wait" in result
+    assert b"heartbeat" not in result and b"stop" not in result and b"Jobber session " not in result
+    sys.exit(0)
 if sys.argv[1:] == ["running"]:
     current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
     accounts = [item for item in current["connections"] if item["channel"] != "terminal"]
@@ -110,7 +122,7 @@ if sys.argv[1:] == ["running"]:
 
     _, reopened = wizard(check + later, exit_code=0, chat=True)
     assert b"Jobber session " not in reopened and b"Open Terminal now?" not in reopened
-    assert b"fresh terminal" in reopened
+    assert b"Open a new chat with" in reopened and b"redirecting" not in reopened
 
     for index, item in enumerate(accounts):
         if item["channel"] not in ("telegram", "linq"):
@@ -378,7 +390,7 @@ if sys.argv[1:] == ["withdraw"]:
 if sys.argv[1:] == ["memory"]:
     _, unchanged = wizard([(b"Finish later", down * 2 + b"\r")], exit_code=0)
     assert b"Use this model and start Jobber" in unchanged and b"Save and finish later" not in unchanged
-    for evidence in [b"four hours", b"Existing schedules", b"quiet checks", b"prompts", b"agent-data"]:
+    for evidence in [b"New heartbeat every four hours in ", b"quiet checks", b"prompts", b"agent-data"]:
         assert evidence in unchanged, evidence
     assert b"plaintext" not in unchanged and b"Chat           " not in unchanged
     _, result = wizard([(b"Change memory model", down + b"\r"), (b"Back to memory", down + b"\r"),

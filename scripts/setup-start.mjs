@@ -96,6 +96,8 @@ export async function startPrepared(review, completed, { interactive = false } =
 // Only an approved live check or startup reaches this path. Keep the raw
 // receipt and the heartbeat payload private. See docs/storage.md#review-and-resume-setup.
 export function runningSetup(review, { interactive = true, current = JSON.parse(run('status')) } = {}) {
+  if (current.state === 'starting')
+    return { ...review, runtime: current.state, runtimeSource: 'live status', status: 'incomplete', next: current.next };
   const checked = { ...review, login: current.login ?? loginStatus(home), terminalUpdates: current.terminalUpdates, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
   if (interactive) {
     const wake = current.dailyWakeUp;

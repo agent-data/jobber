@@ -232,6 +232,7 @@ function paused(reason, status = 'cancelled') {
 // A fresh status after an approved launch and an explicit return to a running
 // installation share this handoff. Review alone never contacts services.
 async function finishRunning(result, check, selected, firstStart = false) {
+  if (result.runtime === 'starting') return result;
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   if (result.login?.registered) say('Login startup is registered. To turn it off, choose Change startup at login in setup.');
@@ -256,19 +257,23 @@ async function finishRunning(result, check, selected, firstStart = false) {
     if (error !== cancel) throw error;
     return { status: 'cancelled', next: 'Jobber remains running. Resume connections privately with\n' + ownerCommand(home) };
   }
+  if (result.runtime === 'starting') return result;
   if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
   say('Stop background work from your shell with\n' + ownerCommand(home, 'stop'));
   const extra = result.connections.some(item => item.channel !== 'terminal');
   if (result.connections.some(item => item.conversation === 'setup needed'))
     say('To finish a deferred account, stop Jobber and reopen setup. Choose Change settings, then Repair a saved connection.');
-  const fresh = 'Open a new chat in a fresh terminal without redirecting input or output.\n' + ownerCommand(home, 'connect');
-  if (!firstStart || extra || live.alreadyRunning || !canOpenTerminal()) return { status: 'ready', next: fresh };
+  const connect = ownerCommand(home, 'connect');
+  if (!canOpenTerminal()) return { status: 'ready',
+    next: 'Open a new chat in a fresh terminal without redirecting input or output.\n' + connect };
+  const fresh = 'Open a new chat with\n' + connect;
+  if (!firstStart || extra || live.alreadyRunning) return { status: 'ready', next: fresh };
   say(result.terminalUpdates ? 'This conversation can receive updates.' : 'Terminal updates are off.');
   say('Keep your resume command private. Use /exit to leave Jobber running.');
   say('Tell Jobber what kind of work you’re looking for.');
   return { status: 'ready', next: openTerminal()
-    ? 'Jobber remains running. Keep your resume command private.\nOpen a new chat with\n' + ownerCommand(home, 'connect')
+    ? 'Jobber remains running. Keep your resume command private.\n' + fresh
     : 'Setup saved. Chat closed unexpectedly. If you received a session ID, use its resume command.\n' + fresh };
 }
 
