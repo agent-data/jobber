@@ -510,6 +510,18 @@ if sys.argv[1:] == ["resume"]:
     assert b"Checking agent-data access" not in resumed and resumed.strip().endswith(retry.encode())
     sys.exit(0)
 
+if sys.argv[1:] == ["replace-draft-line"]:
+    line = channels + [(optional, b" \r"), (b"Linq API token", b"\r")]
+    withdraw = [change, (b"Manage update destinations", down * 6 + b"\r"),
+                (b"Turn off updates for which destinations?", b" \r")]
+    switch = channels + [(optional, b" " + down + b" \r"),
+                         (b"How would you like to receive messages?", down * 2 + b"\r")]
+    _, saved = wizard(line + withdraw + switch + [later], exit_code=0, step_timeout=30)
+    assert "Connection     linq · Set up later · Updates off".encode() in saved
+    assert b"Settings saved" in saved
+    assert b"Finding your Linq numbers" not in saved and b"Telegram bot token" not in saved
+    sys.exit(0)
+
 if sys.argv[1:] == ["linq-withdraw"]:
     path = Path(os.environ["JOBBER_HOME"]) / "config.json"
     original = path.read_bytes()

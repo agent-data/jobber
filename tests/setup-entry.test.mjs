@@ -107,6 +107,17 @@ test('deferring Linq keeps Terminal usable without the CLI on first setup and re
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
 
+test('replacing an unsaved Linq line drops only its draft withdrawal', t => {
+  if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
+  const { home, env, setup } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const initial = setup('--json', '--provider', 'openai', '--model', 'gpt-4.1', '--channel', 'terminal', '--apply');
+  assert.equal(initial.status, 0, initial.stderr);
+  walkthrough(t, env, 'replace-draft-line');
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'))).connections,
+    [{ id: 'terminal', channel: 'terminal' }, { id: 'telegram', channel: 'telegram' }]);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
 test('turning off Linq updates supports cancel, undo, save and explicit restoration', t => {
   if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
   const { home, env, setup } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });

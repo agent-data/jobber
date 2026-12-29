@@ -389,11 +389,20 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (result.linq) retainSelectedKeys();
     if (!edits.channel.includes(id) && !edits.repair?.includes(id)) (edits.repair ??= []).push(id);
   }
+  function retainSelectedLines() {
+    const lines = new Set(selectedConnections(saved, edits).filter(item => item.channel === 'linq').map(item => item.id));
+    if (!lines.size) delete edits.feature;
+    for (const option of ['withdraw-updates', 'restore-updates'])
+      if (edits[option]) edits[option] = edits[option].filter(id => lines.has(id));
+  }
   async function pickChannel(first = false) {
     const selected = await additions(saved, edits, first);
     const previous = edits.channel;
     edits.channel = selected;
     for (const id of previous) if (!selected.includes(id)) discardPhone(id);
+    // A single checklist edit can drop a draft line and add a phone.
+    // editPhone validates the whole selection before asking for its details.
+    if (!first) retainSelectedLines();
     for (const id of selected) if (!previous.includes(id)) await editPhone(id);
   }
   async function timeZone() {
@@ -650,12 +659,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'remove') {
         edits.remove = await removals(saved, edits);
         for (const id of edits.remove) discardPhone(id);
-      }
-      if (action === 'channel' || action === 'remove') {
-        const lines = new Set(selectedConnections(saved, edits).filter(item => item.channel === 'linq').map(item => item.id));
-        if (!lines.size) delete edits.feature;
-        for (const option of ['withdraw-updates', 'restore-updates'])
-          if (edits[option]) edits[option] = edits[option].filter(id => lines.has(id));
+        retainSelectedLines();
       }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
