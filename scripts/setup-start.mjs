@@ -16,10 +16,10 @@ const app = resolve(import.meta.dirname, '..');
 // Let each ordinary command load the saved private file afresh. Forwarding its
 // values as shell variables would change endpoint and credential precedence.
 // Capture native banners separately from the machine-readable setup result.
-function launch(operation, stdio, coordinated = false) {
+function launch(operation, stdio, coordinated = false, target) {
   const entry = !coordinated ? 'scripts/jobber.mjs' : operation === 'build' ? 'scripts/build.mjs' : 'scripts/runtime.mjs';
   return spawnSync(process.execPath, [entry, operation, ...(operation === 'start' ? ['--json'] : [])],
-    { cwd: app, env: launchShell, stdio, encoding: 'utf8' });
+    { cwd: app, env: launchShell, stdio, input: target && JSON.stringify(target), encoding: 'utf8' });
 }
 
 // The ordinary client needs actual terminal streams. Wait for /exit without
@@ -28,8 +28,8 @@ export function openTerminal() {
   return launch('connect', 'inherit').status === 0;
 }
 
-export function run(operation, coordinated = false) {
-  const result = launch(operation, 'pipe', coordinated);
+export function run(operation, coordinated = false, target) {
+  const result = launch(operation, 'pipe', coordinated, target);
   if (result.status !== 0) {
     // A failed external health check happens before there's a local service
     // log. Return its public category without forwarding native diagnostics.
@@ -43,6 +43,8 @@ export function run(operation, coordinated = false) {
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
     const warning = operation === 'refresh-memory'
       ? 'Settings saved. Check memory status and the Hindsight log, then reopen setup to retry Hindsight.'
+      : /^Error: Login registration succeeded/im.test(result.stderr)
+        ? 'Login registration succeeded. Jobber did not start. Check status and the private service logs.'
       : /^Error: .*?Login (service|registration)/im.test(result.stderr)
         ? 'Check login registration in your user service manager or turn off login startup in setup. Inspect status before retrying.'
       : /^Error: .*?Linq/im.test(result.stderr)

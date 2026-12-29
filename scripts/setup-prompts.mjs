@@ -23,7 +23,7 @@ export async function approve(message, defaultYes = false) {
   ] : [
     { value: 'n', label: 'No (Enter)' }, { value: 'y', label: 'Yes' },
   ] });
-  return isCancel(answer) ? answer : answer === 'y';
+  return isCancel(answer) ? answer : answer === undefined ? defaultYes : answer === 'y';
 }
 
 export function pickFeatures(initialValues, required) {

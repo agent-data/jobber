@@ -41,8 +41,11 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const channel = connections.length === 1 ? connections[0].channel : undefined;
   const retained = new Set(selectedConnections(saved).map(item => item.id));
   const overview = connectionReview(proposed, undefined, retained);
-  const selected = new Set([...(options.channel ?? []), ...(options.repair ?? [])].map(id => id === 'imessage' ? 'linq' : id));
+  const selected = new Set(['channel', 'repair', 'telegram-poll', 'telegram-webhook']
+    .flatMap(key => options[key] ?? []).map(id => id === 'imessage' ? 'linq' : id));
   for (const id of options.deferredPhones ?? []) selected.delete(id);
+  const repairs = overview.connections.filter(item => retained.has(item.id) && selected.has(item.id) &&
+    ['linq', 'telegram'].includes(item.channel)).map(item => item.id);
   const phones = overview.connections.filter(entry => entry.channel === 'linq').map(entry => {
     const { id } = entry;
     const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id, { config: proposed, retained: retained.has(id) }) };
@@ -85,7 +88,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     throw new Error(login.reason + ' ' + login.next);
   const heartbeat = record?.dailyWakeUp;
   const lastHeartbeat = heartbeat && { status: heartbeat.status, timing: heartbeat.schedule?.expression, source: 'last startup' };
-  const result = { ...overview, login, lastHeartbeat, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
+  const result = { ...overview, login, previousLaunch: Boolean(record), lastHeartbeat, repairs, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
@@ -218,9 +221,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
     Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
-    const repair = overview.connections.some(item => ['linq', 'telegram'].includes(item.channel) && options.repair?.includes(item.id));
     const changeOwner = options.login !== undefined && Boolean(record.foreground) !== candidate.login;
-    if (result.nextAction !== 'review' && (repair || changeOwner)) result.nextAction = 'restart-jobber';
+    if (result.nextAction !== 'review' && (repairs.length || changeOwner)) result.nextAction = 'restart-jobber';
     if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';
     else if (result.nextAction.startsWith('restart-')) {
       result.restart = result.nextAction.slice('restart-'.length);
@@ -303,9 +305,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
   }
   const active = review.runtime !== 'stopped';
   if (active && options.json) {
-    for (const id of options.repair ?? []) {
-      const selected = review.connections.find(entry => entry.id === id);
-      if (!['linq', 'telegram'].includes(selected?.channel)) continue;
+    for (const id of review.repairs) {
       const issue = issues.get(id) ?? (!options.checked?.has(id) && (lines.get(id)?.next || 'Check the saved credentials.'));
       if (issue) return { ...review, status: 'blocked', next: id + ' repair failed. ' + issue + ' The running service is unchanged.' };
     }
@@ -348,7 +348,9 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       try { build = buildState(import.meta.dirname + '/..').pendingBuild; } catch { /* A changed route requires a build. */ }
       if (build) { run('build', true); completed.push('build'); }
     }
-    const current = JSON.parse(run(restart === 'jobber' ? 'start' : 'refresh-memory', true));
+    const target = review[activationTarget];
+    const current = JSON.parse(restart === 'jobber' ? run('start', true) :
+      run('refresh-memory', true, { startedAt: target.startedAt, generation: target.inputs.generation }));
     completed.push('restarted ' + restart);
     return runningSetup(review, { current, interactive: !options.json });
   }

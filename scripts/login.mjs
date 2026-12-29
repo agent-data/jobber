@@ -10,10 +10,41 @@ const app = resolve(import.meta.dirname, '..');
 const xml = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const unit = value => JSON.stringify(value.replaceAll('%', '%%'));
 
+// A directory inode is unique only within its filesystem. Check the
+// mounted volume's identity too, including on a later login after remount.
+function volume(path) {
+  if (process.platform === 'darwin') {
+    const device = call('/bin/df', ['-P', path])?.split('\n').at(-1).split(/\s+/)[0];
+    if (!device?.startsWith('/dev/disk')) return;
+    const plist = call('/usr/sbin/diskutil', ['info', '-plist', device]);
+    if (plist) return call('/usr/bin/plutil', ['-extract', 'VolumeUUID', 'raw', '-o', '-', '-'], { input: plist });
+  } else return call('/usr/bin/findmnt', ['--noheadings', '--raw', '--output', 'UUID', '--target', path]);
+}
+
+export function installationIdentity(home, launcher) {
+  const record = join(homedir(), '.jobber', 'installation');
+  let selected = false;
+  if (launcher !== false && existsSync(record)) {
+    checkPrivate(record);
+    const [selectedApp, selectedHome, state] = readFileSync(record, 'utf8').split('\n');
+    selected = selectedApp === app && selectedHome === home && state === 'installed';
+  }
+  if (launcher && !selected) throw new Error('This is no longer the selected Jobber installation. Reopen setup.');
+  const volumes = new Map();
+  const pair = [app, home].map(path => {
+    const info = statSync(path, { bigint: true });
+    if (!volumes.has(info.dev)) volumes.set(info.dev, volume(path));
+    const uuid = volumes.get(info.dev);
+    if (!uuid) throw new Error('Cannot verify the mounted installation volume. Use manual startup.');
+    return [uuid, String(info.ino)];
+  });
+  return [selected ? 'launcher' : 'checkout', hash('sha256', JSON.stringify(pair))];
+}
+
 export function loginDefinition(platform, home) {
   const label = 'dev.jobber.' + hash('sha256', home).slice(0, 20);
   const argv = [process.execPath, join(app, 'scripts', 'service.mjs'), home,
-    String(statSync(home, { bigint: true }).ino), String(statSync(app, { bigint: true }).ino)];
+    ...installationIdentity(home, process.env.JOBBER_ENTRY ? true : undefined)];
   if (argv.some(arg => /[\x00-\x1f]/.test(arg))) throw new Error('The login manager cannot use these installation paths.');
   if (platform === 'darwin') return { label, argv, contents: `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -39,9 +70,13 @@ WantedBy=default.target
 ` };
 }
 
-function call(file, args, timeout = 5000) {
-  const result = spawnSync(file, args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });
-  return result.status === 0 ? result.stdout.trim() : undefined;
+function call(file, args, { input, discard = false, timeout = 5000 } = {}) {
+  const env = { HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin', LC_ALL: 'C' };
+  for (const name of ['XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'DBUS_SESSION_BUS_ADDRESS'])
+    if (process.env[name]) env[name] = process.env[name];
+  const result = spawnSync(file, args, { env, input, encoding: 'utf8', timeout,
+    stdio: [input ? 'pipe' : 'ignore', discard ? 'ignore' : 'pipe', 'ignore'] });
+  return result.status === 0 ? result.stdout?.trim() ?? '' : undefined;
 }
 const manual = reason => ({ supported: false, reason, next: 'Start Jobber manually after you log in.' });
 
@@ -56,7 +91,7 @@ export function loginManager(home) {
     return manual('Automatic startup is unavailable for this host. In WSL, keep the distribution running.');
   const domain = 'gui/' + user.uid;
   const ctl = (...args) => call(mac ? '/bin/launchctl' : '/usr/bin/systemctl', mac ? args : ['--user', ...args],
-    ['stop', 'bootout'].includes(args[0]) ? 610_000 : 5000);
+    { discard: args[0] === 'print', timeout: ['stop', 'bootout'].includes(args[0]) ? 610_000 : 5000 });
   const available = mac ? ctl('print', domain) !== undefined :
     Boolean(ctl('show', '--property=Version', '--value')) &&
     call('/usr/bin/loginctl', ['show-user', String(user.uid), '--property=Linger', '--value']) === 'no';
@@ -82,16 +117,38 @@ export function loginManager(home) {
       throw new Error('Another login definition uses this name. Check ' + file + ' before changing it.');
     return true;
   };
-  const show = property => ctl('show', label, '--property=' + property, '--value');
   function inspect() {
     const installed = check();
-    const fragment = mac ? undefined : show('FragmentPath');
-    const loaded = mac ? ctl('print', target) !== undefined : Boolean(fragment);
-    if (loaded && (!installed || !mac && fragment !== file))
-      throw new Error('The login service belongs to another definition. Check the user service manager.');
-    const registered = installed && (mac || ctl('is-enabled', label) === 'enabled');
-    const active = loaded && (mac || ctl('is-active', label) === 'active');
-    return { supported: true, registered, loaded, active, file,
+    let loaded, registered, pid, pending = false;
+    if (mac) {
+      loaded = ctl('print', target) !== undefined;
+      registered = installed;
+      if (loaded) {
+        // launchctl print output is expressly unstable. The legacy list
+        // command documents PID, last status and label as three columns.
+        const rows = ctl('list')?.split('\n').map(line => line.trim().split(/\s+/));
+        const row = rows?.find(fields => fields[2] === label);
+        if (!row || !/^(?:-|[1-9]\d*)$/.test(row[0]))
+          throw new Error('The login manager cannot verify the service in this session.');
+        pid = row[0] === '-' ? 0 : Number(row[0]);
+        pending = !pid && row[1] !== '0';
+      }
+    } else {
+      const props = ctl('show', label, '--property=FragmentPath,ActiveState,MainPID,UnitFileState,LoadState');
+      if (props === undefined && installed) throw new Error('Cannot inspect the login unit. Check the user manager.');
+      const state = Object.fromEntries((props ?? '').split('\n').map(line => {
+        const index = line.indexOf('=');
+        return [line.slice(0, index), line.slice(index + 1)];
+      }));
+      loaded = Boolean(state.FragmentPath);
+      if (loaded && state.FragmentPath !== file)
+        throw new Error('Another systemd definition owns this label.');
+      registered = installed && state.UnitFileState === 'enabled';
+      pid = Number(state.MainPID || 0);
+      pending = state.ActiveState === 'activating' || state.ActiveState === 'deactivating';
+    }
+    if (loaded && !installed) throw new Error('The login service belongs to another definition. Check your user service manager.');
+    return { supported: true, registered, loaded, active: Boolean(pid), pid, pending, file,
       manager: mac ? 'LaunchAgent' : 'systemd user service' };
   }
   const requireSuccess = (...args) => {
@@ -100,26 +157,28 @@ export function loginManager(home) {
   };
   return {
     ...inspect(),
-    matches(pid) { return inspect().active && (mac || Number(show('MainPID')) === pid); },
+    matches(pid) { return pid > 1 && inspect().pid === pid; },
     start() {
+      if (this.active || this.pending) return;
       if (!check()) {
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         replacePrivate(file, contents, { create: true });
       }
       if (mac) {
-        if (ctl('print', target) === undefined) requireSuccess('bootstrap', domain, file);
+        if (!this.loaded) requireSuccess('bootstrap', domain, file);
         else requireSuccess('kickstart', target);
       } else {
-        requireSuccess('daemon-reload');
-        requireSuccess('enable', label);
-        if (ctl('is-enabled', label) !== 'enabled' || show('FragmentPath') !== file)
-          throw new Error('Login registration is unverified. Check ' + file + '.');
+        if (!this.registered) {
+          requireSuccess('enable', label);
+          if (!inspect().registered) throw new Error('Login registration is unverified. Check ' + file + '.');
+        }
         requireSuccess('start', label);
       }
-      if (!inspect().registered) throw new Error('Login registration is unverified. Check ' + file + '.');
     },
-    stop() {
-      if (!inspect().loaded) return;
+    stop(pid) {
+      const current = inspect();
+      if ((current.pid || pid) && current.pid !== pid) throw new Error('Login process identity changed. Check status. No stop sent.');
+      if (!current.loaded) return;
       if (mac) requireSuccess('bootout', target);
       else requireSuccess('stop', label);
     },
@@ -141,6 +200,6 @@ export function loginManager(home) {
 export function loginStatus(home) {
   try {
     const { supported, registered, loaded, active, manager, reason, next } = loginManager(home);
-    return { supported, registered, loaded, active: process.platform === 'darwin' ? undefined : active, manager, reason, next };
+    return { supported, registered, loaded, active, manager, reason, next };
   } catch (error) { return manual(error.message); }
 }

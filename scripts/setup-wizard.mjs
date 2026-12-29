@@ -525,7 +525,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         say('Couldn’t confirm one suitable Gateway match. Choose a memory model.');
       }
       const canSave = !view.services.issue && !view.missing.length;
-      if (canSave && view.login.supported && view.login.selected === undefined) {
+      if (canSave && view.login.supported && view.login.selected === undefined && !view.previousLaunch) {
         await loginChoice();
         continue;
       }
@@ -587,7 +587,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
         ['memory', 'Change memory service'],
-        ...(view.login.supported ? [['login', 'Change startup at login']] : []),
+        ...(view.login.supported || view.login.selected ? [['login', 'Change startup at login']] : []),
         ...(view.services.hindsightInstalled && view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ['terminal-updates', 'Terminal updates · ' + (view.terminalUpdates ? 'On' : 'Off')],
         ...(process.env.JOBBER_TIMEZONE ? [] : [['timezone', 'Change time zone']]),
@@ -648,7 +648,10 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       }
       if (action === 'timezone') await timeZone();
       if (action === 'memory') await memory();
-      if (action === 'login') await loginChoice();
+      if (action === 'login') {
+        if (view.login.supported) await loginChoice();
+        else edits.login = 'no';
+      }
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
         const options = [...names].filter(name => !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
