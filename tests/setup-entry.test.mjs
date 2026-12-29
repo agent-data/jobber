@@ -111,9 +111,14 @@ test('returning to setup keeps named accounts, explicit removals and blank guida
   if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
   const { home, setup, env } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
   function apply(...args) {
-    const result = setup('--json', ...args, '--apply');
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout).connections.map(item => item.id);
+    const ids = result => {
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).connections.map(item => item.id);
+    };
+    const reviewed = ids(setup('--json', ...args));
+    assert.deepEqual(ids(setup('--json', ...args, '--apply')), reviewed);
+    assert.deepEqual(ids(setup('--json')), reviewed);
+    return reviewed;
   }
   assert.deepEqual(apply('--provider', 'openai', '--model', 'gpt-4.1', '--memory', 'external',
     '--channel', 'mcp:work', '--channel', 'a2a:home'), ['mcp:work', 'a2a:home']);

@@ -65,7 +65,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const record = runtimeRecord();
   const runtime = record?.state ?? 'stopped';
   const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
-  const candidate = setupCandidate(saved, main, options);
+  const candidate = setupCandidate(saved, main, options, proposed);
   const { values, sources, generationEndpoints, generationShellInputs } = previewSettings(candidate);
   if (!values.scheduling.timezone) missing.push('timezone');
   const address = new URL(values.hindsight.url);

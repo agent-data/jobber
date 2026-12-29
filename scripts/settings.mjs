@@ -316,11 +316,14 @@ function resolveSettings(saved, preview) {
 
 // Merge deliberate edits into the current saved document. A change of
 // memory provider cannot carry a previous provider's model or effort.
-export function setupCandidate(saved, selection, edits = {}) {
+export function setupCandidate(saved, selection, edits = {}, proposedConnections) {
   const models = { ...modelDefaults(), ...saved.models };
   if (selection) models.main = selection;
   const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'];
-  const candidate = { ...(editingConnections ? connectionChanges(saved, edits) : saved), models };
+  // Review already needs this projection for channel guidance. At save
+  // time recompute it from the current file for the conflict checks.
+  const proposed = proposedConnections ?? (editingConnections ? connectionChanges(saved, edits) : saved);
+  const candidate = { ...proposed, models };
   if (edits.login !== undefined) candidate.login = edits.login === 'yes';
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
   if (edits.memory || edits['memory-url'] || edits['memory-provider'] || edits['memory-model']) {
