@@ -236,6 +236,32 @@ if sys.argv[1:] == ["memory-draft"]:
         assert review["memory"]["credential"] == "ANTHROPIC_API_KEY"
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-key"]:
+    # A separate direct memory provider can be selected before or after the
+    # local install. Reopen without the export and check the saved choice.
+    for installed in (True, False):
+        for accept in (True, False):
+            root = Path(os.environ["JOBBER_HOME"]) / f"{installed}-{accept}"
+            env = dict(os.environ, JOBBER_HOME=str(root), ANTHROPIC_API_KEY="local input",
+                       AGENT_DATA_BASE_URL="http://127.0.0.1:1")
+            if not installed:
+                del env["JOBBER_HINDSIGHT_PYTHON"]
+            steps = [*direct, skip, (b"agent-data API key", typed), (b"Memory service", down * 2 + b"\r"),
+                     (b"Provider for memory generation", down + b"\r"),
+                     (b"Use your existing Anthropic API key?", b"\r" if accept else b"n")]
+            if not accept:
+                steps.append((b"  Anthropic API key", b"local input replacement\r"))
+            _, result = wizard([*steps, later, (b"Approve these destinations", b"y")], env=env, exit_code=0)
+            assert b"Checking agent-data access" not in result and b"Reading Anthropic" not in result
+            assert (b"replacement" in (root / ".env").read_bytes()) == (not accept)
+            del env["ANTHROPIC_API_KEY"]
+            review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"], env=env))
+            assert review["memory"]["provider"] == "anthropic" and not review["missing"]
+            assert review["services"]["hindsightInstalled"] == installed
+            if installed:
+                assert review["credentials"]["ANTHROPIC_API_KEY"] == "file"
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-install"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()

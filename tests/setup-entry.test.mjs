@@ -44,6 +44,13 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('a separate memory account offers terminal key consent before and after installation', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python });
+  walkthrough(t, env, 'memory-key');
+});
+
 test('deferring a bot or its repair saves only the account name', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with pg0 installed');

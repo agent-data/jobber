@@ -17,7 +17,7 @@ import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
 import { configPath, defaults, directKeyIssue, envPath, home, memoryBinding, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
-import { memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
+import { memoryConnection, memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { run, runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
@@ -159,6 +159,12 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   else if (process.env.HINDSIGHT_API_KEY) notices.push('The saved Hindsight key belongs to another address. Jobber will leave it out. Enter a matching key here if the new service requires one.');
   if (memory.credential) keys.add(memory.credential);
   const required = [...keys];
+  // Save the owner's approved draft before installation. Only the installed
+  // Hindsight provider decides which generation credentials are required.
+  if (services.managed && !services.hindsightInstalled) {
+    const { credential } = memoryConnection(provider);
+    if (credential && privateInputs.source(credential) === 'entered') keys.add(credential);
+  }
   for (const item of overview.connections) if (item.channel === 'telegram')
     for (const key of item.credentials) keys.add(key);
   for (const { id } of phones) {

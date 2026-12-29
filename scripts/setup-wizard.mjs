@@ -408,16 +408,23 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   const generationProvider = () => process.env.HINDSIGHT_API_LLM_PROVIDER ?? edits['memory-provider'] ??
     saved.hindsight?.provider ?? (independent && main.provider === 'gateway' ? undefined : memoryProvider(main.provider));
   let draftProvider;
-  function bindMemoryDraft() {
+  async function bindMemoryDraft() {
     const mode = process.env.JOBBER_HINDSIGHT_MODE ?? edits.memory ?? saved.hindsight?.mode;
     const provider = mode === 'external' ? undefined : generationProvider();
     if (draftProvider === provider) return;
     // A single private input name can represent different accounts. Drop
     // only its unsaved value before inspecting or browsing the new route.
-    const key = 'HINDSIGHT_API_LLM_API_KEY';
-    inputs.discard([key]);
-    lists.invalidate(key);
+    const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
+    inputs.discard([dedicated]);
+    lists.invalidate(dedicated);
     draftProvider = provider;
+    // Ask on selection, before Hindsight can inherit a direct shell key.
+    // Reopening an existing environment-only setup is still read-only.
+    if (provider && edits.memory === 'managed' && (provider !== saved.hindsight?.provider || saved.hindsight?.mode === 'external')) {
+      const { route, credential } = memoryConnection(provider);
+      if (credential && credential === providerKeys[route] && inputs.source(credential) === 'environment' &&
+          privateInput(credential)?.trim()) await key(credential);
+    }
   }
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
   async function memory() {
@@ -515,7 +522,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         if (!process.env.JOBBER_HINDSIGHT_MODE) await memory();
         firstVisit = false;
       }
-      bindMemoryDraft();
+      await bindMemoryDraft();
       let view = afterInstall ?? await review(edits);
       afterInstall = undefined;
       // A blocked service or same-source requirement can be repaired before
