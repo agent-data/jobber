@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
 import { MultiLinePrompt } from '@clack/core';
-import { confirm, multiselect, password, text } from '@clack/prompts';
+import { confirm, password, text } from '@clack/prompts';
 import { approve, approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
@@ -11,7 +11,7 @@ import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, findGatewayDefault, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, connectionChanges, selectedConnections } from './connections.mjs';
-import { additions, removals } from './setup-channels.mjs';
+import { additions, removals, updateDestinations } from './setup-channels.mjs';
 import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
 import { setupBot } from './telegram-setup.mjs';
@@ -72,9 +72,9 @@ async function editPreferences(view, draft) {
   return edited === initialValue ? draft : { original, content: edited };
 }
 
-function phoneSummary({ telegram, linq }, participant) {
+function phoneSummary({ telegram, linq }, participant, updates) {
   if (linq) return 'Jobber’s line ' + linq.line + ' · Your number ' + participant +
-    (linq.chatId ? ' · Direct chat ' + linq.chatId : ' · First text needed');
+    (linq.chatId ? ' · Direct chat ' + linq.chatId : updates === false ? '' : ' · First text needed');
   return '@' + telegram.username + ' · ' + (telegram.mode === 'poll' ? 'Local polling' : 'HTTPS webhook') + ' · Check private pairing after startup';
 }
 
@@ -111,7 +111,7 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   if (!review.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of review.connections) {
     let note;
-    if (checked?.has(item.id)) note = phoneSummary(checked.get(item.id), participants?.get(item.id));
+    if (checked?.has(item.id)) note = phoneSummary(checked.get(item.id), participants?.get(item.id), item.updates);
     else if (deferredPhones.has(item.id)) note = item.mode || item.listenerMode ? 'Keep saved connection · repair later' : 'Set up later';
     else if (item.channel === 'terminal') note = 'Updates enabled for authenticated chats';
     else if (item.channel === 'telegram') {
@@ -120,7 +120,7 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
     } else if (item.channel === 'linq') {
       note = item.conversation;
     } else note = 'Check registration in your assistant';
-    say('Connection     ' + item.id + ' · ' + note);
+    say('Connection     ' + item.id + ' · ' + note + (item.updates === false ? ' · Updates off' : ''));
   }
   if (review.connections.some(item => item.conversation === 'setup needed' &&
       !channel.includes(item.id) && !deferredPhones.has(item.id) && !review.repairing.includes(item.id)))
@@ -180,8 +180,8 @@ function showDecision(view, edits, lists, sharedProvider) {
   if (!view.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of view.connections) if (item.channel !== 'terminal') {
     const checked = edits.checked?.get(item.id);
-    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id)) : item.conversation === 'setup needed' ? 'Set up later' : item.conversation;
-    say('Connection     ' + item.id + ' · ' + summary);
+    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) : item.conversation === 'setup needed' ? 'Set up later' : item.conversation;
+    say('Connection     ' + item.id + ' · ' + summary + (item.updates === false ? ' · Updates off' : ''));
   }
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
@@ -611,7 +611,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
           view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id))
           ? [['repair', 'Repair a saved connection or edit an account']] : []),
         ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
-        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
+        ...(view.connections.some(item => item.channel === 'linq') || view.destinations.some(item => item.kind !== 'linq') ||
+          edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
         ['memory', 'Change memory service'],
         ...(view.login.supported || view.login.selected ? [['login', 'Change startup at login']] : []),
         ...(view.services.hindsightInstalled && view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
@@ -645,14 +646,16 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         edits.notificationPreferences = await editPreferences(view, edits.notificationPreferences);
       if (action === 'cancel') throw cancel;
       if (action === 'model') await pickModel();
-      if (action === 'channel') {
-        await pickChannel();
-        if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
-      }
+      if (action === 'channel') await pickChannel();
       if (action === 'remove') {
         edits.remove = await removals(saved, edits);
         for (const id of edits.remove) discardPhone(id);
-        if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
+      }
+      if (action === 'channel' || action === 'remove') {
+        const lines = new Set(selectedConnections(saved, edits).filter(item => item.channel === 'linq').map(item => item.id));
+        if (!lines.size) delete edits.feature;
+        for (const option of ['withdraw-updates', 'restore-updates'])
+          if (edits[option]) edits[option] = edits[option].filter(id => lines.has(id));
       }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
@@ -661,17 +664,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         if (id.startsWith('telegram') || id.startsWith('linq')) await editPhone(id);
         else if (id) say('After startup, open the live check and choose ' + id + ' for registration and verification steps.');
       }
-      if (action === 'withdraw') {
-        const { destinations } = await review({ ...edits, 'remove-destination': [] });
-        // A saved Linq reference can narrow legacy authority. Deleting
-        // just that reference could enable a different chat. See docs/linq.md.
-        const hosts = destinations.filter(item => item.kind !== 'linq');
-        if (hosts.length !== destinations.length)
-          say('Linq updates follow the selected line. To stop them, choose Remove a saved connection and review the affected line and chats.');
-        if (hosts.length) edits['remove-destination'] = await ask(multiselect({ output, message: 'Withdraw updates from which host receivers?',
-          options: hosts.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
-          initialValues: edits['remove-destination'], required: false }));
-      }
+      if (action === 'withdraw') await updateDestinations(saved, edits, view.connections);
       if (action === 'timezone') await timeZone();
       if (action === 'memory') await memory();
       if (action === 'login') {

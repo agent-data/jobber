@@ -510,6 +510,27 @@ if sys.argv[1:] == ["resume"]:
     assert b"Checking agent-data access" not in resumed and resumed.strip().endswith(retry.encode())
     sys.exit(0)
 
+if sys.argv[1:] == ["linq-withdraw"]:
+    path = Path(os.environ["JOBBER_HOME"]) / "config.json"
+    original = path.read_bytes()
+    toggle = [change, (b"Manage update destinations", down * 7 + b"\r"),
+              (b"Turn off updates for which destinations?", b" \r")]
+    _, cancelled = wizard(toggle + [cancel], step_timeout=30)
+    assert b"all chats on this line" in cancelled and b"mcp-events" in cancelled
+    assert b"private-events-name" not in cancelled and path.read_bytes() == original
+    _, undone = wizard(toggle * 2 + [cancel], step_timeout=30)
+    assert b"Turn off updates for all chats" not in undone.rpartition(toggle[-1][0])[2]
+    assert path.read_bytes() == original
+    _, saved = wizard(toggle + [later], exit_code=0, step_timeout=30)
+    assert b"First text needed" not in saved and b"Connect Linq" not in saved
+    off = json.loads(original)
+    off["connections"][0]["updates"] = False
+    assert json.loads(path.read_bytes()) == off
+    _, restored = wizard(toggle + [later], exit_code=0, step_timeout=30)
+    assert b"Pending deliveries can resume" in restored
+    assert json.loads(path.read_bytes()) == json.loads(original)
+    sys.exit(0)
+
 if sys.argv[1:] == ["withdraw"]:
     _, result = wizard([change, (b"Terminal updates", down * 5 + b"\r"),
                         (b"Allow updates in authenticated terminal chats?", b"n"), later], exit_code=0)

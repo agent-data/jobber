@@ -107,6 +107,21 @@ test('deferring Linq keeps Terminal usable without the CLI on first setup and re
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
 
+test('turning off Linq updates supports cancel, undo, save and explicit restoration', t => {
+  if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
+  const { home, env, setup } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const initial = setup('--json', '--provider', 'openai', '--model', 'gpt-4.1',
+    '--channel', 'linq:work', '--channel', 'linq:home', '--apply');
+  assert.equal(initial.status, 0, initial.stderr);
+  // A separately configured host receiver shares this checklist.
+  const path = join(home, 'config.json');
+  const config = JSON.parse(readFileSync(path));
+  config.notifications.destinations.push({ kind: 'mcp-events', destinationId: 'private-events-name' });
+  writeFileSync(path, JSON.stringify(config));
+  walkthrough(t, env, 'linq-withdraw');
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+});
+
 test('returning to setup keeps named accounts, explicit removals and blank guidance', t => {
   if (spawnSync('uv', ['--version']).status !== 0) return t.skip('uv required for this local save');
   const { home, setup, env } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });

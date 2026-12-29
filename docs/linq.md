@@ -37,7 +37,9 @@ If your direct chat is already bound, skip the first text. Check your plan befor
 
 To finish a saved line or resolve multiple matches, stop Jobber if running, run `jobber setup` and choose **Change settings** and **Repair a saved connection**. Select the line by name and choose the chat privately. Rebuild and restart after a change.
 
-To stop updates for the line, use **Remove a saved connection** and review the affected line and chats before saving and restarting. Removing a historical reference alone can leave the selected chat active or change which [legacy binding](../notifications/bindings.mjs) qualifies. The interactive host receiver list leaves these references alone. Use **Repair a saved connection** to resolve an ambiguous selection.
+To pause updates and keep replies, open **Change settings** and choose **Manage update destinations**. Select the named Linq line, including a line awaiting its first text. Review the change for all chats on that line. Clear it to undo or cancel without saving. Save and restart to activate the change. Check that **Updates** shows **off**. Jobber keeps the listener, the selected chat or pending choice, and [historical references](../notifications/DESTINATIONS.md). Removing the connection itself also stops replies.
+
+To restore updates, clear that line in the same menu, review and restart. Pending deliveries can resume for the same chat. An uncertain send can require reconciliation. Updates retained without a destination stay unsent. Use **Repair a saved connection** to resolve an ambiguous selection. Repair alone keeps updates off.
 
 For [structured setup and repair](../skills/jobber-setup/references/linq.md), the manual picker `node scripts/linq-setup.mjs linq:work` requires the [checkout root](https://nodejs.org/api/cli.html#program-entry-point), Node 24+ on your path, the same `JOBBER_HOME` and a saved line. Replace `linq:work` with its connection ID.
 
