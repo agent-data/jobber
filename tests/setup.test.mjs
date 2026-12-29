@@ -582,6 +582,60 @@ test('a pending phone connection does not block saving or reviewing a second cha
   assert.equal(existsSync(join(home, 'linq-enrollment.json')), false);
 });
 
+test('independent Linq withdrawal and restoration by name preserve other connections', { skip: !hasUv }, () => {
+  const { run, home, inspect } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  inspect(...setupArgs.slice(1), '--channel', 'linq:work', '--channel', 'linq:home', '--apply');
+  const path = join(home, 'config.json');
+  const saved = () => JSON.parse(readFileSync(path));
+  const before = saved();
+  const withdraw = ['--withdraw-updates', 'linq:work'];
+  const review = inspect(...withdraw);
+  assert.match(review.notices.join(' '), /linq:work.*all chats/);
+  assert.equal(review.connections[0].delivery, 'off');
+  assert.equal(review.phones.every(item => !item.preparing), true);
+  assert.deepEqual(saved(), before);
+  inspect(...withdraw, '--apply');
+  const off = structuredClone(before);
+  off.connections[0].updates = false;
+  assert.deepEqual(saved(), off);
+  assert.equal(inspect().connections[0].delivery, 'off');
+  assert.equal(JSON.parse(run(['status']).stdout).connections[0].delivery, 'off');
+  inspect('--repair', 'linq:work', '--apply');
+  assert.deepEqual(saved(), off);
+  for (const invalid of [['--restore-updates', 'linq:unknown'], [...withdraw, '--restore-updates', 'linq:work']])
+    assert.equal(run(['setup', '--json', ...invalid, '--apply']).status, 1);
+  assert.deepEqual(saved(), off);
+  const restore = ['--restore-updates', 'linq:work'];
+  assert.match(inspect(...restore).notices.join(' '), /pending.*resume/i);
+  inspect(...restore, '--apply');
+  assert.deepEqual(saved(), before);
+});
+
+test('ambiguous Linq references cannot withdraw a line or widen legacy delivery', { skip: !hasUv }, () => {
+  const { run, home, inspect } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  inspect(...setupArgs.slice(1), '--channel', 'terminal', '--apply');
+  const path = join(home, 'config.json');
+  const config = JSON.parse(readFileSync(path));
+  // Ordinary private input from the legacy manual setup and repair cases.
+  config.linq = { ownerId: 'setup-owner', line: '+15555550101' };
+  const [destination, other] = ['first', 'second'].map(chatId => ({ kind: 'linq', ...config.linq, chatId }));
+  config.notifications = { ...config.notifications, destination, destinations: [other] };
+  writeFileSync(path, JSON.stringify(config));
+  const ref = inspect().destinations[0].destination_ref;
+  const attempt = run(['setup', '--json', '--remove-destination', ref, '--apply']);
+  assert.equal(attempt.status, 1);
+  assert.match(JSON.parse(attempt.stdout).next, /--withdraw-updates/);
+  assert.deepEqual(JSON.parse(readFileSync(path)), config);
+  inspect('--withdraw-updates', 'linq', '--apply');
+  const off = inspect();
+  assert.equal(off.destinations.every(item => item.delivery === 'off'), true);
+  const saved = JSON.parse(readFileSync(path));
+  assert.deepEqual(saved.linq, config.linq);
+  assert.deepEqual(saved.notifications, { ...config.notifications, legacyRef: ref });
+  inspect('--restore-updates', 'linq', '--apply');
+  assert.deepEqual(JSON.parse(readFileSync(path)).notifications, saved.notifications);
+});
+
 test('each additional Linq line gets a private setup step and can reuse the account key', () => {
   const { inspect, run, home } = installation({ LINQ_API_KEY: 'private account input' });
   const args = [...setupArgs.slice(1), '--channel', 'linq', '--channel', 'linq:work'];

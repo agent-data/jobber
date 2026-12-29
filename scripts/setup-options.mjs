@@ -10,7 +10,7 @@ const flag = { type: 'boolean' };
 export const modelOptions = { provider: string, model: string, reasoning: string, speed: string, 'context-window': string };
 const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOptions,
   channel: repeated, feature: repeated, 'software-only': flag, remove: repeated, repair: repeated, 'remove-destination': repeated,
-  'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
+  'withdraw-updates': repeated, 'restore-updates': repeated, 'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
   memory: string, 'memory-url': string, 'memory-provider': string, 'memory-model': string, 'memory-login': flag, timezone: string,
   credential: string, stdin: flag, replace: flag, apply: flag, restart: string, login: string, install: flag, start: flag, 'accept-endpoints': flag };
 
@@ -27,7 +27,9 @@ const descriptions = {
   'software-only': 'Open Linq software repair in a private terminal. With --json specify --feature and add --install only to approve downloads.',
   remove: 'Remove a saved connection by ID.',
   repair: 'Repeat setup for one retained connection ID.',
-  'remove-destination': 'Withdraw updates by destination reference.',
+  'remove-destination': 'Withdraw a host receiver or turn off Linq updates by exact current chat reference.',
+  'withdraw-updates': 'Turn off updates for a named Linq connection, keeping replies and the selected chat.',
+  'restore-updates': 'Restore updates for a named Linq connection. Pending deliveries to that same chat can resume.',
   'telegram-poll': 'Use a dedicated polling bot for this Telegram connection ID.',
   'telegram-webhook': 'Keep an existing HTTPS webhook for this Telegram connection ID.',
   pair: 'After startup, pair one Telegram connection ID privately. Use this option alone.',

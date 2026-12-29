@@ -22,6 +22,7 @@ const privateStep = id => 'To choose privately, select Repair a saved connection
   '. Open setup in your terminal with\n' + ownerCommand(home);
 const chooseChat = id => blocked('Several chats are configured for this line. ' + privateStep(id));
 const selected = { ready: true, missing: [], next: 'Start Jobber to connect the selected direct conversation.' };
+const withdrawn = { ready: true, missing: [], next: 'Updates are off. Conversation setup stays separate.' };
 const firstText = 'After startup, check the listener or verify manual forwarding before texting. Reopen setup for the live connection check.';
 
 export function inspectLinqSetup(id = 'linq', {
@@ -32,15 +33,18 @@ export function inspectLinqSetup(id = 'linq', {
   const resume = retained
     ? 'To finish this line, review and repeat with --apply after approval.\n' + reviewCommand + ' --repair ' + id
     : 'Keep --channel ' + id + ' in your review and approved --apply.';
-  const prior = config.connections?.find(item => item.id === id)?.linq;
+  const entry = config.connections?.find(item => item.id === id);
+  const prior = entry?.linq;
   const saved = prior ?? (id === 'linq' && config.linq);
   const missing = [names.key, ...(saved?.ownerId || saved?.pendingId ? [] : [names.phone])].filter(name => !process.env[name]?.trim());
   if (missing.length) return blocked((manual ? 'Keep your manual listener. ' : '') +
     'Enter ' + missing.join(', ') + ' privately. ' + resume, missing);
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
   if (invalid.length) return blocked('Enter each number with a plus sign, country code and digits only. ' + resume, invalid);
+  const current = prior && prior.manual === Boolean(manual) && matches(prior, names);
+  if (entry?.updates === false && (current || !prior && saved)) return withdrawn;
   if (configuredLinqChat(config.notifications, saved).ambiguous) return chooseChat(id);
-  if (prior && prior.manual === Boolean(manual) && matches(prior, names)) return prior.pendingId ? blocked(firstText) : selected;
+  if (current) return prior.pendingId ? blocked(firstText) : selected;
   return blocked((manual ? 'Keep your manual webhook. ' : '') + 'Select the direct conversation. ' + resume);
 }
 
@@ -221,7 +225,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
           { pendingId: prior?.pendingId && prior.phoneHash === phoneHash ? prior.pendingId : opaqueId() }) };
       const registration = id === 'linq' ? undefined : entry.registration ?? opaqueId();
       const checked = { linq, ...(registration && { registration }) };
-      return { ...(choice ? selected : blocked(firstText)), checked, participant: choice?.phone ?? phone };
+      return { ...(entry.updates === false ? withdrawn : choice ? selected : blocked(firstText)), checked, participant: choice?.phone ?? phone };
     } catch (error) {
       if (error === cancel) throw error;
       const message = error.status === 401 ? 'Linq rejected this token.' : error.status === 403 ? 'Linq denied permission to read ' + step + '.'

@@ -319,7 +319,8 @@ function resolveSettings(saved, preview) {
 export function setupCandidate(saved, selection, edits = {}, proposedConnections) {
   const models = { ...modelDefaults(), ...saved.models };
   if (selection) models.main = selection;
-  const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'];
+  const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'] ||
+    edits['withdraw-updates'] || edits['restore-updates'];
   // Review already needs this projection for channel guidance. At save
   // time recompute it from the current file for the conflict checks.
   const proposed = proposedConnections ?? (editingConnections ? connectionChanges(saved, edits) : saved);

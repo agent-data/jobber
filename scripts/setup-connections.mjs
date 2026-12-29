@@ -39,7 +39,12 @@ function telegramGuide(id, live) {
   else return receiver.registration;
 }
 
-async function linqGuide(id, live) {
+async function linqGuide({ id, updates }, live) {
+  if (updates === false) {
+    const issue = live.linq?.[id]?.issue;
+    if (issue) say(issue);
+    return say('Updates are off for this line. Use Manage update destinations in setup to restore them.');
+  }
   say('Linq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
   say('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
   const line = live.linq?.[id];
@@ -87,6 +92,7 @@ export function finished(item, live) {
     return bot?.paired && !bot.issue && !bot.pairingIssue;
   }
   const line = live.linq?.[item.id];
+  if (item.updates === false) return line && !line.issue && (line.manual || line.listener?.ready);
   return line && !line.issue && !line.deliveryIssue && !live.linqStatusIssue &&
     (line.destinationRef || line.listener?.destinationRef);
 }
@@ -124,7 +130,7 @@ export async function guideConnections(result, check, remaining) {
     }
     let registration;
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
-    else if (item.channel === 'linq') await linqGuide(id, result.live);
+    else if (item.channel === 'linq') await linqGuide(item, result.live);
     else {
       await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
       remaining?.delete(id);

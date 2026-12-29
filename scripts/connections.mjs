@@ -88,6 +88,11 @@ export function connectionImpact(saved, proposed) {
   const impact = [];
   for (const item of selectedConnections(saved)) {
     const next = proposed.connections.find(entry => entry.id === item.id);
+    if (next && next.updates !== item.updates) {
+      impact.push(item.id + (next.updates === false
+        ? ' · Turn off updates for all chats on this line, including a pending selection. Keep the connection for replies.'
+        : ' · Restore updates for the selected chat. Pending deliveries can resume. An uncertain send may need reconciliation. Updates saved without a destination stay unsent.'));
+    }
     if (next && next.registration === item.registration) continue;
     const { id } = item;
     if (item.channel === 'telegram' && item.telegram?.botId)
@@ -126,13 +131,32 @@ export function connectionChanges(saved, edits) {
     !connections.some(entry => entry.id === item.id)).map(item => item.linq?.line ?? (item.id === 'linq' && saved.linq?.line)));
   const notifications = notificationSettings(saved.notifications);
   const removals = new Set(edits['remove-destination'] ?? []);
+  const withdraw = new Set(edits['withdraw-updates'] ?? []);
+  const restore = new Set(edits['restore-updates'] ?? []);
+  for (const entry of connections) {
+    if (entry.channel !== 'linq') continue;
+    const { id, linq } = entry;
+    // A reference may only disable the exact selected tuple. Historical
+    // references can narrow a legacy selection, so keep them on withdrawal.
+    if (removals.size && linq?.chatId) {
+      const target = { kind: 'linq', line: linq.line, ownerId: linq.ownerId, chatId: linq.chatId };
+      if (removals.delete(destinationReference(target))) withdraw.add(id);
+      if (removals.delete(destinationReference({ ...target, connectionId: id }))) withdraw.add(id);
+    }
+    if (withdraw.has(id) && restore.has(id))
+      throw new Error('Choose either withdrawal or restoration for each Linq connection.');
+    if (withdraw.delete(id)) entry.updates = false;
+    if (restore.delete(id)) delete entry.updates;
+  }
+  if (withdraw.size || restore.size)
+    throw new Error('Choose the exact Linq connection ID shown in setup. Review the selected lines again.');
   for (const target of savedDestinations(notifications)) {
     const ref = destinationReference(target);
-    if (!removals.delete(ref) && !(target.kind === 'linq' && removedLines.has(target.line))) continue;
+    if (target.kind === 'linq' ? !removedLines.has(target.line) : !removals.delete(ref)) continue;
     if (target === notifications.destination) notifications.destination = null;
     else notifications.destinations = notifications.destinations.filter(entry => entry !== target);
   }
-  if (removals.size) throw new Error('Choose a saved destination reference to remove. Review setup again.');
+  if (removals.size) throw new Error('Choose a current destination reference. For a pending, changed or ambiguous Linq chat, review the line and use --withdraw-updates with its connection ID.');
   candidate.notifications = { ...saved.notifications, ...notifications };
   return candidate;
 }
@@ -187,6 +211,10 @@ export function connectionReview(settings, runtime, retained) {
       const pending = config?.pendingId && !bound;
       const conversation = connected ? 'listener connected' : issue || listener && !listener.ready ? 'unavailable'
         : manual ? 'manual webhook, unverified' : config ? 'configured, unverified' : 'setup needed';
+      if (connection.updates === false)
+        return { id, channel, conversation, delivery: 'off', updates: false,
+          next: issue || 'Updates are off. Keep this connection for replies or restore updates in setup.',
+          listenerMode: config ? (manual ? 'manual' : 'local') : undefined };
       const delivery = bound ? 'bound, unverified' : status?.deliveryIssue ? 'unavailable'
         : pending ? 'waiting for a direct text' : config?.chatId ? 'selected, unverified' : 'not established';
       const next = issue || status?.deliveryIssue || (pending ? 'Check live status first. Only text from your selected phone once the listener is connected or you have verified manual forwarding.'
@@ -210,12 +238,17 @@ export function connectionReview(settings, runtime, retained) {
       next: terminal ? `Run ${command('connect')} after startup.` : choice.prerequisite };
   });
   const notifications = notificationSettings(settings.notifications);
+  const withdrawn = new Map(linqConnections(settings).filter(item => item.updates === false).map(item => [item.linq.line, item.id]));
   const destinations = savedDestinations(notifications).map(target => {
     const ref = destinationReference(target);
     if (target.kind === 'opencode')
       return { kind: target.kind, connectionId: target.connectionId, destination_ref: ref, legacy: notifications.destination === target,
         credentials: [], delivery: 'unavailable',
         next: `Direct OpenCode delivery was removed. Use MCP Events for new updates. Review removal with ${command('setup', '--json --remove-destination', true)} ` + ref };
+    if (target.kind === 'linq' && withdrawn.has(target.line))
+      return { kind: target.kind, connectionId: withdrawn.get(target.line), destination_ref: ref,
+        legacy: notifications.destination === target, credentials: [], delivery: 'off',
+        next: 'Saved for the original chat. Restore updates for this line in setup.' };
     const active = runtime?.receiverCredentials?.[ref];
     const credentials = active?.credentials ?? destinationCredentials(target);
     const missing = runtime && credentials.length ? active?.missing : missingDestinationCredentials(target);
@@ -233,7 +266,7 @@ export function connectionReview(settings, runtime, retained) {
   const byConnection = Map.groupBy(destinations, item => item.connectionId);
   for (const entry of connections) {
     const targets = byConnection.get(entry.id);
-    if (targets) entry.delivery = targets.map(item => item.delivery).join(', ');
+    if (targets && entry.updates !== false) entry.delivery = targets.map(item => item.delivery).join(', ');
   }
   return { choices, connections, destinations, terminalUpdates: connections.some(item => item.channel === 'terminal'), notices: [callerAccess, ...assistantNotices] };
 }
