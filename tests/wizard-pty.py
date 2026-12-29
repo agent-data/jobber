@@ -172,6 +172,20 @@ existing = exact + [(b"Use your existing OpenAI API key?", b"\r")]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
+if sys.argv[1:] == ["memory-back"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    env = dict(os.environ, HINDSIGHT_API_LLM_API_KEY="local input")
+    gateway = [exact[0], (b"Provider for exact ID", down * 2 + b"\r"), (b"Exact model ID", b"openai/gpt-4.1\r"),
+               (b"Vercel AI Gateway API key", typed)]
+    prior = b"http://127.0.0.1:8889"
+    _, result = wizard(gateway + [skip, *search_key, (b"Memory service", down + b"\r"),
+        (b"Hindsight API URL", prior + b"\r"), change, (b"Change memory service", down * 4 + b"\r"),
+        (b"Memory service", up + b"\r"), (b"Provider for memory generation", b"7\r"),
+        (b"Memory service", b"\r"), (b"Hindsight API URL", b"\r"), cancel], env=env)
+    assert prior in result.rpartition(b"Hindsight API URL")[2] and not root.exists()
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-plan"]:
     # Decline the native browser action. No installed model or saved account
     # is needed to understand the separate memory authorization.

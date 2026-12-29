@@ -87,8 +87,9 @@ export async function findGatewayDefault(lists, memory) {
   const target = { provider: 'gateway', credential: providers.gateway.key, scope: 'public' };
   const account = lists.get({ ...target, scope: 'account' });
   if (account?.error || (account && !account.inventory.models.length)) return;
-  const entry = lists.get(target) ?? await lists.refresh(target, () => discoverModels('gateway'));
-  if (entry.error) return;
+  let entry = lists.get(target);
+  if (!entry || entry.error?.temporary) entry = await lists.refresh(target, () => discoverModels('gateway'));
+  if (entry.error || !entry.inventory.models.length) return;
   try {
     const match = await gatewayDefault(memory.defaultModel, entry.inventory);
     if (!match || (match.maxOutput && match.maxOutput < memory.maxCompletion)) return;

@@ -7,7 +7,9 @@ import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PassThrough, Writable } from 'node:stream';
-import { modelLists, pickModelChoice, modelPicker } from '../scripts/model-picker.mjs';
+import http from 'node:http';
+import { memorySetup } from '../scripts/managed-memory.mjs';
+import { findGatewayDefault, modelLists, pickModelChoice, modelPicker } from '../scripts/model-picker.mjs';
 
 function picker(entries) {
   const input = new PassThrough();
@@ -54,6 +56,21 @@ test('a newly listed Gateway model retains verified capacity in setup and models
     assert.equal(report.contextWindowTokens, selected.metadata.contextWindow);
   }
 });
+
+test('an explicit Gateway default retry can recover after a refused connection',
+  { skip: !http.setGlobalProxyFromEnv || !process.env.JOBBER_HINDSIGHT_PYTHON }, async () => {
+    const memory = memorySetup({ provider: 'gateway', mode: 'managed', python: process.env.JOBBER_HINDSIGHT_PYTHON });
+    const lists = modelLists();
+    const target = { provider: 'gateway', credential: memory.credential, scope: 'public' };
+    // https://nodejs.org/api/http.html#httpsetglobalproxyfromenvproxyenv
+    const restore = http.setGlobalProxyFromEnv({ HTTPS_PROXY: 'http://127.0.0.1:1' });
+    try {
+      assert.equal(await findGatewayDefault(lists, memory), undefined);
+      assert.equal(lists.get(target).error.temporary, true);
+    } finally { restore(); }
+    await findGatewayDefault(lists, memory);
+    assert.ok(lists.get(target).inventory?.models.length);
+  });
 
 // Separate opt-in public reads. Names, limits and prices come from live rows.
 // No owner key or private account should be available in this test shell.

@@ -87,6 +87,7 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
     : 'External Hindsight · ' + memory.origin));
   if (services.managed && !services.hindsightInstalled && !memory.chatgpt)
     say('               Setup will check memory access after installation and ask for any missing key.');
+  if (services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
   if (memory.chatgpt) say('Hindsight needs a separate ChatGPT sign-in and plan permission.');
   if (memory.missing?.length || (memory.chatgpt && memory.chatgptRequired === false)) say(memory.message);
   say('Time zone      ' + review.timezone);
@@ -396,8 +397,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
       ...(local && current && !(independent && configured) && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
     ], local ? initial : 'external');
-    edits.memory = service === 'change' ? 'managed' : service;
-    if (edits.memory === 'external') {
+    if (service === 'external') {
+      edits.memory = 'external';
       delete edits['memory-model'];
       delete edits['memory-provider'];
       resolveGateway = false;
@@ -415,10 +416,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       })) || previous;
       return;
     }
-    delete edits['memory-url'];
     // An uncommitted suggestion follows chat. Saved and deliberate choices
     // stay independent, including after a later change to the chat account.
     if (current && service === 'managed') {
+      edits.memory = 'managed';
+      delete edits['memory-url'];
       resolveGateway = current === 'gateway';
       return;
     }
@@ -430,7 +432,9 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (!current) choices.push(['back', 'Back to memory services']);
     let provider = current ? await choose('Provider for memory generation', choices, current)
       : await ask(chooseProvider('Provider for memory generation', choices, { output }));
-    if (provider === 'back') return;
+    if (provider === 'back') return memory();
+    edits.memory = 'managed';
+    delete edits['memory-url'];
     if (provider === 'other') provider = (await ask(text({ output, message: 'Exact Hindsight provider name',
       validate: value => value?.trim() ? undefined : 'Enter a provider name.' }))).trim();
     suggested = false;
@@ -575,7 +579,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ...(view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'],
-        ...(view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
+        ...(view.services.hindsightInstalled && view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ['terminal-updates', 'Terminal updates · ' + (view.terminalUpdates ? 'On' : 'Off')],
         ...(process.env.JOBBER_TIMEZONE ? [] : [['timezone', 'Change time zone']]),
         ['notifications', 'Heartbeat and notification preferences'], ['back', 'Back to review'],
