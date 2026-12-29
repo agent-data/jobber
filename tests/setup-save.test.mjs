@@ -140,6 +140,20 @@ test('an existing memory key stays with its original URL through a setup URL edi
   `];
   const access = extra => JSON.parse(run(child, undefined, extra).stdout);
   assert.deepEqual(access(), { url: old, attached: true, metadata: false });
+  const before = readFileSync(path);
+  for (const address of [old, old + '/third']) {
+    const changedAgain = run(['--input-type=module', '-e', `
+      import { privateInputs } from './scripts/setup-credentials.mjs';
+      import assert from 'node:assert/strict';
+      const edits = privateInputs();
+      await edits.collect('HINDSIGHT_API_KEY', { stdin: true, replace: true, address: process.argv[1] });
+      assert.throws(() => edits.save([], undefined, undefined, process.argv[2]), /address changed/);
+      edits.discard(['HINDSIGHT_API_KEY']);
+    `, next, address], 'second address input');
+    assert.equal(changedAgain.status, 0, changedAgain.stderr);
+    assert.deepEqual(readFileSync(path), before);
+    assert.deepEqual(access(), { url: old, attached: true, metadata: false });
+  }
   const result = setup(...save, '--memory-url', next);
   assert.equal(JSON.parse(result.stdout).completed.includes('settings'), true, result.stderr);
   assert.deepEqual(access({ JOBBER_HINDSIGHT_KEY_URL: next }), { url: next, attached: false, metadata: false });

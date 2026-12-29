@@ -115,7 +115,7 @@ export function privateInputs() {
       const different = address && address !== memoryBinding.address;
       if (different && process.env[key] && fromShell(key))
         throw new Error('Pair your shell HINDSIGHT_API_KEY with HINDSIGHT_API_URL, or unset it before changing services.');
-      if (different && changed.includes(key))
+      if (different && pending.has(key))
         throw new Error('The Hindsight address changed after key entry. Enter its matching key before saving.');
       const bind = changed.includes(key) || (different && prior[key] && !prior.JOBBER_HINDSIGHT_KEY_URL);
       const source = bind ? assign(original, 'JOBBER_HINDSIGHT_KEY_URL', memoryBinding.address) : original;

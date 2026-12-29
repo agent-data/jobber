@@ -644,7 +644,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
         return credentials.collect(memory.credential);
       });
-      if (result.status === 'saved') return result;
+      if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
       if (result.live) return finishRunning(result, check);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package

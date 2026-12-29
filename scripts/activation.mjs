@@ -5,6 +5,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { providerKeys } from '../models/native.mjs';
 import { buildSettings } from '../models/settings.mjs';
 import { acquireLock, checkPrivate } from '../models/private-files.mjs';
+import { configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
+import { telegramKeys } from './telegram-account.mjs';
+import { linqInputs } from './linq-settings.mjs';
 import { generationEnvironment } from './managed-memory.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { eveEnvironment, home, memoryKey } from './settings.mjs';
@@ -44,11 +47,20 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
     const base = custom || env[key.replace(/_API_KEY$/, '_BASE_URL')];
     if (token?.trim()) chat[provider] = tag('chat', provider, base || null, token);
   }
-  const { hindsight } = values;
+  const { hindsight, connections } = values;
+  const receiverNames = new Set(configuredDestinations({ ...values.notifications, connections })
+    .flatMap(destinationCredentials));
+  for (const { id, channel, telegram } of connections) {
+    const names = channel === 'linq' ? Object.values(linqInputs(id)) :
+      channel === 'telegram' ? telegramKeys(id, telegram?.mode) : [];
+    for (const name of names) receiverNames.add(name);
+  }
   const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
     Object.entries(generationEnvironment(hindsight)).filter(([name]) => name.startsWith('HINDSIGHT_API_')).sort()) : undefined;
   return { salt, chat, generation, build: tag('build', buildSettings(values)),
     access: memoryAccess(hindsight, password, salt, env.HINDSIGHT_API_KEY),
+    receivers: tag('receivers', [...receiverNames].sort().map(name => [name, process.env[name]])),
+    quick: tag('quick', env.JOBBER_QUICK_MODEL_SET, env.JOBBER_QUICK_MODEL),
     search: tag('search', env.AGENT_DATA_BASE_URL, env.AGENT_DATA_API_KEY) };
 }
 
@@ -73,7 +85,7 @@ export function activation(record, values, models, credentials = {}) {
   if (!active) return result('restart-jobber');
   const requested = launchInputs(values, eveEnvironment(values.hindsight), connectionPassword(), active.salt);
   target.inputs = requested;
-  const changed = ['build', 'access', 'search'].some(key => requested[key] !== active[key]);
+  const changed = ['build', 'access', 'search', 'quick', 'receivers'].some(key => requested[key] !== active[key]);
   const privateEdit = Object.entries(credentials).some(([name, source]) =>
     source === 'entered' && name !== 'HINDSIGHT_API_LLM_API_KEY');
   const needsAccount = Object.values(models).some(selection => selection &&

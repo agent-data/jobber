@@ -14,7 +14,7 @@ import { downloadConsent, installSoftware, softwareReview } from './setup-softwa
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
-import { configPath, defaults, directKeyIssue, envPath, home, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
+import { configPath, defaults, directKeyIssue, envPath, home, memoryBinding, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
@@ -143,6 +143,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (quickSource === 'JOBBER_QUICK_MODEL' && models.quick)
     notices.push('JOBBER_QUICK_MODEL overrides quick review and uses the direct OpenAI connection. Check billing with that provider.');
   keys.add('AGENT_DATA_API_KEY');
+  if (privateInputs.source('HINDSIGHT_API_KEY') === 'entered' && memoryBinding.address !== values.hindsight.url)
+    privateInputs.discard(['HINDSIGHT_API_KEY']);
   const accessKey = memoryKey(values.hindsight.url);
   if (accessKey) keys.add('HINDSIGHT_API_KEY');
   else if (process.env.HINDSIGHT_API_KEY) notices.push('The saved Hindsight key belongs to another address. Jobber will leave it out. Enter a matching key here if the new service requires one.');
@@ -154,6 +156,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     for (const name of Object.values(linqInputs(id))) keys.add(name);
   }
   for (const key of required) if (!(key === 'HINDSIGHT_API_KEY' ? accessKey : privateInput(key))?.trim()) missing.push(key);
+  for (const destination of overview.destinations)
+    for (const name of destination.credentials) keys.add(name);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
   const searchIssue = directKeyIssue('AGENT_DATA_API_KEY');
@@ -208,6 +212,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
     Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
+    if (result.nextAction !== 'review' && options.repair?.length) result.nextAction = 'restart-jobber';
     if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';
     else if (result.nextAction.startsWith('restart-')) {
       result.restart = result.nextAction.slice('restart-'.length);
@@ -235,6 +240,10 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
   if (active && review.downloads.length)
     return { ...review, status: 'needs-install', next: 'Stop Jobber and review the required software before applying this change.' };
+  if (active && review.restart && review.memory.chatgpt) {
+    const pending = await checkMemorySignIn(review, settings().values.hindsight, { interactive: !options.json, draft: true });
+    if (pending) return pending;
+  }
   const release = active ? lockActivation() : undefined;
   try {
     if (active && runtimeRecord()?.startedAt !== review[activationTarget].startedAt)
@@ -284,26 +293,35 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       lines.set(id, { ready, next, missing });
     }
   }
-  if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
   const active = review.runtime !== 'stopped';
+  if (options.json && options.checked?.size && active) {
+    // Identity checks can replace the proposed registration. Reassess the
+    // actual inputs once without repeating a provider call.
+    const checked = await inspect(options, privateInputs);
+    if (checked.nextAction !== review.nextAction || checked[activationTarget]?.startedAt !== review[activationTarget]?.startedAt)
+      return { ...checked, status: 'needs-confirmation', next: 'The verified connection changed the action. ' + checked.next };
+    review = checked;
+  } else if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
   if (restart === 'jobber') {
     run('stop', true);
     if (recordedState() !== 'stopped') throw new Error('Cannot verify shutdown. Check status. Credentials remain unchanged.');
     completed.push('stopped Jobber');
   }
-  const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
+  const privateNames = Object.keys(review.credentials);
   try {
     const release = !active && existsSync(home) ? lockActivation() : undefined;
     try {
       if (!active && recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before saving.');
-      setup(review.models.main, options, review.memory, completed, privateInputs, [...privateNames]);
+      setup(review.models.main, options, review.memory, completed, privateInputs, privateNames);
     } finally { release?.(); }
   } catch (error) {
     if (completed.includes('settings')) error.resume = reviewCommand + featureFlags(options.feature ?? []);
     throw error;
   }
   if (active) {
-    if (!restart) return { ...review, status: 'saved', next: 'Settings saved. Active work keeps its model. The next turn uses your saved choice.' };
+    if (!restart) return { ...review, status: 'saved', next: review.modelReadiness.main.status === 'blocked'
+      ? 'Settings saved. Before starting a new turn, ' + review.modelReadiness.main.next
+      : 'Settings saved. Active work keeps its model. The next turn uses your saved choice.' };
     if (restart === 'jobber') {
       const { buildState } = await import('./runtime.mjs');
       let build = true;
