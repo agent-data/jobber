@@ -26,7 +26,7 @@ The test runs the committed README commands with [pipeline failure reporting](ht
 
 ## Check startup through the installed command
 
-**This separate check runs real services and a scheduler.** Use an isolated account, a fresh directory outside any checkout, no working keys or notification accounts and at least 15 minutes before the next four-hour UTC boundary. Export these absolute paths in the test shell.
+**This separate check runs real services and a scheduler.** Use an isolated account, a fresh directory outside any checkout, no working keys or notification accounts and at least 15 minutes before the next four-hour UTC boundary. Leave the [default managed address](managed-memory.md) `127.0.0.1:8888` free for both runs. The clean shell has no address override. Export these absolute paths in the test shell.
 
 - `JOBBER_HINDSIGHT_PYTHON` points to an isolated Python environment with [managed Hindsight](managed-memory.md) and pg0 already installed. Keep uv on PATH.
 - `HF_HOME` points to an isolated cache with [both CPU retrieval models](storage.md#installation-size) under `hub`. Use a separate `PG0_INSTALLATION_DIR` for cached PostgreSQL binaries if available.

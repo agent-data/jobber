@@ -349,14 +349,16 @@ def managed_return(owner, app, command, steps, options):
     # Explicit local run only. Retain the home for recovery if shutdown fails.
     # See CONTRIBUTING.md for isolated assets and scheduling requirements.
     private = owner / ".jobber"
+    # A shell-only address disappears on clean resume. Use the ordinary
+    # managed endpoint and refuse to share it. Launch rechecks availability.
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 8888))
     env = dict(PATH=os.environ["PATH"], HOME=str(owner), TMPDIR=str(owner.parent),
                EVE_TELEMETRY_DISABLED="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
                HF_HOME=os.environ["HF_HOME"], JOBBER_HINDSIGHT_PYTHON=os.environ["JOBBER_HINDSIGHT_PYTHON"],
                JOBBER_TIMEZONE="UTC", JOBBER_PORT="0",
-               HINDSIGHT_API_URL=f"http://127.0.0.1:{port}", npm_config_offline="true", npm_config_cache=cache)
+               npm_config_offline="true", npm_config_cache=cache)
     for name in ("PG0_INSTALLATION_DIR",):
         if name in os.environ:
             env[name] = os.environ[name]
