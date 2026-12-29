@@ -77,4 +77,3 @@ export async function prepareProfile(app, current) {
   say('Open a fresh client to load it. Jobber did not restart your assistant or subscribe it to updates.');
   return name;
 }
-

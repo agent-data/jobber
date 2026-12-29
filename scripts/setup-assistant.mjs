@@ -101,4 +101,3 @@ export async function assistantGuide(item, receivers) {
     }
   }
 }
-
