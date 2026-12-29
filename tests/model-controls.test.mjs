@@ -72,7 +72,7 @@ test('the model picker accepts an exact ID without credentials', async t => {
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Provider connection', '1\r'], ['Model ID', 'Enter exact\r'],
+    ['Provider connection', '7\r'], ['Provider for exact ID', '\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   assert.deepEqual(await pickSelection(undefined, ui), main, ui.transcript());
@@ -91,7 +91,7 @@ test('picker saves an exact model ID when provider discovery lacks credentials',
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model role', '\r'], ['Provider connection', '\r'], ['Model ID', 'Enter exact\r'],
+    ['Model role', '\r'], ['Provider connection', '\x1b[A\r'], ['Provider for exact ID', '\r'],
     ['Exact model ID', switched.model + '\r'], ['Reasoning', 'low\r'],
   ]);
   const { modelPicker } = await import('../scripts/model-picker.mjs');
@@ -115,7 +115,7 @@ test('cancelling the picker after entering a model preserves the saved choices',
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model role', '\r'], ['Provider connection', '\r'], ['Model ID', 'Enter exact\r'],
+    ['Model role', '\r'], ['Provider connection', '\x1b[A\r'], ['Provider for exact ID', '\r'],
     ['Exact model ID', switched.model + '\r'], ['Reasoning', '\x1b'],
   ]);
   const { modelPicker } = await import('../scripts/model-picker.mjs');
@@ -134,7 +134,7 @@ test('keeping the current picker choices preserves its explicit context override
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model role', '\r'], ['Provider connection', '\r'], ['Model ID', '\r'],
+    ['Model role', '\r'], ['Provider connection', '\r'],
     ['Reasoning', '\r'],
   ]);
   const { modelPicker } = await import('../scripts/model-picker.mjs');
@@ -200,14 +200,14 @@ test('conversational model search reports a missing direct key and preserves the
 test('setup can enter a ChatGPT ID without opening the credential store or listing the account', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [
-    ['Choose a model provider', '4\r'], ['Choose a model', '\x1b[B\x1b[B\r'],
+    ['Choose a model provider', '7\r'], ['Provider for exact ID', '\x1b[B\x1b[B\x1b[B\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   const selection = await pickSelection(undefined, { ...ui, beforeList() {
     assert.fail('ChatGPT exact entry does not require an API key');
   } });
   assert.deepEqual(selection, { ...main, provider: 'chatgpt' }, ui.transcript());
-  assert.match(ui.transcript(), /Sign in.*ChatGPT/i);
+  assert.match(ui.transcript(), /ChatGPT.*sign in/i);
   assert.match(ui.transcript(), /account models/i);
 });
 

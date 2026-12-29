@@ -48,9 +48,11 @@ process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== u
 // Eve's account transport. A private prompt always writes to the file.
 export function directKeyIssue(key) {
   const provider = Object.keys(directBases).find(name => key === name.toUpperCase() + '_API_KEY');
-  if (!provider) return;
-  const base = provider.toUpperCase() + '_BASE_URL';
-  if (!publicBase(provider, privateInput(base)) && fromShell(key) !== fromShell(base))
+  const base = connectionBases[key];
+  if (!base || !privateInput(base)) return;
+  const standard = provider ? publicBase(provider, privateInput(base))
+    : privateInput(base).replace(/\/$/, '') === 'https://agent-data.motie.dev';
+  if (!standard && fromShell(key) !== fromShell(base))
     return `Set ${base} and ${key} together in the same private environment. Supply both in your shell or remove both shell overrides and use Jobber’s private .env. Then repeat your review.`;
 }
 
@@ -78,6 +80,7 @@ export function eveEnvironment() {
   // Eve protects even an empty inherited value from project files. The Find
   // client omits an empty base so SDK 0.3.0 supplies its own default.
   // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117
+  if (env.AGENT_DATA_API_KEY && directKeyIssue('AGENT_DATA_API_KEY')) throw new Error(directKeyIssue('AGENT_DATA_API_KEY'));
   env.AGENT_DATA_BASE_URL ??= '';
   Object.assign(env, openAIEnvironment());
   for (const [provider, standard] of Object.entries(directBases)) {

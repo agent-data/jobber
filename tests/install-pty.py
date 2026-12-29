@@ -407,8 +407,8 @@ def managed_return(owner, app, command, steps, options):
 def review_and_return(owner, app, retry, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
-    choose = [key("Choose a model provider"), key("Choose a number", "1\r"),
-              key("Back to providers", down + "\r"), key("Exact model ID", "gpt-4.1\r"),
+    choose = [key("Choose a model provider"), key("Choose a number", "7\r"),
+              key("Provider for exact ID"), key("Exact model ID", "gpt-4.1\r"),
               key("OpenAI API key", "local input\r"), key("Select channels to set up"),
               key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r")]
     if "JOBBER_TEST_MANAGED" in os.environ:

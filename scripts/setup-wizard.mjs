@@ -9,7 +9,7 @@ import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidanc
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
-import { chooseProvider, pickModelChoice, tuneSelection } from './model-picker.mjs';
+import { chooseProvider, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { providers, providerKeys } from '../models/native.mjs';
@@ -235,7 +235,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   async function key(name, replace = false) {
     const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers).find(route => route.key === name)?.name;
     if (service) {
-      if (replace && name === providerKeys[inventory?.provider]) inventory = undefined;
+      if (replace) lists.invalidate(name);
       return accountKey(inputs, name, service, replace);
     }
     if (!replace && privateInput(name)?.trim()) return true;
@@ -254,14 +254,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     say('Check these destinations privately before sending data or credentials. ' + view.endpoints.join(', '));
     return ask(approve('Approve these destinations for this step?'));
   }
-  let metadata, inventory;
+  const lists = modelLists();
+  let metadata;
   let signedIn = false;
   async function pickModel() {
-    say('Choose a provider for Jobber. Escape cancels setup.');
-    const picked = await ask(pickModelChoice(main, { beforeList: provider => key(providerKeys[provider]) }));
-    signedIn ||= picked.signedIn;
+    const picked = await ask(pickModelChoice(main, { beforeList: key, lists }));
+    signedIn = Boolean(lists.get({ provider: 'chatgpt', credential: 'Eve', scope: 'account' })?.inventory);
     metadata = picked.metadata;
-    inventory = picked.inventory;
     useModel(picked.choice);
   }
   function useModel(choice) {
@@ -527,8 +526,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'memory-model') {
         const provider = view.memory.provider;
         const picked = await pickModelChoice(undefined, {
-          memoryProvider: provider, inventory, memoryCredential: view.memory.credential,
-          beforeList: name => key(providerKeys[name]),
+          lists, beforeList: key, memory: { ...view.memory, route: provider },
         });
         if (picked) edits['memory-model'] = picked.choice.model;
       }

@@ -1,0 +1,31 @@
+// Release preparation only. Public Models.dev v1 cost is already USD / million.
+// https://github.com/anomalyco/models.dev/blob/d5fffc2d983f0f0b5af2fde90d62cf9e5fc67bed/README.md
+import { hash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { z } from 'zod';
+
+const source = 'https://models.dev/api.json';
+const response = await fetch(source, { signal: AbortSignal.timeout(30000), redirect: 'error' });
+if (!response.ok) throw new Error('Models.dev returned HTTP ' + response.status);
+const content = await response.text();
+const catalog = JSON.parse(content);
+const text = z.string().trim().min(1).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const rate = z.number().nonnegative().optional();
+const row = z.object({
+  id: text, name: text, modalities: z.object({ output: z.array(text) }).optional(),
+  tool_call: z.boolean().optional(), structured_output: z.boolean().optional(),
+  limit: z.object({ output: rate }).optional(),
+  cost: z.object({ input: rate, output: rate }).optional(),
+});
+const providers = {};
+for (const provider of ['openai', 'anthropic', 'google', 'gateway', 'openrouter']) {
+  const records = catalog[provider === 'gateway' ? 'vercel' : provider].models;
+  providers[provider] = z.array(row).nonempty().parse(Object.values(records)).map(item => ({
+    id: item.id, name: item.name, text: item.modalities?.output.includes('text'),
+    tools: item.tool_call, structured: item.structured_output, maxOutput: item.limit?.output,
+    input: item.cost?.input, output: item.cost?.output,
+  })).sort((a, b) => a.id.localeCompare(b.id));
+}
+const snapshot = { source, sha256: hash('sha256', content), observedAt: new Date().toISOString(), providers };
+writeFileSync(new URL('../models/public-catalog.json', import.meta.url), JSON.stringify(snapshot) + '\n');
+console.log(snapshot.observedAt, snapshot.sha256);

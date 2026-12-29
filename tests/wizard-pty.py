@@ -74,8 +74,8 @@ down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
 if sys.argv[1:] == ["first"]:
-    opened = [(b"Choose a model provider", b"1\r"),
-              (b"Back to providers", down + b"\r"), (b"Exact model ID", b"gpt-4.1\r"),
+    opened = [(b"Choose a model provider", b"7\r"),
+              (b"Provider for exact ID", b"\r"), (b"Exact model ID", b"gpt-4.1\r"),
               (b"OpenAI API key", b"local input\r"), (b"Select channels to set up", b"\r"),
               (b"agent-data API key", b"local input\r"),
               (b"Continue unchecked", down + b"\r"), (b"Memory service", b"\r")]
@@ -162,7 +162,7 @@ cancel = (finish, b"\x1b")
 change = (finish, down + b"\r")
 channels = [change, (b"Change connections", down * 2 + b"\r")]
 later = (b"Save and finish later", down * 2 + b"\r")
-exact = [(provider, b"1\r"), (b"Back to providers", down + b"\r"), (b"Exact model ID", b"gpt-4.1\r")]
+exact = [(provider, b"7\r"), (b"Provider for exact ID", b"\r"), (b"Exact model ID", b"gpt-4.1\r")]
 typed = b"local input\r"
 direct = exact + [(b"OpenAI API key", typed)]
 skip = (optional, b"\r")
@@ -278,7 +278,7 @@ if sys.argv[1:] == ["memory"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["custom"]:
-    _, result = wizard([exact[0], (b"Back to providers", b"\r"), exact[2],
+    _, result = wizard([(provider, b"1\r"), exact[2],
         (b"Use your existing OpenAI API key?", b"\r"), skip,
         (b"agent-data API key", typed), cancel])
     assert b"OPENAI_BASE_URL" in result and b"AGENT_DATA_BASE_URL" in result
@@ -289,17 +289,16 @@ if sys.argv[1:] == ["custom"]:
 # Enter alone never chooses a vendor. Search only after the owner asks for models.
 first = cancel_at([(provider, b"\x1b")])
 assert b"Linq" not in first and b"PostgreSQL" not in first
-cancel_at([(provider, b"\r"), (b"Choose a number", b"1\r"), (b"Back to providers", up + b"\r"), (provider, b"\x1b")])
+cancel_at([(provider, b"\r"), (b"Choose a number", b"7\r"), (b"Provider for exact ID", up + b"\r"), (provider, b"\x1b")])
 cancel_at([(b"Which features", b"\x1b")], "--", "--software-only")
-model = cancel_at([(provider, b"1\r"), (b"Back to providers", b"\x1b")])
-assert "● List models with OPENAI_API_KEY".encode() in model
-plan = cancel_at([(provider, b"4\r"), (b"Back to providers", b"\x1b")])
-assert "● Sign in to ChatGPT".encode() in plan and b"Enter exact model ID" in plan
+for number, label in [(1, b"OpenAI"), (2, b"Anthropic"), (5, b"Google Gemini"), (6, b"OpenRouter")]:
+    model = cancel_at([(provider, str(number).encode() + b"\r"), (label + b" API key", b"\x1b")])
+    assert b"Back to providers" not in model
+assert b"ChatGPT" in first and b"sign in" in first and b"Enter exact model ID" in first
 connections = cancel_at(direct + [(optional, b"\x1b")])
 assert checked not in connections and b"Terminal chat is built in" in connections
 for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
     assert name in connections
-cancel_at([(provider, b"2\r"), (b"Back to providers", b"\r"), (b"Anthropic API key", b"\x1b")])
 search = cancel_at(direct + [skip, (b"agent-data API key", b"\x1b")])
 assert b"https://agent-data.motie.dev/settings/account#api-key" in search
 service = direct + [skip, *search_key]
@@ -335,7 +334,7 @@ cancel_at(service + [(b"Memory service", b"\r"), (b"HINDSIGHT_API_KEY", b"\x1b")
 blocked = dict(os.environ, JOBBER_HINDSIGHT_PYTHON=os.path.join(os.environ["HOME"], "missing", "python"))
 review = cancel_at(common + [(finish, b"\r"), (b"Change memory service", b"\x1b")], env=blocked)
 assert b"Change memory service" in review and b"Save and finish later" not in review
-gateway = [(provider, b"3\r"), exact[1], (b"Exact model ID", b"openai/gpt-4.1\r"),
+gateway = [exact[0], (b"Provider for exact ID", down * 2 + b"\r"), (b"Exact model ID", b"openai/gpt-4.1\r"),
            (b"Vercel AI Gateway API key", typed), skip, *search_key, (b"Memory service", b"\r")]
 if intel:
     review = cancel_at(gateway + [(b"Hindsight API URL", b"\r"), cancel])
@@ -347,7 +346,7 @@ else:
     review = cancel_at(gateway + [(b"Provider for memory generation", b"3\r"), cancel])
     assert b"gateway / openai/gpt-4.1" in review and b"separate ChatGPT sign-in" in review
 custom = dict(os.environ, OPENAI_BASE_URL="http://localhost:11434/v1")
-review = cancel_at([exact[0], (b"Back to providers", b"\r"), exact[2], skip, *search_key, *memory,
+review = cancel_at([(provider, b"1\r"), exact[2], skip, *search_key, *memory,
                     (finish, b"\r"), (b"Change memory service", b"\x1b")], env=custom)
 assert b"localhost:11434" not in review and b"Save and finish later" not in review
 pinned = dict(os.environ, JOBBER_TIMEZONE="America/Chicago", JOBBER_HINDSIGHT_MODE="external")

@@ -59,6 +59,7 @@ function execute(script, args) {
 }
 async function configuration() {
   const { modelReadiness } = await import('./model-readiness.mjs');
+  const { providerKeys } = await import('../models/native.mjs');
   const { privateInput } = await import('../models/direct-endpoints.mjs');
   const models = readModelSettings();
   const { values: requested, sources } = settings();
@@ -73,7 +74,7 @@ async function configuration() {
     modelReadiness: await modelReadiness(nativeModels),
     pendingBuild: JSON.stringify(buildSettings(requested)) !== JSON.stringify(built) || source.sha256 !== nativeBuilt?.source.sha256, running: 'Not checked by this command.',
     runtime: { node: process.version, dependencies: JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).dependencies },
-    credentials: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(privateInput(key)?.trim())])),
+    credentials: Object.fromEntries([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(privateInput(key)?.trim())])),
   };
 }
 if (terminalHelp) {
