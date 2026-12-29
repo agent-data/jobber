@@ -159,7 +159,9 @@ function heartbeatSummary(status, timing, nextRun) {
 }
 
 function lastHeartbeat(view) {
-  if (!view.lastHeartbeat) return 'New heartbeat every four hours in ' + view.timezone + '.';
+  if (!view.lastHeartbeat) return view.previousLaunch
+    ? 'Heartbeat timing unavailable. Check the schedule after startup.'
+    : 'New heartbeat every four hours in ' + view.timezone + '.';
   const { status, timing } = view.lastHeartbeat;
   return 'Heartbeat at last startup  ' + heartbeatSummary(status, timing) + '. Check live status for later changes.';
 }
@@ -561,7 +563,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         if (capacity && capacity < maxCompletion)
           say('Listed output limit ' + capacity + ' may be below Hindsight’s ' + maxCompletion + ' token request. You can change the memory model.');
       }
-      if (view.missing.length && view.next !== view.services.issue) say(view.next);
+      if ((view.missing.length || view.nextAction === 'review') && view.next !== view.services.issue) say(view.next);
       const memoryStep = view.nextAction === 'memory-model';
       // A post-install pause is read-only until an answer changes. Saving the
       // draft also records the memory model shown on this screen.
@@ -577,7 +579,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
         ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
-        ['change', view.runtime === 'stopped' ? 'Review or change settings' : 'Back to settings'],
+        ['change', 'Review or change settings'],
         ...(canSave && label && !memoryStep && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);

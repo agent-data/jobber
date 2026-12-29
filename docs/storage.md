@@ -85,7 +85,7 @@ To resume, use the last command printed in your private terminal. It keeps your 
 | Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |
 | Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to [review a change locally](#changing-a-running-installation). |
 
-Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world), register listeners and resume scheduled checks and deliveries. Providers can charge for them. The [supervisor](../scripts/runtime.mjs) checks Eve, Hindsight, PostgreSQL and the scheduler. Its live [heartbeat check](../scheduling/DAILY-WAKE-UP.md) matches the saved identity and reports timing. A paused or removed heartbeat can coexist with running services. The next scheduled time is an estimate. [Test a conversation](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) and [verify an update in its destination](channels.md#check-each-connection) separately.
+Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world), register listeners and resume scheduled checks and deliveries. Providers can charge for them. The [supervisor](../scripts/runtime.mjs) checks Eve, Hindsight, PostgreSQL and the scheduler. Its live [heartbeat check](../scheduling/DAILY-WAKE-UP.md) matches the saved identity and reports timing. A paused or removed heartbeat can coexist with running services. The next scheduled time is an estimate. An interrupted launch can leave no recorded heartbeat. In that case, check the schedule after startup. [Test a conversation](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) and [verify an update in its destination](channels.md#check-each-connection) separately.
 
 The [wizard](../scripts/setup-wizard.mjs) keeps messages on the [prompt stream](https://clig.dev/#the-basics). The [highlighted choice](https://bomb.sh/docs/clack/packages/prompts/#select) applies when you press Enter. A combined action authorizes the displayed work, including launch. **Save and install** alone always returns to setup. The [installer](../setup.sh) handles recovery until [Bash exec](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html#index-exec) hands control to Jobber. Closing or killing a process can interrupt the final message.
 
@@ -131,7 +131,7 @@ Both managers throttle retries to 30 seconds and allow up to ten minutes for ord
 
 ### Changing a running installation
 
-Open `jobber setup` and choose local review. Check the proposed action before you save. Choose **Back to settings** to edit it or **Cancel without saving** to keep your existing choices.
+Open `jobber setup` and choose **No** when asked to check live services. Choose **Review or change settings** for local review. Check the proposed action before saving or choose **Cancel without saving** to keep your existing choices.
 
 | Action | What happens |
 | --- | --- |

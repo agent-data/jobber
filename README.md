@@ -36,12 +36,12 @@ bash setup.sh
 
 Check **Application**, **Personal data** and **Command**. You can change the download folder or skip adding the command. Type **1** and press Enter to install. Enter alone keeps the choices open. **Cancel** leaves your files unchanged.
 
-Setup asks separately before [installing missing tools or replacing packages](docs/storage.md#private-tools) and before [editing shell files](docs/terminal.md#return-from-any-folder). Keep the full command it prints if `jobber` is unavailable. Use it in place of `jobber` below.
+Setup asks separately before [installing missing tools or replacing packages](docs/storage.md#private-tools) and before [editing shell files](docs/terminal.md#return-from-any-folder). Keep the full command it prints if `jobber` is unavailable. Use it in place of `jobber` below. If setup verifies the base packages and Eve patch, an [npm install-script notice](https://docs.npmjs.com/cli/v11/commands/npm-ci/#strict-allow-scripts) for `@mongodb-js/zstd` needs no action.
 
 **Protect your checkout and [private home](docs/storage.md#paths-and-access).** Jobber saves keys in plaintext by default. People and assistants you [connect](docs/channels.md#choose-connections) share memory and schedules and can run commands and access files under your account. Only connect those you trust.
 
 1. Choose an [AI provider](docs/model-controls.md) and search for a model by name or enter its exact ID. Use an eligible ChatGPT plan, Vercel AI Gateway or an OpenAI, Anthropic, Google Gemini or OpenRouter key. API billing is separate from ChatGPT.
-2. For terminal chat, press Enter to skip optional [connections](#conversation-channels). Use Space to select any you want. Enter your agent-data key privately. Setup checks access without running a search.
+2. Terminal chat is built in. Press Enter to skip extra [channels](#conversation-channels) or use Space to select them. **None** means no extra channels. Enter your agent-data key privately. Setup checks access without running a search.
 3. Choose [local memory](docs/managed-memory.md) or an existing Hindsight service. Hindsight needs separate permission to use ChatGPT. If offered [startup at login](docs/storage.md#starting-at-login), press Enter for Yes or type **n** for manual startup. Either choice lets you run Jobber now.
 4. Check the schedule and choose the action that starts Jobber. If you see **Save and install**, check the memory model after installation, then choose whether to start. To pause setup, choose **Save and finish later**. [Resume](docs/storage.md#review-and-resume-setup) with `jobber setup`.
 
@@ -49,7 +49,7 @@ Setup asks separately before [installing missing tools or replacing packages](do
 
 ### Start a conversation
 
-With no extra connections, a successful first launch opens an empty chat in your interactive terminal. Type your first request there. With extra connections, follow the pairing or registration steps below.
+If you start Jobber during fresh interactive setup with no extra channels, type your first request in the empty chat that opens. If you saved and returned later, run `jobber` after startup to open a chat. For extra channels, follow the pairing or registration steps below.
 
 > Find technical leadership roles where I’d still design software. Compare jobs with and without direct reports.
 
@@ -68,7 +68,11 @@ Ask about one posting it finds. To check delivery separately, ask Jobber to sche
 
 ## Background updates
 
-A new [heartbeat](skills/jobber-setup/references/daily-wake-up.md) checks every four hours by default. A check can finish quietly. In setup, choose **Review or change settings** and then **Heartbeat and notification preferences** to edit your instructions. Say “send it here” to use an established chat for a task. Otherwise Jobber can choose a destination using context, urgency and [your preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance). If a specified destination disappears, the update stays saved and unsent. [Investigate a missing update](skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before asking for another send.
+A new [heartbeat](skills/jobber-setup/references/daily-wake-up.md) checks every four hours by default. A check can finish quietly.
+
+To edit your instructions, run `jobber setup`. If asked to check live services, choose **No** for local review. Choose **Review or change settings**, then **Heartbeat and notification preferences**.
+
+Say “send it here” to use an established chat for a task. Otherwise Jobber can choose a destination using context, urgency and [your preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance). If a specified destination disappears, the update stays saved and unsent. [Investigate a missing update](skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before asking for another send.
 
 Run `jobber status` to check services and the live schedule while Jobber is running. Ask Jobber to pause the heartbeat to prevent future checks. Closing a chat leaves Jobber running, but sleep or shutdown can delay updates. Use `jobber stop` to stop managed services and `jobber start` to restart the same build.
 

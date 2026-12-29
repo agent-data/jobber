@@ -27,7 +27,7 @@ When setup installs the command outside your shell’s search path, it shows the
 
 ## Start or resume a conversation
 
-Terminal chat is built in. Setup opens an empty conversation on a successful first start with no extra connections and interactive input and output. Run `jobber` without redirecting input or output for a fresh conversation. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
+Terminal chat is built in. Starting Jobber during fresh interactive setup with no extra channels opens an empty conversation. When you return to saved setup, run `jobber` after startup to open one. Keep input and output connected to the terminal. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
 
 Replace `ID` with the exact ID from the same Jobber home.
 
