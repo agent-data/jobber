@@ -1,10 +1,11 @@
 """Run npm setup with a real prompt stream and optional interactive chat."""
+import fcntl
 import json
 import os
 from pathlib import Path
 import pty
 import select
-import shutil
+import struct
 import subprocess
 import sys
 import termios
@@ -15,8 +16,9 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=Fal
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
     master, slave = pty.openpty()
-    if hasattr(termios, "tcsetwinsize"):
-        termios.tcsetwinsize(slave, (48, 128))
+    # Python 3.9 lacks tcsetwinsize and an unsized PTY can wrap every character.
+    # https://docs.python.org/3.9/library/fcntl.html#fcntl.ioctl
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     child = subprocess.Popen(command or ["npm", "run", "--silent", "setup", *args], cwd=cwd,
                              stdin=slave, stderr=slave, stdout=slave if chat else subprocess.PIPE, env=env)
     transcript = bytearray()
@@ -165,7 +167,7 @@ exact = [(b"Provider connection", b"1\r"),
 change = (b"Review your choices", down + b"\r")
 channels = [change, (b"Change connections", down * 2 + b"\r")]
 edit_memory = [change, (b"Change memory service", down * 4 + b"\r")]
-offer = [] if shutil.which("jobber") else [(b"Add the jobber command", b"y\r")]
+offer = [(b"Choose a number:", b"1\r")]
 if sys.argv[1:] == ["deferred-telegram"]:
     # This entry cannot pass local token syntax validation or reach Telegram.
     private = Path(os.environ["JOBBER_HOME"])

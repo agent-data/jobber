@@ -2,6 +2,7 @@
 # recovery trap. Share its stop and confirm helpers until the final exec.
 . scripts/setup-runtime.sh
 owner_path=$PATH
+record_tools=$install_approved
 
 case $(uname -s) in
   Darwin|Linux) ;;
@@ -12,6 +13,7 @@ if ! select_runtime; then
   bash scripts/setup-download.sh check >&2
   confirm 'Download private Node and npm?'
   bash scripts/setup-download.sh install
+  record_tools=yes
   export PATH="$JOBBER_HOME/node/bin:$PATH"
   check_runtime || stop 'Could not use the private Node and npm.'
 fi
@@ -78,7 +80,6 @@ remember_runtime() (
   done >"$temp"
   mv "$temp" "$JOBBER_HOME/installation-tools"
 )
-remember_runtime
 
 # npm ci clears node_modules. Check the direct dependencies and maintained
 # Eve outputs before offering it. See docs/storage.md#installation.
@@ -89,22 +90,20 @@ base_ready() {
 if ! base_ready; then
   [[ -w . ]] || stop 'Use a writable Jobber checkout to install its packages.'
   [[ ! -L node_modules ]] || stop 'Check the linked node_modules. Setup leaves linked packages untouched.'
+  echo 'npm ci installs the locked packages, runs installation scripts and applies the Eve patch.' >&2
   if [[ -e node_modules ]]; then
     echo 'Package checks failed. npm ci replaces node_modules. Stop Jobber and preserve any edits first.' >&2
+    confirm 'Replace the existing packages?'
+  elif [[ -z $install_approved ]]; then
+    confirm 'Install base packages to open the wizard?'
   fi
-  echo 'npm ci downloads the locked packages here, runs installation scripts and applies the Eve patch.' >&2
-  confirm 'Install base packages to open the wizard?' command
   npm ci --include=dev --ignore-scripts=false --no-audit --no-fund >&2 ||
     stop 'Base installation failed. Check npm output, network and disk space.'
   base_ready || stop 'Check the installed packages and Eve patch before retrying.'
   echo 'Base packages and Eve patch verified.' >&2
+  record_tools=yes
 fi
-if [[ $offer == pending ]]; then
-  printf 'Add the jobber command at %s for this account? [y/N] ' "$entry" >&2
-  if IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]]; then
-    offer=add
-  fi
-fi
+if [[ $record_tools == yes ]]; then remember_runtime; fi
 if [[ $offer == add ]]; then
   node scripts/install-command.mjs "$entry"
 fi
@@ -121,4 +120,3 @@ elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; 
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi
 printf 'Check Jobber from any folder with\n%q status\n' "$JOBBER_ENTRY" >&2
-exec node scripts/jobber.mjs setup

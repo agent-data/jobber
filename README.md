@@ -13,7 +13,7 @@ For a new install, use a regular account with Bash, Git, curl and internet acces
 
 Startup and restart have been checked on Apple silicon macOS 15.5. Native Linux and WSL2 remain unverified.
 
-This command runs [install.sh](install.sh) from the GitHub preview branch. It fetches [setup.sh](setup.sh) and the new application at the same commit. The branch can change. Use a checkout to inspect that exact copy first.
+This runs [install.sh](install.sh) from the GitHub preview branch. It fetches [setup.sh](setup.sh) and opens **Install Jobber**. The application download waits for your approval and uses the same commit as the installer. To inspect the files first, use a checkout.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash
@@ -37,7 +37,9 @@ bash setup.sh
 
 ### Finish setup
 
-Check the application folder and private home. Setup reuses compatible tools and asks before [installing missing software](docs/storage.md#private-tools). Accept the optional `jobber` command or use the full path setup prints. If your shell cannot find the command, setup can [enable it in new terminals](docs/terminal.md#return-from-any-folder) with your permission. If interrupted, [resume from the last completed step](docs/storage.md#review-and-resume-setup).
+Review **Application**, **Personal data** and **Command**. You can change the download folder or skip adding the command. Type **1** and press Enter to install the app and its packages. Enter alone keeps the choices open. **Cancel** leaves your files unchanged.
+
+Setup asks separately before [installing missing tools or replacing packages](docs/storage.md#private-tools) and before [editing shell files](docs/terminal.md#return-from-any-folder). Keep the full command it prints if you won’t use `jobber`. If interrupted, [resume with the printed command](docs/storage.md#installation).
 
 **Only connect people and assistants you trust.** They can ask Jobber to [run commands and access files under your account](docs/channels.md#choose-connections). Conversations share memory and schedules. Protect your checkout and [private home](docs/storage.md#paths-and-access), which stores keys in plaintext by default.
 

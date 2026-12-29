@@ -39,7 +39,7 @@ def terminal(home, command, steps, *, code=1, **options):
     if not pid:
         os.chdir(home)
         os.execvpe("bash", ["bash", "-o", "pipefail", "-c", command], env)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 48, 128, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     result = bytearray()
     responses = iter(steps)
     prompt = next(responses, None)
@@ -100,7 +100,8 @@ def shell(owner, command, *, path, executable="bash", code=0, login=False):
 
 
 cancel = [(wizard, "\x1b")]
-prepare = [(("Install base packages",), "y\r")]
+prepare = [(("Choose a number:",), "1\r")]
+cancel_install = [(("Choose a number:",), "\r"), (("Choose a number:",), "3\r")]
 
 
 def check_persistent_path(checkout):
@@ -117,7 +118,7 @@ def check_persistent_path(checkout):
                 profile.write_text("# previous configuration")
             start = "bash " + shlex.quote(str(checkout / "setup.sh"))
             ask = "Update these shell settings?"
-            decline = terminal(owner, start, [key("Add the jobber command", "y\r"), key(ask, "n\r"), *cancel],
+            decline = terminal(owner, start, [*prepare, key(ask, "n\r"), *cancel],
                                SHELL=executable)
             for profile in profiles:
                 assert profile.name in decline and profile.read_text() == "# previous configuration"
@@ -145,7 +146,7 @@ def check_launcher(checkout):
         owner = Path(tmp).resolve()
         short_path = str(owner / ".local/bin") + ":" + os.environ["PATH"]
         output = terminal(owner, f"cd {shlex.quote(str(checkout))} && bash setup.sh",
-                          [(("Add the jobber command",), "y\r"), *cancel],
+                          [*prepare, *cancel],
                           JOBBER_HOME=str(owner / "private data"), PATH=short_path)
         assert str(checkout) in output and str(owner / "private data") in output
         assert "Setup cancelled" in output
@@ -177,7 +178,14 @@ def check_launcher(checkout):
         assert json.loads(shell(owner, "jobber status", path=fresh_path).stdout)["state"] == "stopped"
         print("An unconfigured chat points to setup and leaves the installation stopped.")
 
+        # Even an unavailable credential file must not prevent launcher help.
+        unusable = owner / "private data/.env"
+        unusable.mkdir()
         help_text = shell(owner, "jobber --help", path=fresh_path).stdout
+        unusable.rmdir()
+        for operation in ("setup", "start", "status"):
+            assert "jobber " + operation in help_text
+            assert str(full) + "' " + operation in direct.stdout
         assert "jobber --session ID" in help_text and "jobber --print" in help_text
         assert "jobber usage --session" in help_text and "npm run" not in help_text
         options = shell(owner, "jobber setup --json --help", path=fresh_path)
@@ -217,11 +225,28 @@ def check_launcher(checkout):
             if shutil.which(name):
                 (tools / name).symlink_to(shutil.which(name))
         clean = str(tools)
-        with tempfile.TemporaryDirectory() as blank:
-            fresh = Path(blank).resolve()
-            output = terminal(fresh, manual, [(("Download private Node",), "n\r")], PATH=clean)
-            assert not (fresh / ".jobber/node").exists() and "24.24.0" in output
-            print("A missing Node/npm pair offers a private runtime. Decline installs nothing.")
+        for mode in ("add", "skip", "occupied"):
+            with tempfile.TemporaryDirectory() as blank:
+                fresh = Path(blank).resolve()
+                target = fresh / ".local/bin/jobber"
+                edit = [key("Choose a number:", "2\r")] if mode == "skip" else []
+                output = terminal(fresh, manual, [*edit, *prepare, key("Download private Node", "n\r")], PATH=clean)
+                assert not (fresh / ".jobber/node").exists() and "24.24.0" in output and not target.exists()
+                assert "Application ready" not in output and "Setup unfinished" in output
+                if mode == "occupied":
+                    target.parent.mkdir(parents=True)
+                    target.write_text("Keep this file")
+                retry = output.strip().splitlines()[-1]
+                reopened = terminal(fresh, retry, [*prepare, *cancel])
+                if mode == "occupied":
+                    assert target.read_text() == "Keep this file"
+                    assert "Skip adding" not in reopened and "Add the jobber" not in reopened
+                else:
+                    assert target.exists() == (mode == "add")
+                status = next(line for line in reopened.splitlines() if line.endswith(" status"))
+                checked = shell(fresh, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
+                assert json.loads(checked.stdout)["home"] == str(fresh / ".jobber")
+                print(f"Declined private Node, restored tools and followed the printed retry ({mode}).")
         output = terminal(owner, manual, [(("Choose all connections",), "\x1b")], PATH=clean)
         assert node in output
         assert str(owner / "private data") in output
@@ -235,9 +260,9 @@ def check_launcher(checkout):
         retry = output.strip().splitlines()[-1]
         assert shlex.split(retry) == ["JOBBER_HOME=" + str(owner / "private data"), "bash", str(checkout / "setup.sh")]
         retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
-        terminal(owner, retry, [(("Continue",), "n\r")], PATH=fresh_path)
+        terminal(owner, retry, [key("Choose a number:", "2\r")], PATH=fresh_path)
         assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
-        terminal(owner, retry, [(("Continue",), "y\r"), (("Choose all connections",), "\x1b")], PATH=fresh_path)
+        terminal(owner, retry, [*prepare, (("Choose all connections",), "\x1b")], PATH=fresh_path)
         state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
         assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
@@ -252,7 +277,7 @@ def check_launcher(checkout):
                                            EVE_TELEMETRY_DISABLED="1", PATH=os.environ["PATH"]))
         assert detached.returncode != 0 and set(owner.rglob("*")) == before
         retry = detached.stderr.decode().strip().splitlines()[-1]
-        output = terminal(owner, retry, [(("Add the jobber command",), "n\r"), *cancel])
+        output = terminal(owner, retry, [key("Choose a number:", "2\r"), *prepare, *cancel])
         assert not (owner / ".local/bin/jobber").exists()
         fallback = output.strip().splitlines()[-1]
         assert fallback.endswith(" setup") and fallback != "jobber setup"
@@ -296,7 +321,7 @@ def check_launcher(checkout):
                 path = str(target.parent) + ":" + str(other.parent) + ":" + path
             else:
                 other.symlink_to(owner / "missing")
-            output = terminal(owner, manual, cancel, PATH=path)
+            output = terminal(owner, manual, [*prepare, *cancel], PATH=path)
             fallback = output.strip().splitlines()[-1]
             assert "untouched" in output and "export PATH" not in output
             assert fallback.endswith(" setup") and fallback != "jobber setup"
@@ -361,7 +386,7 @@ def managed_return(owner, app, resume, steps):
     print("Repeated start, interactive handoff, idle resume, heartbeat and shutdown verified.")
 
 
-def review_and_return(owner, app, retry):
+def review_and_return(owner, app, retry, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
     choose = [key("Provider connection"), key("Choose a number", "1\r"),
@@ -376,7 +401,7 @@ def review_and_return(owner, app, retry):
         key("Memory service", down + "\r"), key("Hindsight API URL")]
     output = terminal(owner, retry, [*prepare, *choose, *memory, *details,
                       change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 3 + " \r"),
-                      key("Review your choices", "\x1b")])
+                      key("Review your choices", "\x1b")], **options)
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr
     visible = subprocess.check_output(["node", "-p",
@@ -419,7 +444,11 @@ def review_and_return(owner, app, retry):
         return managed_return(owner, app, elsewhere, choose)
     edit = [change, key("Heartbeat and notification", "\x1b[A" * 2 + "\r"),
             key("Tab then Enter", "Use Terminal for brief updates.\t\r")]
+    records = [private / name for name in ("installation", "installation-tools")]
+    original = [record.stat().st_mtime_ns for record in records]
     draft = terminal(owner, elsewhere, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
+    assert original == [record.stat().st_mtime_ns for record in records]
+    assert "Install Jobber" not in draft and "Update these shell settings?" not in draft
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
     saved = terminal(owner, elsewhere, [*choose, *external, *edit,
                      key("Review your choices"), key("Install the listed software", "\x1b")])
@@ -484,7 +513,6 @@ def exercise(root, entry):
                        env=dict(local, **rewrite), timeout=60)
         app = folder / "jobber"
         command = f"cd {shlex.quote(str(app))} && {setup}"
-        download = []
     else:
         command = install.replace(url.decode(), root.as_uri())
         before = baseline(owner)
@@ -494,22 +522,59 @@ def exercise(root, entry):
         assert detached.returncode != 0 and set(owner.rglob("*")) == before
         handoff = detached.stderr.decode().strip().splitlines()[-1]
         assert str(owner) in handoff and command in handoff
-        output = terminal(owner, handoff, [(("Application folder",), "\r"), (("Download",), "n\r")], **rewrite)
+        output = terminal(owner, handoff, cancel_install, **rewrite)
         assert str(owner / "private data") in output and set(owner.rglob("*")) == before
         print("Detached pipe gives a usable command and decline leaves no installation.")
+        occupied = root / "occupied"
+        taken = occupied / ".jobber/app"
+        taken.mkdir(mode=0o700, parents=True)
+        taken.parent.chmod(0o700)
+        (taken / "notes").write_text("Keep me")
+        alternate = root / "new location"
+        output = terminal(occupied, command, [key("Choose another folder", str(alternate) + "\r"),
+                          *cancel_install], **rewrite)
+        assert str(alternate) in output and not alternate.exists()
+        assert (taken / "notes").read_text() == "Keep me" and not (taken.parent / "installation").exists()
+        print("An occupied default folder can be changed without touching existing files.")
 
         app = owner / ".jobber" / "app"
-        download = [(("Application folder",), "\r"), (("Download",), "y\r")]
+    before = baseline(owner)
+    help_command = command + (" -s -- --help" if entry == "pipe" else " --help")
+    help_text = subprocess.check_output(["bash", "-o", "pipefail", "-c", help_command], cwd=owner,
+                                        env=local, text=True, stdin=subprocess.DEVNULL)
+    assert all("jobber " + operation in help_text for operation in ("setup", "start", "status"))
+    assert set(owner.rglob("*")) == before
+    output = terminal(owner, command, cancel_install, **rewrite)
+    assert set(owner.rglob("*")) == before
+    assert "Install Jobber" in output and output.count("Choose a number:") == 2
+    assert all(text in output for text in ("Application", "Personal data", "Command", str(app),
+                                           str(owner / ".jobber"), str(owner / ".local/bin/jobber")))
+    assert "package installation scripts" in output and "Application ready" not in output
+    if entry == "pipe":
+        assert "Jobber will download the app and run its package installation scripts." in output
+        assert "Choose another folder or skip adding the jobber command" in output
+    else:
+        assert "download the app" not in output and "Skip adding the jobber command" in output
+        assert "Choose another folder" not in output
     assert not (app / "node_modules").exists()
-    output = terminal(owner, command, [*download, key("Install base packages", "n\r")], **rewrite)
-    assert not (app / "node_modules").exists()
+    print("Blank Enter stays. Cancel leaves the home and checkout untouched.")
+    review_and_return(owner, app, command, **rewrite)
     assert git(app, "rev-parse", "HEAD").decode().strip() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
-    print("Reached the README revision without dependencies. Declining packages left them absent.")
-    review_and_return(owner, app, output.strip().splitlines()[-1])
+    for client in (".agents", ".claude"):
+        assert (app / client / "skills/jobber-setup/SKILL.md").samefile(app / "skills/jobber-setup/SKILL.md")
+    print("One Install opened the wizard at the selected revision. Both assistant links resolve.")
     if "JOBBER_TEST_MANAGED" in os.environ:
         return
     if entry == "checkout":
+        # Remove one real dependency from lookup in this disposable checkout.
+        dependency = app / "node_modules/eve"
+        dependency.rename(root / "saved eve")
+        output = terminal(owner, command, [key("Replace the existing packages?", "n\r")])
+        assert "npm ci replaces node_modules" in output and not dependency.exists()
+        assert (app / "node_modules/ai/package.json").is_file()
+        (root / "saved eve").rename(dependency)
+        print("Declining package repair preserves the installed dependencies.")
         check_persistent_path(app)
         check_launcher(app)
         return
@@ -519,7 +584,8 @@ def exercise(root, entry):
     drive = root / "external drive"
     drive.mkdir()
     app = drive / "Jobber checkout"
-    destination = [(("Application folder",), str(app) + "\r"), (("Download",), "y\r")]
+    destination = [key("Choose a number:", "2\r"), key("Choose a number:", "1\r"),
+                   key("New folder or existing checkout", str(app) + "\r"), *prepare]
     # Bound the disposable transfer below its pack size. Git can propagate
     # its own nonzero status (128 on macOS) instead of a wizard exit code.
     output = terminal(owner, "ulimit -f 64; " + command, destination, code=None, **rewrite)
@@ -538,7 +604,7 @@ def exercise(root, entry):
     assert recovery.strip().splitlines()[-1] == retry
     missing.rename(drive)
     print("Unavailable transfer directory prompts for reconnect before any download.")
-    output = terminal(owner, retry, [(("Download",), "y\r"), *prepare, *cancel], **rewrite)
+    output = terminal(owner, retry, [*prepare, *cancel], **rewrite)
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode().strip() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
 
@@ -584,16 +650,14 @@ def exercise(root, entry):
                             JOBBER_HINDSIGHT_MODE="external"))
     config = old_owner / ".jobber/config.json"
     saved = config.read_bytes()
-    output = terminal(old_owner, command, [(("Application folder",), "\r")],
-                      **rewrite)
-    assert "Download" not in output and "existing" in output
-
-    output = terminal(old_owner, command, [(("Application folder",), str(legacy) + "\r"),
-                                          (("Continue",), "y\r"), (("Choose all connections",), "\x1b")], **rewrite)
+    output = terminal(old_owner, command, [key("Choose another folder")], **rewrite)
+    assert "download the app" not in output and "existing" in output
+    output = terminal(old_owner, command, [key("Choose another folder", str(legacy) + "\r"),
+                      *prepare, key("Choose all connections", "\x1b")], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
 
-    output = terminal(owner, command, [(("Continue",), "n\r")],
+    output = terminal(owner, command, [key("Choose a number:", "2\r")],
                       JOBBER_HOME="different", **rewrite)
     assert str(owner / ".jobber") in output and str(owner / "different") in output
     assert not (owner / "different").exists()
@@ -601,6 +665,22 @@ def exercise(root, entry):
 
 
 class Install(unittest.TestCase):
+    def test_checkout_cancel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            owner = Path(tmp).resolve()
+            profile = owner / ".bash_profile"
+            profile.write_text("# Keep my shell settings")
+            before = baseline(owner)
+            command = f"cd {shlex.quote(str(candidate))} && bash setup.sh"
+            output = terminal(owner, command, cancel_install, SHELL="/bin/bash")
+            self.assertEqual(before, set(owner.rglob("*")))
+            self.assertEqual(profile.read_text(), "# Keep my shell settings")
+            self.assertIn("Install Jobber", output)
+            self.assertIn(str(candidate), output)
+            self.assertIn("Skip adding the jobber command", output)
+            self.assertNotIn("download the app", output)
+            self.assertGreaterEqual(output.count("Choose a number:"), 2)
+
     def exercise_entry(self, entry):
         if "JOBBER_TEST_MANAGED" in os.environ:
             root = Path(os.environ["JOBBER_TEST_MANAGED"]).resolve() / entry

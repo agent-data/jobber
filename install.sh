@@ -4,6 +4,13 @@
 {
   set -e
   retry_download='curl -fsSL https://raw.githubusercontent.com/agent-data/jobber/codex/apt584-preview/install.sh | bash'
+  if [[ $1 == --help || $1 == -h ]]; then
+    echo 'Run this command in a private terminal to review installation and open setup.'
+    echo "$retry_download"
+    echo 'After installation, use jobber setup, jobber start and jobber status.'
+    echo 'If the command is unavailable, use the full path setup prints instead.'
+    exit 0
+  fi
   if [[ -n $JOBBER_HOME ]]; then
     [[ $JOBBER_HOME == /* ]] || JOBBER_HOME="$PWD/$JOBBER_HOME"
     printf -v retry_download '(export JOBBER_HOME=%q && %s)' "$JOBBER_HOME" "$retry_download"

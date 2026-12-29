@@ -6,9 +6,9 @@ select_runtime() {
     { IFS= read -r node_bin && IFS= read -r npm_bin && IFS= read -r uv_bin; } <"$saved" || return 1
     [[ $node_bin == /* && $npm_bin == /* && ( -z $uv_bin || $uv_bin == /* ) ]] || return 1
     export PATH="$node_bin:$npm_bin:${uv_bin:+$uv_bin:}$PATH"
+    check_runtime "$1" && return 0
+    export PATH="$original"
   fi
-  check_runtime "$1" && return 0
-  export PATH="$original"
   check_runtime "$1" && return 0
   [[ -x $JOBBER_HOME/node/bin/node ]] || return 1
   export PATH="$JOBBER_HOME/node/bin:$PATH"

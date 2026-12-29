@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Run an existing Jobber checkout in place. See docs/storage.md#installation.
 set -e
+if [[ $1 == --help || $1 == -h ]]; then
+  echo 'Run bash setup.sh in this checkout to review installation and open setup.'
+  echo 'After installation, use jobber setup, jobber start and jobber status.'
+  echo 'If the command is unavailable, use the full path setup prints instead.'
+  exit 0
+fi
 unset CDPATH
 umask 077
 previous= saved= state= commit= download=
@@ -8,17 +14,6 @@ previous= saved= state= commit= download=
 
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
-  if [[ $2 == command && $offer == pending ]]; then
-    printf 'Yes also adds the jobber command at %s. Type s to continue without it.\n' "$entry" >&2
-    printf '%s [y/s/N] ' "$1" >&2
-    IFS= read -r answer || stop 'Setup stopped.'
-    case $answer in
-      [yY]|yes) offer=add ;;
-      [sS]) offer=skip ;;
-      *) stop 'Setup stopped.' ;;
-    esac
-    return
-  fi
   printf '%s [y/N] ' "$1" >&2
   IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]] || stop 'Setup stopped.'
 }
@@ -56,6 +51,94 @@ is_jobber() {
     grep -Eq '"name"[[:space:]]*:[[:space:]]*"jobber"' "$1/package.json"
 }
 
+# A new download can use another directory or an existing checkout.
+# A completed checkout never becomes a download if its drive goes away.
+inspect_target() {
+  local dir
+  for dir in "$home" "$base"; do
+    [[ $dir != "$app" && $dir != "$app/"* ]] || stop 'Keep the private home outside the application directory.'
+  done
+  download=
+  if [[ -n $commit && ! -e $app && ! -L $app && ( -z $state || $state == downloading* ) ]]; then
+    if [[ -e $home/config.json || -e $home/.env || -d $home/workflow ]]; then
+      stop 'Jobber already has private files. Run bash setup.sh in your existing Jobber folder.'
+    fi
+    download=yes
+  elif ! is_jobber "$app"; then
+    stop "Check $app. Reconnect the drive or run bash setup.sh in your existing Jobber folder."
+  elif [[ -n $commit && -f $app/setup.sh && $(<"$app/setup.sh") != "$BASH_EXECUTION_STRING" ]]; then
+    # An earlier checkout owns its own installer and record format.
+    printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
+    stop "This checkout has its own version of setup. Review it, then run" "$retry"
+  fi
+}
+
+read_choice() {
+  printf '\nChoose a number: ' >&2
+  IFS= read -r choice || stop 'Setup cancelled.'
+}
+
+# Keep both locations and the command choice in memory until Install.
+# Replacing existing packages needs separate approval (docs/storage.md).
+review_install() {
+  local change action choice command folders=
+  if [[ -n $commit && -z $previous ]]; then folders=yes; fi
+  while :; do
+    change=
+    command="$app/scripts/jobber"
+    case $offer in
+      add) command=$entry; change='Skip adding the jobber command' ;;
+      skip) change='Add the jobber command' ;;
+      occupied) command="$command (existing command untouched)" ;;
+    esac
+    action=$change
+    if [[ $folders == yes ]]; then
+      action='Choose another folder'
+      if [[ $offer == add ]]; then action="$action or skip adding the jobber command"; fi
+      if [[ $offer == skip ]]; then action="$action or add the jobber command"; fi
+    fi
+    printf '\nInstall Jobber\n\n  Application    %s\n  Personal data  %s\n  Command        %s\n\n' \
+      "$app" "$home" "$command" >&2
+    if [[ $download == yes ]]; then
+      echo 'Jobber will download the app and run its package installation scripts.' >&2
+    else
+      echo 'Jobber will run its package installation scripts if needed.' >&2
+    fi
+    printf '\n  1  Install\n' >&2
+    if [[ -n $action ]]; then
+      printf '  2  %s\n  3  Cancel\n' "$action" >&2
+    else
+      echo '  2  Cancel' >&2
+    fi
+    read_choice
+    case $choice in
+      1) return ;;
+      2) [[ -n $action ]] || stop 'Setup cancelled.' ;;
+      3) stop 'Setup cancelled.' ;;
+      *) continue ;;
+    esac
+
+    if [[ $folders == yes ]]; then
+      choice=1
+      if [[ -n $change ]]; then
+        printf '\n  1  Choose another folder\n  2  %s\n  3  Back\n' "$change" >&2
+        read_choice
+      fi
+      if [[ $choice == 1 ]]; then
+        printf 'New folder or existing checkout (Enter to go back): ' >&2
+        IFS= read -r choice || stop 'Setup cancelled.'
+        if [[ -n $choice ]]; then
+          app=$(folder "$choice")
+          inspect_target
+        fi
+        continue
+      fi
+      [[ $choice == 2 ]] || continue
+    fi
+    if [[ $offer == add ]]; then offer=skip; else offer=add; fi
+  done
+}
+
 install() (
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
     stop "Check the drive and write access for $app. Retry with" "$retry_download"
@@ -65,6 +148,8 @@ install() (
   git -C "$stage" checkout -q --detach "$commit"
   is_jobber "$stage" && [[ -f $stage/setup.sh && -f $stage/scripts/setup-host.sh ]] ||
     stop 'The selected version is missing Jobber files. Setup stopped.'
+  [[ $(<"$stage/setup.sh") == "$BASH_EXECUTION_STRING" ]] ||
+    stop 'The downloaded installer does not match this checkout.'
   [[ ! -e $app && ! -L $app ]] || stop "The destination changed. Check $app before retrying."
   mv "$stage" "$app"
   trap - EXIT
@@ -73,6 +158,7 @@ install() (
 # Persist the target before the transfer. Only an unfinished download
 # can be retried into a missing folder. A lost drive is a different case.
 remember() (
+  if [[ $1 == "$state" && $app == "$previous" && $home == "$saved" ]]; then return; fi
   temp=$(mktemp "$base/.installation.XXXXXXXX")
   trap 'rm -f -- "$temp"' EXIT
   printf '%s\n%s\n%s\n' "$app" "$home" "$1" > "$temp"
@@ -86,11 +172,12 @@ record="$base/installation"
 if [[ -e $record || -L $record ]]; then
   [[ -f $record && -O $record && ! -L $record ]] &&
     { IFS= read -r previous && IFS= read -r saved && IFS= read -r state; } < "$record" &&
-    [[ $previous == /* && $saved == /* && ( $state == installed || $state == downloading ) ]] ||
+    [[ $previous == /* && $saved == /* && $state =~ ^(installed|downloading|(downloading|preparing)-(add|skip))$ ]] ||
     stop "Check the installation paths in $record before retrying."
 fi
 if [[ $1 == --jobber ]]; then
-  [[ $state == installed ]] || stop 'Finish installing Jobber with the original install command.'
+  [[ $state == installed || ( $state == preparing-* && $2 == setup && $# == 2 ) ]] ||
+    stop 'Finish installing Jobber with the original install command.'
   export JOBBER_HOME="$saved"
 fi
 home=${JOBBER_HOME-"${saved:-$base}"}
@@ -98,7 +185,7 @@ home=${JOBBER_HOME-"${saved:-$base}"}
 [[ $home == /* ]] || home="$PWD/$home"
 # A failed transfer has no setup.sh yet. Check the remembered locations
 # before asking to download again, without recreating a missing parent.
-if [[ $1 == --download && $state == downloading ]]; then
+if [[ $1 == --download && $state == downloading* ]]; then
   if [[ ! -d $saved || ! -d $(dirname -- "$previous") ]]; then
     stop "Reconnect the drive for $previous and $saved, then retry with" "$3"
   fi
@@ -117,34 +204,41 @@ if [[ $home == "$saved" && ! -d $saved ]]; then
        'Reconnect the drive. If the folder moved, replace the old JOBBER_HOME path below with its existing location.' \
        "$retry"
 fi
-check_private "$home"
-home=$(folder "$home")
+if [[ $home != "$base" ]]; then
+  check_private "$home"
+  home=$(folder "$home")
+fi
 if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
   commit=$2
   retry_download=$3
   app=${previous:-"$home/app"}
-  if [[ -z $previous ]]; then
-    printf 'Application folder [%s] (Enter to accept or type another path) ' "$app" >&2
-    IFS= read -r choice || stop 'Setup stopped.'
-    if [[ -n $choice ]]; then app=$(folder "$choice"); fi
+  if [[ -z $previous && ( -e $app || -L $app || -e $home/config.json || -e $home/.env || -d $home/workflow ) ]] &&
+     ! is_jobber "$app"; then
+    printf 'Jobber found existing files at %s.\n' "$home" >&2
+    printf 'Choose another folder or an existing checkout (Enter to cancel): ' >&2
+    IFS= read -r choice && [[ -n $choice ]] || stop 'Setup cancelled.'
+    app=$(folder "$choice")
   fi
 else
   app=$(cd -P -- "$(dirname -- "$0")" && pwd)
 fi
-for dir in "$home" "$base"; do
-  [[ $dir != "$app" && $dir != "$app/"* ]] || stop 'Keep the private home outside the application directory.'
-done
+inspect_target
 
 # Inspect the owner's PATH before changing directories or selecting private tools.
 entry="$HOME/.local/bin/jobber"
 lookup=$(command -v jobber || true)
-offer=skip
-if [[ ! -e $entry && ! -L $entry && -z $lookup ]]; then offer=pending; fi
+offer=occupied
+if [[ ! -e $entry && ! -L $entry && -z $lookup &&
+      ( ! -e $HOME/.local || -d $HOME/.local ) &&
+      ( ! -e $HOME/.local/bin || ( -d $HOME/.local/bin && -w $HOME/.local/bin ) ) ]]; then
+  offer=add
+  if [[ $app == "$previous" && $home == "$saved" && $state == *-skip ]]; then offer=skip; fi
+fi
 if [[ $1 == --jobber ]]; then
-  [[ $app == "$previous" && $home == "$saved" ]] && is_jobber "$app" ||
+  [[ $app == "$previous" && $home == "$saved" ]] ||
     stop "Check the selected application and private home in $record."
   # An existing launcher already knows the owner's choice of command.
-  offer=launcher
+  if [[ $state == installed ]]; then offer=launcher; fi
   shift
   if [[ $# != 1 || $1 != setup ]]; then
     cd -- "$app"
@@ -158,37 +252,48 @@ if [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]]; then
   printf 'Remembered application   %s\nRemembered private home  %s\n' "$previous" "$saved" >&2
   echo 'Continuing will remember the new selection. It will not move your files.' >&2
 fi
-printf 'Application   %s\nPrivate home  %s\n' "$app" "$home" >&2
-printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
-[[ -t 0 && -t 2 ]] || stop 'Run this command in a private terminal.' "$retry"
-if [[ -n $commit && ! -e $app && ! -L $app && ( -z $previous || $state == downloading ) ]]; then
-  if [[ -e $home/config.json || -e $home/.env || -d $home/workflow ]]; then
-    stop 'Jobber already has private files. Repeat the command and enter your existing application folder.'
+if [[ ! -t 0 || ! -t 2 ]]; then
+  printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
+  stop 'Run this command in a private terminal.' "$retry"
+fi
+install_approved=
+if [[ $state == installed && $previous == "$app" && $saved == "$home" ]]; then
+  printf 'Application    %s\nPersonal data  %s\n' "$app" "$home" >&2
+  [[ $offer != add ]] || offer=skip
+else
+  review_install
+  install_approved=yes
+  # Recheck after the prompt. Never recreate a missing parent on another drive.
+  for dir in "$base" "$home"; do
+    if [[ -d $dir ]]; then
+      check_private "$dir"
+    else
+      mkdir -- "$dir" || stop "Reconnect the drive and check $dir."
+    fi
+    if [[ $base == "$home" ]]; then break; fi
+  done
+  # The existing private locator carries the command choice until the
+  # tools, packages and launcher are ready. Only the transfer is resumable
+  # into a missing application directory. See docs/storage.md#installation.
+  intent=skip
+  if [[ $offer == add ]]; then intent=add; fi
+  if [[ $download == yes ]]; then
+    remember "downloading-$intent"
+    install
   fi
-  confirm "Download Jobber $commit into this folder?"
-  download=yes
-elif ! is_jobber "$app"; then
-  stop "Check $app or run bash setup.sh in your existing Jobber folder."
-elif [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]] ||
-     [[ -z $previous && -n $commit ]]; then
-  [[ -f $app/scripts/jobber ]] || offer=skip
-  confirm 'Continue with this installation?' command
+  remember "preparing-$intent"
 fi
-mkdir -p "$base" "$home"
-if [[ $download == yes ]]; then
-  remember downloading
-  install
-fi
-remember installed
+printf -v retry 'JOBBER_HOME=%q bash %q' "$home" "$app/setup.sh"
 cd -- "$app"
 export JOBBER_HOME="$home"
-trap 'printf "\nApplication ready. Resume setup from any folder with\n%s\n" "$retry" >&2' EXIT
+trap 'printf "\nSetup unfinished. Resume from any folder with\n%s\n" "$retry" >&2' EXIT
 if [[ -f scripts/setup-host.sh ]]; then
-  # Its final exec replaces this shell. Only Jobber prints the next action
-  # after handoff. Until then, the EXIT trap covers failed prerequisites.
   . scripts/setup-host.sh
+  if [[ $install_approved == yes ]]; then remember installed; fi
+  exec node scripts/jobber.mjs setup
 else
   # Existing previews before setup.sh already have the setup dispatcher.
+  remember installed
   printf -v retry '(cd %q && JOBBER_HOME=%q node scripts/jobber.mjs setup)' "$app" "$home"
   node scripts/jobber.mjs setup
 fi

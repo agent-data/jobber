@@ -1,5 +1,8 @@
 import { command } from './setup-commands.mjs';
-const help = `${command('connect')}   Start a fresh terminal session.
+export const help = `${command('setup')}   Review or finish setup.
+${command('start')}   Start Jobber and resume background work.
+${command('status')}   Check services and scheduled work.
+${command('connect')}   Start a fresh terminal session.
 ${command('connect', '--session ID')}   Resume the displayed session ID.
 ${command('connect', '--print "prompt"')}   Send once in a separate session and exit.
 ${command('usage', '--session ID')}   Show session tokens and model costs.
@@ -15,10 +18,6 @@ export function canOpenTerminal() {
 
 export function terminalOptions(operation, args) {
   const [flag, value] = args;
-  if (args.length === 1 && ['--help', '-h'].includes(flag)) {
-    console.log(help);
-    return;
-  }
   if (!args.length && operation !== 'usage') return {};
   if (args.length === 2 && value.trim()) {
     if (operation === 'connect' && flag === '--print') return { prompt: value };

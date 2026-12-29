@@ -10,12 +10,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const operation = process.argv[2];
+const terminalHelp = ['connect', 'usage', 'remote-info'].includes(operation) &&
+  process.argv.length === 4 && ['-h', '--help'].includes(process.argv[3]);
+const needsSettings = operation !== 'setup' && !terminalHelp;
 // Setup help and usage must work before loading the owner's private environment.
 // https://nodejs.org/api/esm.html#import-expressions
 const { configPath, envPath, eveEnvironment, home, settings } =
-  operation === 'setup' ? {} : await import('./settings.mjs');
+  needsSettings ? await import('./settings.mjs') : {};
 const { buildSettings, modelSettingsReport, readModelSettings } =
-  operation === 'setup' ? {} : await import('../models/settings.mjs');
+  needsSettings ? await import('../models/settings.mjs') : {};
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const snapshotPath = join(appRoot, '.jobber-build', 'config.json');
@@ -73,7 +76,10 @@ async function configuration() {
     credentials: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(privateInput(key)?.trim())])),
   };
 }
-if (operation === 'setup') {
+if (terminalHelp) {
+  const { help } = await import('./terminal.mjs');
+  console.log(help);
+} else if (operation === 'setup') {
   const { setupCommand } = await import('./setup-options.mjs');
   await setupCommand(process.argv.slice(3));
 } else if (operation === 'models' || operation === 'config') {

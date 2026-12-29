@@ -13,13 +13,13 @@ python3 -u tests/install-pty.py Install.test_checkout
 python3 -u tests/install-pty.py Install.test_pipe
 ```
 
-Both start without installed dependencies in fresh copies of the same commit. Expect the following observations.
+Both use 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Expect the following observations.
 
-- Declining packages leaves them absent. Following the retry command runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
+- Help, blank Enter and cancellation leave the installation untouched. One **Install** runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
 - Enter leaves provider selection open. Terminal starts checked. Adding MCP changes the review. Cancelling leaves settings and credentials unsaved.
 - An independent login shell runs the printed full command and checks the suggested PATH change. Interrupting after save and declining on return preserves settings, local form inputs and notification preferences. Services stay stopped.
 
-The checkout case also checks command conflicts and missing tools. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
+The checkout case also declines a package replacement and retries after missing tools with the command added, skipped or occupied. Both entries check the assistant skill links and confirm that returning to the wizard leaves the location and tool records untouched. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
 
 The test runs the committed README commands with [pipeline failure reporting](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html) in the test shell. An empty download can otherwise leave Bash with a successful exit. Check both the transfer and the first wizard prompt. Like [Hermes’ installer check](https://github.com/NousResearch/hermes-agent/blob/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/.github/workflows/install-e2e-run.yml#L8-L23), it redirects Git to a temporary mirror with [insteadOf](https://git-scm.com/docs/git-config#Documentation/git-config.txt-urlltbasegtinsteadOf). Git accepts [file transport only](https://git-scm.com/docs/git#Documentation/git.txt-GITALLOWPROTOCOL). Only the raw-file origin changes in the bootstrap. A [controlling terminal](https://docs.python.org/3/library/pty.html#pty.fork) allows real piped setup. A [detached process](https://docs.python.org/3/library/subprocess.html#subprocess.Popen) checks the no-terminal handoff. Controlled PATH tests avoid system [login profiles](https://manpages.debian.org/bookworm/bash/bash.1.en.html#INVOCATION) that can override the path under test.
 
