@@ -1,18 +1,19 @@
 import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
 import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, receiptPath, runtimeRecord } from './activation.mjs';
 import { verifyEvePatch } from './check-eve-patch.mjs';
+import { loginManager, loginStatus } from './login.mjs';
 import { command } from './setup-commands.mjs';
 import { conversationNext, modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
-import { eveEnvironment, home, memoryKey, settings } from './settings.mjs';
+import { eveEnvironment, home, launchShell, memoryKey, readSettingsFile, settings } from './settings.mjs';
 import { buildSettings, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
 import { databaseOperation, postmaster, storageSettings } from './postgres.mjs';
 import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
@@ -106,10 +107,10 @@ async function prepareManagedDatabases(uri, managedMemory) {
 
 // Normal start owns launch, receipt and readiness. The isolated memory-only restart
 // qualification reuses these operations; no additional public command is installed.
-export async function startManagedMemory(appRoot, receipt, databaseUri) {
+export async function startManagedMemory(appRoot, receipt, databaseUri, committed) {
   const config = { hindsight: receipt.hindsight.configuration };
   const endpoint = new URL(receipt.hindsight.url);
-  const env = { ...hindsightEnvironment(config), HINDSIGHT_API_DATABASE_URL: databaseUri };
+  const env = { ...(committed ?? hindsightEnvironment(config)), HINDSIGHT_API_DATABASE_URL: databaseUri };
   Object.assign(receipt.hindsight, await launch(uvExecutable(), [...pythonArgs(config), join(appRoot, 'scripts', 'hindsight.py'), '--host', '127.0.0.1', '--port', endpoint.port], env, home, join(home, 'logs', 'hindsight.log')));
   saveReceipt(receipt);
   await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Starting memory...');
@@ -180,7 +181,8 @@ export async function status(password, recorded = runtimeRecord()) {
   const modelSettings = saved?.models?.main ? modelSettingsReport(modelsFromSettings(saved))
     : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
   const readiness = modelSettings.effective ? await modelReadiness(modelSettings) : undefined;
-  const stopped = () => ({ modelSettings, modelReadiness: readiness,
+  const login = { ...loginStatus(home), selected: saved?.login };
+  const stopped = () => ({ login, modelSettings, modelReadiness: readiness,
     ...connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) }),
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
   if (!recorded) return { state: 'stopped', home, ...stopped() };
@@ -230,7 +232,7 @@ export async function status(password, recorded = runtimeRecord()) {
   const active = connectionStatus({ notifications, linq: notifications?.linq,
     connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
     { ...receipt, state, receiverCredentials: launched });
-  return { ...receipt, modelSettings, modelReadiness: readiness, memoryReadiness: memoryReadiness(saved, receipt.hindsight), state, ...active,
+  return { ...receipt, login, modelSettings, modelReadiness: readiness, memoryReadiness: memoryReadiness(saved, receipt.hindsight), state, ...active,
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
     ...(receipt.scheduler ? { scheduler: { ...receipt.scheduler, running: schedulerRunning, lifecycle: schedulerState } } : {}),
     ...(receipt.postgres ? { postgres: { ...receipt.postgres, running: postgresRunning } } : {}),
@@ -299,7 +301,7 @@ Diagnostics:    ${command('status')}`);
     console.log(`Wake-up: ${wakeUp.status}${timing ? `; ${timing.type === 'cron' ? timing.cron : timing.at} (${timing.timezone ?? 'UTC'})` : ''}${wakeUp.nextRun ? `; next ${wakeUp.nextRun}` : ''}`);
   }
 }
-async function start(appRoot) {
+async function start(appRoot, foreground) {
   verifyEvePatch(appRoot);
   const previous = runtimeRecord();
   if (previous && previous.state !== 'stopped') {
@@ -308,7 +310,11 @@ async function start(appRoot) {
     const abandoned = previous.foreground && !ownedProcess(previous.foreground);
     if (previous.state !== 'starting' && !abandoned) {
       const existing = await status(undefined, previous);
-      if (existing.state === 'ready') { reportStart(existing, true); return; }
+      if (existing.state === 'ready') {
+        if (foreground) throw new Error('Another Jobber is already running. Check status.');
+        reportStart(existing, true);
+        return;
+      }
       const lost = previous.eve && !existing.eve.running || previous.scheduler && !existing.scheduler.running ||
         previous.postgres && !existing.postgres.running || previous.hindsight.process && !existing.hindsight.running;
       if (!lost || previous.foreground)
@@ -333,7 +339,7 @@ async function start(appRoot) {
   const port = await availablePort(config.runtime.port, 'Eve');
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
-  const receipt = { state: 'starting', home, appRoot, startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
+  const receipt = { state: 'starting', home, appRoot, foreground, startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
     memory: config.memory, notifications: launchAuthority(config), linqListeners, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight, chatgpt } };
   if (managedMemory) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
@@ -408,6 +414,7 @@ async function start(appRoot) {
   }
   await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
+  if (foreground) return receipt;
   reportStart(await status(password, receipt), false);
 }
 // Children are reparented when the launcher exits. Preserve every other
@@ -600,34 +607,156 @@ function returnAdvice(current, appRoot, operation) {
   return 'Jobber is stopped. Starting can resume scheduled work and incur charges.\n' + command('start');
 }
 
-// A fresh process resolves the committed environment. Only generation can
-// change here. Eve, the bank, the scheduler and the database stay in place.
-async function refreshMemory(appRoot) {
-  const record = runtimeRecord();
+// A login service can outlive many edits. Re-read the committed file with
+// its original shell in a short-lived process. The private pipe is never a
+// command argument, public status field, log or persistent credential copy.
+function replacement(record) {
   if (!record || record.state !== 'ready' || record.hindsight.mode !== 'managed')
     throw new Error('Check the running managed memory service and retry setup.');
   const { values } = settings();
   const plan = activation(record, values, modelSettingsReport(values.models).effective);
-  if (plan.nextAction === 'save') return record;
+  if (plan.nextAction === 'save') return;
   if (plan.nextAction !== 'restart-hindsight')
     throw new Error('The running Jobber connection changed. Review the saved settings before restarting.');
   const chatgpt = checkManagedLaunch(values.hindsight);
+  return { startedAt: record.startedAt, generation: plan[activationTarget].inputs.generation,
+    configuration: values.hindsight, environment: hindsightEnvironment(values), chatgpt };
+}
+function committedReplacement() {
+  const child = spawnSync(process.execPath, [join(import.meta.dirname, 'runtime.mjs'), 'memory-inputs'],
+    { env: launchShell, stdio: ['ignore', 'ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+  if (child.status !== 0) throw new Error('Could not verify the saved memory settings. Reopen setup.');
+  return JSON.parse(child.output[3]);
+}
+
+async function refreshMemory(appRoot, record, requested = replacement(record)) {
+  if (!requested) return record;
+  if (record.startedAt !== requested.startedAt)
+    throw new Error('Jobber restarted while preparing memory. Check status.');
   const { uri } = databaseOperation(record.postgres.configuration, 'connection');
   record.memoryIssue = 'Memory is restarting. If it remains unavailable, reopen setup to retry Hindsight.';
   saveReceipt(record);
   try {
     await stopManagedMemory(record);
     await availablePort(managedPort(new URL(record.hindsight.url)), 'Managed Hindsight');
-    Object.assign(record.hindsight, { configuration: values.hindsight, chatgpt });
+    Object.assign(record.hindsight, { configuration: requested.configuration, chatgpt: requested.chatgpt });
     delete record.hindsight.members;
-    record.inputs.generation = plan[activationTarget].inputs.generation;
-    await startManagedMemory(appRoot, record, uri);
+    record.inputs.generation = requested.generation;
+    await startManagedMemory(appRoot, record, uri, requested.environment);
     return record;
   } catch (error) {
     record.memoryIssue = 'Saved memory settings are inactive. Check the Hindsight log, then reopen setup to retry Hindsight.';
     saveReceipt(record);
     throw error;
   }
+}
+
+async function waitForService(test, action, timeout) {
+  const deadline = performance.now() + timeout;
+  while (performance.now() < deadline) {
+    const current = runtimeRecord();
+    if (test(current)) return current;
+    await delay(300);
+  }
+  throw new Error(`Login service ${action} was not confirmed. Check ${command('status')} and the private service log.`);
+}
+
+// OS managers own restart and throttling. No background timer polls the
+// service. Child exits or explicit manager signals end this foreground run.
+export async function serve(appRoot) {
+  const foreground = processIdentity(process.pid);
+  const finished = Promise.withResolvers();
+  let ending = false;
+  let refreshing;
+  const finish = failed => {
+    if (ending) return;
+    ending = true;
+    finished.resolve(failed);
+  };
+  let worker;
+  function watch(service) {
+    const child = children.get(service?.process);
+    if (!child) return;
+    child.ref();
+    const exited = () => finish(true);
+    child.once('exit', exited);
+    if (!stillStarting(service)) finish(true);
+    return () => { child.off('exit', exited); child.unref(); };
+  }
+  async function reload() {
+    const release = lockRuntime();
+    try {
+      const record = runtimeRecord();
+      if (record?.foreground?.pid !== process.pid || record.state !== 'ready') return;
+      const requested = committedReplacement();
+      if (!requested || ending) return;
+      worker?.();
+      worker = undefined;
+      await refreshMemory(appRoot, record, requested);
+      worker = watch(record.hindsight);
+    } finally { release(); }
+  }
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => finish(false));
+  let ready = false;
+  process.on('SIGHUP', () => {
+    if (!ready || ending || refreshing) return;
+    refreshing = reload().catch(() => console.error('Memory refresh failed. Check status and reopen setup.'))
+      .finally(() => { refreshing = undefined; });
+  });
+  const release = lockRuntime();
+  let receipt;
+  try {
+    receipt = await start(appRoot, foreground);
+    if (!receipt) return;
+    watch(receipt.eve);
+    watch(receipt.scheduler);
+    worker = watch(receipt.hindsight);
+    ready = true;
+  } catch (error) {
+    const owner = runtimeRecord()?.foreground;
+    if (owner?.pid === process.pid) await stop(appRoot, { recovering: true });
+    throw error;
+  } finally { release(); }
+  const failed = await finished.promise;
+  await refreshing;
+  const close = lockRuntime();
+  try {
+    if (runtimeRecord()?.foreground?.pid === process.pid) await stop(appRoot, { recovering: failed });
+  } finally { close(); }
+  if (failed) process.exitCode = 1;
+}
+
+async function managedOperation(operation, current, manager) {
+  if (operation === 'start') {
+    manager.start();
+    const started = await waitForService(record => {
+      if (!record?.foreground || record.startedAt === current?.startedAt) return false;
+      if (record.state === 'stopped') throw new Error('Login registration succeeded but Jobber could not start. Check status and the service log.');
+      return record.state === 'ready' && ownedProcess(record.foreground);
+    }, 'startup', 450_000);
+    if (!manager.matches(started.foreground.pid)) throw new Error('Cannot verify the user service. Check status.');
+    reportStart(await status(undefined, started), false);
+    return;
+  }
+  if (operation === 'stop') {
+    manager.stop();
+    const closed = await waitForService(record => record?.state === 'stopped' && !ownedProcess(current.foreground), 'shutdown', 610_000);
+    if (closed.startedAt !== current.startedAt || closed.shutdownErrors?.length)
+      throw new Error('Cannot verify shutdown. Inspect the private service logs before replacing credentials.');
+    console.log('Jobber stopped. Login registration is preserved.');
+    return;
+  }
+  const request = replacement(current);
+  if (!request) return console.log(JSON.stringify(await status(undefined, current)));
+  manager.refresh(current.foreground.pid);
+  const replaced = await waitForService(record => {
+    if (record?.startedAt !== current.startedAt || record.state !== 'ready' || !ownedProcess(record.foreground))
+      throw new Error('The login service changed. Check status before retrying.');
+    if (record.memoryIssue?.includes('inactive')) throw new Error(record.memoryIssue);
+    return !record.memoryIssue && record.inputs.generation === request.generation &&
+      !isDeepStrictEqual(record.hindsight.process, current.hindsight.process) && ownedProcess(record.hindsight.process);
+  }, 'memory refresh', 400_000);
+  console.log(JSON.stringify(await status(undefined, replaced)));
 }
 
 export async function operate(operation, appRoot) {
@@ -652,10 +781,18 @@ export async function operate(operation, appRoot) {
   }
   if (!['start', 'stop', 'refresh-memory'].includes(operation)) throw new Error('Unsupported operation. Check the installed Jobber version.');
   if (!existsSync(home) && operation === 'stop') { console.log('Jobber is stopped.'); return; }
+  const current = runtimeRecord();
+  const managed = current?.state !== 'stopped' && current?.foreground;
+  const register = operation === 'start' && (!current || current.state === 'stopped') && readSettingsFile().login;
+  if (register || managed && operation !== 'start') {
+    const manager = loginManager(home);
+    if (!manager.supported) throw new Error('Login service unavailable. ' + manager.reason + ' Reopen setup to choose manual startup.');
+    return managedOperation(operation, current, manager);
+  }
   const release = lockRuntime();
   try {
     if (operation === 'start') await start(appRoot);
-    else if (operation === 'refresh-memory') console.log(JSON.stringify(await status(undefined, await refreshMemory(appRoot))));
+    else if (operation === 'refresh-memory') console.log(JSON.stringify(await status(undefined, await refreshMemory(appRoot, runtimeRecord()))));
     else await stop(appRoot);
   }
   finally { release(); }
@@ -663,5 +800,7 @@ export async function operate(operation, appRoot) {
 
 // Setup holds the public command reservation across stop, save and start.
 // Each child still takes the service lock and loads the saved file afresh.
-if (process.argv[1] === join(import.meta.dirname, 'runtime.mjs'))
-  await operate(process.argv[2], resolve(import.meta.dirname, '..'));
+if (process.argv[1] === join(import.meta.dirname, 'runtime.mjs')) {
+  if (process.argv[2] === 'memory-inputs') writeFileSync(3, JSON.stringify(replacement(runtimeRecord()) ?? null));
+  else await operate(process.argv[2], resolve(import.meta.dirname, '..'));
+}

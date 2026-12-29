@@ -101,7 +101,7 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   if (memory.chatgpt) say('Hindsight needs a separate ChatGPT sign-in and plan permission.');
   if (memory.missing?.length || (memory.chatgpt && memory.chatgptRequired === false)) say(memory.message);
   say('Time zone      ' + review.timezone);
-  say('Heartbeat      Every four hours on first start. Existing schedules stay as set.\n               Ask Jobber to pause or change it in chat.');
+  say(lastHeartbeat(review));
   const preferences = await readNotificationPreferences(review.host.workspace);
   if (draft) say('Notifications  Save edited instructions');
   else if (preferences.available) say('Notifications  Keep your saved preferences');
@@ -148,6 +148,14 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
 
 // Keep the full summary behind Review. Installation can be approved before
 // the installed Hindsight package can tell us which model would run.
+function lastHeartbeat(view) {
+  if (!view.lastHeartbeat) return 'New heartbeat every four hours in ' + view.timezone + '.';
+  const { status, timing } = view.lastHeartbeat;
+  return 'Heartbeat at last startup  ' + (status === 'inactive' ? 'paused' : status) +
+    (timing ? ' · ' + (timing.cron ?? timing.at) + ' (' + (timing.timezone ?? 'UTC') + ')' : '') +
+    '. Check live status for later changes.';
+}
+
 function showDecision(view, edits, lists, sharedProvider) {
   const { memory, services, models, downloads, nextAction } = view;
   say('');
@@ -178,6 +186,10 @@ function showDecision(view, edits, lists, sharedProvider) {
     if (memory.provider === 'gateway' && memory.model)
       say('Memory creator ' + creator(memory.model) + ' · billed via Vercel AI Gateway');
   }
+  if (view.login.supported) {
+    say('Start at login  ' + (view.login.selected ? 'Yes' : 'No') + (view.login.registered ? ' · registered' : ' · not registered'));
+    if (view.login.selected) say('Login can resume paid work. Save the required connections privately. Login may lack terminal environment variables.');
+  } else say(view.login.reason + ' ' + view.login.next);
   if (nextAction === 'install') {
     say('After installation, choose the memory model and whether to start Jobber.');
     return 'Install software';
@@ -185,7 +197,7 @@ function showDecision(view, edits, lists, sharedProvider) {
   if (nextAction === 'input' || nextAction === 'review') return 'Setup';
   if (view.runtime !== 'stopped') return 'Change settings';
   for (const line of services.guidance) if (line.startsWith('First start')) say(line);
-  say('New heartbeat every four hours in ' + view.timezone + '. Existing schedules stay as set.');
+  say(lastHeartbeat(view));
   say('Ask Jobber to pause or change it. Edit notifications in settings.');
   say('Models receive prompts, tool context and job evidence.');
   say('Search criteria go to agent-data.');
@@ -210,6 +222,8 @@ function paused(reason, status = 'cancelled') {
 async function finishRunning(result, check, selected, firstStart = false) {
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
+  if (result.login?.registered) say('Login startup is registered. To turn it off, choose Change startup at login in setup.');
+  else if (result.login?.selected) say('Login startup is unverified. Check your user service manager and reopen setup.');
   const health = ok => ok ? 'ready' : 'unverified';
   if (result.runtime !== 'ready') say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +
     ' · PostgreSQL ' + health(live.postgres) + ' · Scheduler ' + health(live.scheduler));
@@ -254,6 +268,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   let main = saved.models?.main;
   let explainedKeys = false;
   let prepared = false;
+  async function loginChoice() {
+    say('Jobber can run after the terminal closes either way. Starting at login can resume scheduled work and charges.');
+    say('You can turn this off later in setup. Login may lack your terminal’s environment variables.');
+    edits.login = await ask(approve('Start Jobber when you log in? [Y/n]', true)) ? 'yes' : 'no';
+  }
   async function key(name, replace = false) {
     if (replace) lists.invalidate(name);
     const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers).find(route => route.key === name)?.name;
@@ -506,6 +525,10 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         say('Couldn’t confirm one suitable Gateway match. Choose a memory model.');
       }
       const canSave = !view.services.issue && !view.missing.length;
+      if (canSave && view.login.supported && view.login.selected === undefined) {
+        await loginChoice();
+        continue;
+      }
       const old = saved.models?.main?.provider;
       const share = old && old !== main.provider && view.services.managed && !independent &&
         !process.env.HINDSIGHT_API_LLM_PROVIDER && !process.env.HINDSIGHT_API_LLM_MODEL &&
@@ -564,6 +587,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
         ['memory', 'Change memory service'],
+        ...(view.login.supported ? [['login', 'Change startup at login']] : []),
         ...(view.services.hindsightInstalled && view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ['terminal-updates', 'Terminal updates · ' + (view.terminalUpdates ? 'On' : 'Off')],
         ...(process.env.JOBBER_TIMEZONE ? [] : [['timezone', 'Change time zone']]),
@@ -624,6 +648,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       }
       if (action === 'timezone') await timeZone();
       if (action === 'memory') await memory();
+      if (action === 'login') await loginChoice();
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
         const options = [...names].filter(name => !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
@@ -644,6 +669,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
         return credentials.collect(memory.credential);
       });
+      if (view.runtime !== 'stopped' && !result.live) return result;
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
       if (result.live) return finishRunning(result, check);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');

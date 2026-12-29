@@ -17,8 +17,10 @@ export function choose(message, choices, initialValue) {
 // Clack 1.9 confirm renders the cancellation symbol as a struck-through
 // "Yes", even when No was selected. Some terminals lose the strike-through.
 // https://bomb.sh/docs/clack/packages/prompts/#select-by-key
-export async function approve(message) {
-  const answer = await selectKey({ output, message, options: [
+export async function approve(message, defaultYes = false) {
+  const answer = await selectKey({ output, message, options: defaultYes ? [
+    { value: 'y', label: 'Yes (Enter)' }, { value: 'n', label: 'No' },
+  ] : [
     { value: 'n', label: 'No (Enter)' }, { value: 'y', label: 'Yes' },
   ] });
   return isCancel(answer) ? answer : answer === 'y';

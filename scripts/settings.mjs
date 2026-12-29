@@ -222,7 +222,8 @@ export function hindsightAddressIssue(address) {
 
 function resolveSettings(saved, preview) {
   const values = defaults();
-  validateSettingPaths(saved, { ...values, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  validateSettingPaths(saved, { ...values, login: null, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  if (saved.login !== undefined && typeof saved.login !== 'boolean') throw new Error('Check the login setting in config.json.');
   if (!preview || saved.models?.main) Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
   const sources = {};
   for (const [path, envName] of Object.entries(overrides)) {
@@ -316,6 +317,7 @@ export function setupCandidate(saved, selection, edits = {}) {
   if (selection) models.main = selection;
   const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'];
   const candidate = { ...(editingConnections ? connectionChanges(saved, edits) : saved), models };
+  if (edits.login !== undefined) candidate.login = edits.login === 'yes';
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
   if (edits.memory || edits['memory-url'] || edits['memory-provider'] || edits['memory-model']) {
     const h = { ...saved.hindsight };

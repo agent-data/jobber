@@ -69,7 +69,7 @@ Ask about a posting it finds. Then check delivery separately by asking Jobber to
 
 A new [heartbeat](skills/jobber-setup/references/daily-wake-up.md) checks every four hours by default. A check can finish quietly. Say “send it here” to use an established chat for a task. Otherwise Jobber can choose a destination using context, urgency and [your preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance). If a specified destination disappears, the update stays saved and unsent. [Investigate a missing update](skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before asking for another send.
 
-Run `jobber status` to check the saved schedule and services. Ask Jobber to pause the heartbeat to prevent future checks. Closing a chat leaves Jobber running, but sleep or shutdown can delay updates. Use `jobber stop` to stop managed services and `jobber start` to restart the same build.
+Run `jobber status` to check the saved schedule and services. Setup offers [startup at login](docs/storage.md#starting-at-login) where supported. Ask Jobber to pause the heartbeat to prevent future checks. Closing a chat leaves Jobber running, but sleep or shutdown can delay updates. Use `jobber stop` to stop managed services and `jobber start` to restart the same build.
 
 ## Documentation and help
 

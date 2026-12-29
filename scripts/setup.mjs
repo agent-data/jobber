@@ -1,3 +1,4 @@
+import { loginManager, loginStatus } from './login.mjs';
 import { activation, activationTarget, lockActivation, runtimeRecord, sameApproval } from './activation.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { modelReadiness } from './model-readiness.mjs';
@@ -79,7 +80,12 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const plan = reviewSoftware
     ? softwareReview({ feature: options.feature, connections: overview.connections, install: services.install })
     : { downloads: services.install };
-  const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
+  const login = { ...loginStatus(home), selected: candidate.login };
+  if (options.login === 'yes' && !login.supported)
+    throw new Error(login.reason + ' ' + login.next);
+  const heartbeat = record?.dailyWakeUp;
+  const lastHeartbeat = heartbeat && { status: heartbeat.status, timing: heartbeat.schedule?.expression, source: 'last startup' };
+  const result = { ...overview, login, lastHeartbeat, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
@@ -212,7 +218,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
     Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
-    if (result.nextAction !== 'review' && options.repair?.length) result.nextAction = 'restart-jobber';
+    const repair = overview.connections.some(item => ['linq', 'telegram'].includes(item.channel) && options.repair?.includes(item.id));
+    const changeOwner = options.login !== undefined && Boolean(record.foreground) !== candidate.login;
+    if (result.nextAction !== 'review' && (repair || changeOwner)) result.nextAction = 'restart-jobber';
     if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';
     else if (result.nextAction.startsWith('restart-')) {
       result.restart = result.nextAction.slice('restart-'.length);
@@ -242,7 +250,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     return { ...review, status: 'needs-install', next: 'Stop Jobber and review the required software before applying this change.' };
   if (active && review.restart && review.memory.chatgpt) {
     const pending = await checkMemorySignIn(review, settings().values.hindsight, { interactive: !options.json, draft: true });
-    if (pending) return pending;
+    if (pending) return { ...pending, next: 'Draft not saved. Jobber is still running. Reopen guided setup to finish the Hindsight sign-in and approve the change.\n' + command('setup') };
   }
   const release = active ? lockActivation() : undefined;
   try {
@@ -294,6 +302,14 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     }
   }
   const active = review.runtime !== 'stopped';
+  if (active && options.json) {
+    for (const id of options.repair ?? []) {
+      const selected = review.connections.find(entry => entry.id === id);
+      if (!['linq', 'telegram'].includes(selected?.channel)) continue;
+      const issue = issues.get(id) ?? (!options.checked?.has(id) && (lines.get(id)?.next || 'Check the saved credentials.'));
+      if (issue) return { ...review, status: 'blocked', next: id + ' repair failed. ' + issue + ' The running service is unchanged.' };
+    }
+  }
   if (options.json && options.checked?.size && active) {
     // Identity checks can replace the proposed registration. Reassess the
     // actual inputs once without repeating a provider call.
@@ -313,6 +329,10 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     try {
       if (!active && recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before saving.');
       setup(review.models.main, options, review.memory, completed, privateInputs, privateNames);
+      if (options.login === 'no' && review.login.registered) {
+        loginManager(home).remove();
+        completed.push('removed login registration');
+      }
     } finally { release?.(); }
   } catch (error) {
     if (completed.includes('settings')) error.resume = reviewCommand + featureFlags(options.feature ?? []);

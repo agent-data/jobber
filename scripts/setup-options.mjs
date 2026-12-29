@@ -12,7 +12,7 @@ const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOption
   channel: repeated, feature: repeated, 'software-only': flag, remove: repeated, repair: repeated, 'remove-destination': repeated,
   'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
   memory: string, 'memory-url': string, 'memory-provider': string, 'memory-model': string, 'memory-login': flag, timezone: string,
-  credential: string, stdin: flag, replace: flag, apply: flag, restart: string, install: flag, start: flag, 'accept-endpoints': flag };
+  credential: string, stdin: flag, replace: flag, apply: flag, restart: string, login: string, install: flag, start: flag, 'accept-endpoints': flag };
 
 const descriptions = {
   help: 'Show help (-h) before opening private settings.',
@@ -41,6 +41,7 @@ const descriptions = {
   stdin: 'Read --credential from private single-line redirected input.',
   replace: 'Approve replacing the named --credential.',
   apply: 'Save reviewed settings and credentials. May check Telegram or Linq accounts.',
+  login: 'Choose yes or no for startup at login. Enabling takes effect on an approved start.',
   restart: 'With --apply, approve the exact reviewed restart of hindsight or jobber. Running work can be interrupted.',
   install: 'With --apply or --software-only, approve required software downloads and installation.',
   start: 'Build and start saved settings separately. Listeners, scheduled work and deliveries can resume and cost money.',
@@ -104,6 +105,8 @@ function action(values) {
   }
   if (values.start && !only('start', 'json', 'accept-endpoints'))
     throw new Error('Use --json --start separately after reviewing and applying your setup.');
+  if (values.login !== undefined && !['yes', 'no'].includes(values.login))
+    throw new Error('Choose --login yes or --login no.');
   if (values.restart !== undefined && (!values.apply || !['jobber', 'hindsight'].includes(values.restart)))
     throw new Error('Approve only the reviewed action with --apply --restart hindsight or --apply --restart jobber.');
   if (values.install && !values.apply) throw new Error('Review downloads before approving them with --apply --install.');

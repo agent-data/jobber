@@ -1,3 +1,4 @@
+import { loginStatus } from './login.mjs';
 import { lockActivation } from './activation.mjs';
 import { command } from './setup-commands.mjs';
 import { modelSettingsReport } from '../models/settings.mjs';
@@ -42,6 +43,8 @@ export function run(operation, coordinated = false) {
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
     const warning = operation === 'refresh-memory'
       ? 'Settings saved. Check memory status and the Hindsight log, then reopen setup to retry Hindsight.'
+      : /^Error: .*?Login (service|registration)/im.test(result.stderr)
+        ? 'Check login registration in your user service manager or turn off login startup in setup. Inspect status before retrying.'
       : /^Error: .*?Linq/im.test(result.stderr)
         ? 'Check Linq status and compare any existing subscriptions before retrying.'
       : /^Error: .*?(PostgreSQL|pg0|database)/im.test(result.stderr)
@@ -91,7 +94,7 @@ export async function startPrepared(review, completed, { interactive = false } =
 // Only an approved live check or startup reaches this path. Keep the raw
 // receipt and the heartbeat payload private. See docs/storage.md#review-and-resume-setup.
 export function runningSetup(review, { interactive = true, current = JSON.parse(run('status')) } = {}) {
-  const checked = { ...review, terminalUpdates: current.terminalUpdates, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+  const checked = { ...review, login: current.login ?? loginStatus(home), terminalUpdates: current.terminalUpdates, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
   if (interactive) {
     const wake = current.dailyWakeUp;
     checked.live = {
