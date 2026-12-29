@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discoverModels, languageModels } from '../models/discovery.mjs';
+import { discoverModels, languageModels, modelListing } from '../models/discovery.mjs';
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -83,7 +83,21 @@ for (const provider of ['gateway', 'openrouter']) {
     assert.equal(lists.get(target).inventory, inventory);
     lists.invalidate(credential);
     assert.equal(lists.get(target), undefined);
-    const chat = languageModels(inventory);
+    const { default: tool } = await import('../agent/tools/model_settings.ts');
+    const listing = modelListing(inventory);
+    const { type, value } = tool.toModelOutput(listing);
+    assert.equal(type, 'json');
+    assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 48_000);
+    assert.equal(value.access, listing.access);
+    if (value.count !== undefined) {
+      assert.equal(value.count, listing.models.length);
+      assert.match(value.next, /search/);
+      if (value.models) assert.deepEqual(value.models, listing.models.map(({ id, name }) => ({ id, name })));
+      if (value.ids) assert.deepEqual(value.ids, listing.models.map(row => row.id));
+    } else assert.deepEqual(value, listing);
+    const narrowed = modelListing(inventory, 'google/gemini-2.5-flash-lite');
+    assert.deepEqual(tool.toModelOutput(narrowed).value, narrowed);
+    const chat = listing.models;
     const image = 'google/gemini-2.5-flash-image';
     const lite = chat.find(row => row.id === 'google/gemini-2.5-flash-lite');
     assert.ok(lite?.name.includes('Flash Lite'));

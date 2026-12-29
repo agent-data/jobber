@@ -227,13 +227,17 @@ export async function gatewayDefault(id, inventory, signal = AbortSignal.timeout
   return languageModels(inventory, 'memory').find(row => slugs.has(row.id) && row.structured === true);
 }
 
+export function modelListing(inventory, search) {
+  const query = search?.toLowerCase();
+  const models = languageModels(inventory).filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
+  const priced = models.some(row => row.input != null || row.output != null);
+  return { ...inventory, models, ...(priced ? { pricing: 'Base USD per million tokens (input / output). Rates may vary.' } : {}), access: 'Listing only. Account access and inference are unverified.' };
+}
+
 export async function listModels(provider, search, signal) {
   try {
     const inventory = await discoverModels(provider, { signal });
-    const query = search?.toLowerCase();
-    const models = languageModels(inventory).filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
-    const priced = models.some(row => row.input != null || row.output != null);
-    return { ...inventory, models, ...(priced ? { pricing: 'Base USD per million tokens (input / output). Rates may vary.' } : {}), access: 'Listing only. Account access and inference are unverified.' };
+    return modelListing(inventory, search);
   } catch (error) {
     if (!(error instanceof ModelDiscoveryError)) throw error;
     return { provider, status: 'unavailable', next: error.message };

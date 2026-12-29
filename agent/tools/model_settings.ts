@@ -4,6 +4,10 @@ import { providerNames } from '../../models/native.mjs';
 import { listModels } from '../../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../../models/settings.mjs';
 
+// Eve 1.27 measures the JSON value in UTF-8. See docs/model-controls.md
+// for the pinned budget and the full-detail search path.
+const fits = (value: unknown) => Buffer.byteLength(JSON.stringify(value)) <= 48_000;
+
 // Ordinary Eve tools run on the runtime step host, with shared settings access.
 // https://eve.dev/docs/tools#define-a-tool
 export default defineTool({
@@ -28,5 +32,15 @@ export default defineTool({
     if (input.operation === 'show') return modelSettingsReport(readModelSettings());
     if (input.operation === 'follow_main') return updateModelSettings('deep', { followMain: true });
     return updateModelSettings(input.role, input.selection);
+  },
+  toModelOutput(output) {
+    if (!('models' in output) || fits(output)) return { type: 'json', value: output };
+    const { models, ...catalog } = output;
+    const summary = { ...catalog, count: models.length,
+      next: 'List again with search for part of a name or ID. Search the exact ID to see details.' };
+    const choices = { ...summary, models: models.map(({ id, name }) => ({ id, name })) };
+    if (fits(choices)) return { type: 'json', value: choices };
+    const ids = { ...summary, ids: models.map(row => row.id) };
+    return { type: 'json', value: fits(ids) ? ids : summary };
   },
 });

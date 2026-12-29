@@ -46,6 +46,8 @@ npm run models -- set --role deep --follow-main
 
 In a Jobber conversation, ask for saved choices, a provider search, a refreshed list, or a change with the connection, exact model ID and reasoning. Jobber's `model_settings` tool uses the same operation. The reply making the change still uses the current turn's model.
 
+For large catalogs, use part of a name or ID to narrow your search. Ask for an exact ID to see model details. [Eve 1.27](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/concepts/default-harness.md#tool-output-budget) truncates model results above 48,000 UTF-8 bytes. Jobber uses [toModelOutput](https://eve.dev/docs/tools#shape-what-the-model-sees-with-tomodeloutput) to keep oversized lists readable. It returns the count and search instructions with names and IDs, just IDs or the summary alone as space permits. The [catalog check](../tests/provider-catalog.mjs) compares that view with the full listing. The terminal and setup picker keep the full list.
+
 A result reports `saved` or `unchanged`, shared scope, and subsequent-turn timing. It describes configuration. Native model events and provider results establish execution. No inference call is made to test a selection.
 
 ## Provider discovery and exact IDs
