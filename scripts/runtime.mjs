@@ -19,6 +19,7 @@ import { databaseOperation, postmaster, storageSettings } from './postgres.mjs';
 import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
+import { linqUpdateConnections } from '../notifications/destination.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
 import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
@@ -240,8 +241,8 @@ export async function status(password, recorded = runtimeRecord()) {
   }
   const state = receipt.state === 'ready' && eve.healthy && hindsight.healthy && postgresRunning && schedulerRunning &&
     schedulerState?.state === 'ready' ? 'ready' : 'incomplete';
-  const needsBindingStatus = notifications?.connections?.some(item => item.linq?.pendingId) ||
-    (notifications?.linq && !receipt.linqStatus?.linq?.destinationRef);
+  const needsBindingStatus = notifications && linqUpdateConnections(notifications).some(item =>
+    item.linq.pendingId || (item.id === 'linq' && notifications.linq && !receipt.linqStatus?.linq?.destinationRef));
   if (postgresRunning && receipt.linqStatus && needsBindingStatus) {
     try {
       const { uri } = databaseOperation(receipt.postgres.configuration, 'connection');

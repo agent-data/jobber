@@ -41,7 +41,7 @@ export function conversationOrigin({ session, channel }: ConversationContext): T
       kind === (registration ? 'channel:' + channelRegistration({ channel: 'linq', registration }).name : 'channel:linq'));
     if (!entry) return;
     const thread = metadata.threadId;
-    if (metadata.isDM !== true || typeof thread !== 'string' || !thread.startsWith('linq:') || !thread.slice(5))
+    if (entry.updates === false || metadata.isDM !== true || typeof thread !== 'string' || !thread.startsWith('linq:') || !thread.slice(5))
       return { channel: 'linq' };
     return { channel: 'linq', destination_ref: destinationReference({
       kind: 'linq', ownerId: caller.subject, line: entry.linq.line, chatId: thread.slice(5),

@@ -192,7 +192,11 @@ export function notificationSettings(settings = {}) {
 }
 
 export function configuredDestinations(settings) {
-  return savedDestinations(settings).filter(item => item.kind !== 'opencode');
+  // A launch can adopt a legacy queue only for a line still enabled for
+  // updates. Plain receiver settings have no connection list.
+  const lines = settings?.connections && new Set(linqUpdateConnections(settings).map(entry => entry.linq.line));
+  return savedDestinations(settings).filter(item => item.kind !== 'opencode' &&
+    (item.kind !== 'linq' || !lines || lines.has(item.line)));
 }
 
 export function savedDestinations(settings) {
@@ -229,7 +233,7 @@ export const terminalOwner = 'jobber-local';
 export function configuredLinqChat(settings, selected) {
   if (selected?.chatId) return { chatId: selected.chatId };
   if (!selected?.ownerId) return {};
-  const matches = configuredDestinations(settings).filter(target => target.kind === 'linq' &&
+  const matches = savedDestinations(settings).filter(target => target.kind === 'linq' &&
     target.line === selected.line && target.ownerId === selected.ownerId);
   if (matches.length > 1) return { ambiguous: true };
   return matches.length ? { chatId: matches[0].chatId } : {};
@@ -237,10 +241,16 @@ export function configuredLinqChat(settings, selected) {
 
 export function linqConnections(authority) {
   const lines = (authority.connections ?? []).filter(entry => entry.channel === 'linq' && entry.linq);
-  if (authority.linq && !lines.some(item => item.id === 'linq') &&
-      (!authority.connections || authority.connections.some(item => item.id === 'linq')))
-    lines.push({ id: 'linq', channel: 'linq', linq: authority.linq });
+  const legacy = authority.connections?.find(item => item.id === 'linq');
+  if (authority.linq && !legacy?.linq && (!authority.connections || legacy))
+    lines.push({ ...legacy, id: 'linq', channel: 'linq', linq: authority.linq });
   return lines;
+}
+
+// Eve still authenticates and replies on withdrawn lines. Only the
+// proactive paths use this subset. See DESTINATIONS.md.
+export function linqUpdateConnections(authority) {
+  return linqConnections(authority).filter(entry => entry.updates !== false);
 }
 
 export function telegramRuntimeKeys(registration) {

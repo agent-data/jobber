@@ -34,7 +34,7 @@ export function sameRecipient(saved: NotificationDestination | null | undefined,
 export interface LinqLine {
   line: string; ownerId?: string; chatId?: string; numberId?: string; pendingId?: string; manual?: boolean;
 }
-export interface LinqConnection { id: string; channel: string; registration?: string; linq: LinqLine; }
+export interface LinqConnection { id: string; channel: string; registration?: string; linq: LinqLine; updates?: false; }
 export function linqConnections(authority: Partial<NotificationAuthority>): LinqConnection[];
 export function configuredLinqChat(settings: Partial<NotificationAuthority>, selected?: LinqLine): { chatId?: string; ambiguous?: boolean };
 export function telegramRuntimeKeys(registration: string): {token: string; secret: string};
@@ -45,7 +45,7 @@ export interface NotificationAuthority {
   destination: SavedDestination | null;
   destinations?: SavedDestination[];
   legacyRef?: string | null;
-  connections?: { id: string; channel: string; registration?: string; linq?: LinqLine }[];
+  connections?: { id: string; channel: string; registration?: string; linq?: LinqLine; updates?: false }[];
   linq?: {ownerId: string; line: string} | null;
 }
 export function savedDestinations(settings: NotificationAuthority): SavedDestination[];

@@ -1,4 +1,4 @@
-import { linqConnections, linqRuntimeKeys } from './destination.mjs';
+import { linqUpdateConnections, linqRuntimeKeys } from './destination.mjs';
 import { linqClient } from './linq-chats.mjs';
 import { LinqAPIV3 } from '@linqapp/sdk';
 
@@ -10,7 +10,7 @@ function failure(message, nativeEvidence, definitelyUnsent = false) {
 
 /** Official existing-chat send; custody/recovery stay in the shared worker. See LINQ.md. */
 export async function openLinq(destination, signal, authority) {
-  const connection = authority && linqConnections(authority).find(item => item.linq.line === destination.line);
+  const connection = authority && linqUpdateConnections(authority).find(item => item.linq.line === destination.line);
   if (authority && !connection) throw new Error('The selected Linq line is no longer configured.');
   const { key } = linqRuntimeKeys(connection?.registration);
   const apiKey = process.env[key];

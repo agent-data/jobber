@@ -40,7 +40,7 @@ export function authorizeLinqMessage(entry?: LinqConnection): NonNullable<LinqCh
       warn(line ? 'different_receiving_line' : 'receiving_line_unconfirmed');
       return null;
     }
-    if (!thread.isDM || raw.chat.is_group === true || message.author.isMe || message.author.isBot) return { auth };
+    if (entry.updates === false || !thread.isDM || raw.chat.is_group === true || message.author.isMe || message.author.isBot) return { auth };
     const ownerId = message.author.userId;
     if (!ownerId || ownerId === 'unknown' || linq.ownerId && ownerId !== linq.ownerId ||
         linq.chatId && linq.chatId !== chatId) return { auth };

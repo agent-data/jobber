@@ -62,7 +62,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
   Object.assign(env, { LINQ_API_KEY: '', LINQ_WEBHOOK_SECRET: '', LINQ_API_V3_CUSTOM_HEADERS: '',
     LINQ_API_V3_BASE_URL: 'https://api.linqapp.com/api/partner', LINQ_API_V3_LOG: 'off' });
   const starts = [];
-  for (const { id, registration, linq } of linqConnections(authority)) {
+  for (const { id, registration, linq, updates } of linqConnections(authority)) {
     const status = statuses[id] = {};
     const names = linqInputs(id);
     const keys = linqRuntimeKeys(registration);
@@ -75,6 +75,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
     let proof;
     try {
       if (!token?.trim()) throw new Error('missing_key');
+      if (current?.updates !== updates) throw new Error('account_changed');
       // A stale build must never pair an older recipient with another
       // account's replacement credentials or the preview's manual mode.
       if (linq.numberId) {
@@ -82,7 +83,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
             ['line', 'numberId', 'manual', 'ownerId', 'chatId', 'pendingId'].some(field => privateLine[field] !== linq[field]))
           throw new Error('account_changed');
         if (linq.chatId) proof = linq;
-        if (linq.pendingId) env['JOBBER_LINQ_PENDING_' + linq.pendingId] = privateLine.phoneHash;
+        if (linq.pendingId && updates !== false) env['JOBBER_LINQ_PENDING_' + linq.pendingId] = privateLine.phoneHash;
         status.manual = linq.manual;
       } else {
         if (saved.linq?.ownerId !== linq.ownerId || saved.linq?.line !== linq.line) throw new Error('legacy_account_changed');
@@ -92,12 +93,12 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
       }
     } catch {
       status.issue = status.deliveryIssue = 'Check the private Linq key and saved choice for ' + id + '. Rebuild after changes.';
-      authority.connections = authority.connections.map(entry => entry.id === id ? { id, channel: 'linq' } : entry);
+      authority.connections = authority.connections.map(entry => entry.id === id ? { id, channel: 'linq', updates } : entry);
       if (id === 'linq') authority.linq = null;
       continue;
     }
     env[keys.key] = token;
-    if (proof) {
+    if (proof && updates !== false) {
       try { status.destinationRef = await bindLinqSetup(uri, proof, authority); }
       catch { status.deliveryIssue = 'Could not bind this direct conversation. Check storage and repair ' + id + '.'; }
     }

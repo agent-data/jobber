@@ -37,6 +37,7 @@ export function selectedConnections(saved, edits = {}) {
   for (const item of saved.connections ?? []) {
     const entry = selection(item?.id);
     const fields = ['id', 'channel'];
+    if (entry.channel === 'linq' && item.updates === false) fields.push('updates');
     if (entry.channel === 'linq' && item.linq) {
       validateLinqConnection(item, [...selected.values()], saved.linq);
       fields.push('linq', 'registration');

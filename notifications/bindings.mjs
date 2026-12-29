@@ -1,5 +1,5 @@
 import { telegramBindings } from './telegram-bindings.mjs';
-import { receiverPurpose, configuredLinqChat, linqConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
+import { receiverPurpose, configuredLinqChat, linqUpdateConnections, configuredDestinations, missingDestinationCredentials, destinationReference, notificationDestination, sameRecipient } from './destination.mjs';
 
 /** Compact observations in the existing outbox database, never an independent access grant. */
 export function destinationBindings(pool) {
@@ -17,7 +17,7 @@ export function destinationBindings(pool) {
     return rows.filter(other => other.owner_id === row.owner_id && other.line === row.line).length === 1;
   }
   async function authorizedRows(authority) {
-    const lines = new Map(linqConnections(authority).map(entry => [entry.linq.line, entry]));
+    const lines = new Map(linqUpdateConnections(authority).map(entry => [entry.linq.line, entry]));
     if (!lines.size) return [];
     const { rows } = await pool.query(`SELECT * FROM jobber_notification.destinations
       WHERE line=ANY($1::text[]) ORDER BY last_observed_at DESC,destination_ref`, [[...lines.keys()]]);
@@ -81,7 +81,7 @@ export function destinationBindings(pool) {
     },
     async observeLinq({ destination, authority, source, observedAt, messageId, protocol, pendingId }) {
       destination = notificationDestination(destination);
-      const selected = linqConnections(authority).find(entry => entry.linq.line === destination.line)?.linq;
+      const selected = linqUpdateConnections(authority).find(entry => entry.linq.line === destination.line)?.linq;
       const exact = selected?.ownerId === destination.ownerId && selected.chatId === destination.chatId;
       const legacy = selected && !selected.numberId && !selected.chatId && selected.ownerId === destination.ownerId;
       const claim = pendingId && selected?.pendingId === pendingId && source === 'verified_inbound';
@@ -110,7 +110,7 @@ export function destinationBindings(pool) {
     },
     async recordLinqSetup(proof, authority) {
       if (proof.numberId && proof.selectedAt) {
-        const current = linqConnections(authority).find(entry => entry.linq.numberId === proof.numberId)?.linq;
+        const current = linqUpdateConnections(authority).find(entry => entry.linq.numberId === proof.numberId)?.linq;
         if (!current || proof.selectedAt !== current.selectedAt) throw new Error('The saved Linq selection changed.');
         return this.observeLinq({ destination: { kind: 'linq', ownerId: proof.ownerId, line: proof.line, chatId: proof.chatId },
           authority, source: 'selected_chat', observedAt: proof.selectedAt });

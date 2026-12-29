@@ -1,4 +1,4 @@
-import { linqConnections, linqRuntimeKeys, configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
+import { linqUpdateConnections, linqRuntimeKeys, configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -21,7 +21,7 @@ export function uvExecutable() {
 
 export function schedulerEnvironment(config, eveEnv = process.env) {
   const env = senderEnvironment(configuredDestinations(config).filter(target => target.kind !== 'linq'));
-  for (const { registration } of linqConnections(config)) {
+  for (const { registration } of linqUpdateConnections(config)) {
     const { key } = linqRuntimeKeys(registration);
     if (eveEnv[key]) env[key] = eveEnv[key];
   }

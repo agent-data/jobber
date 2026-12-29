@@ -1,3 +1,6 @@
+import { destinationBindings } from '../notifications/bindings.mjs';
+import { configuredDestinations, linqConnections, notificationSettings } from '../notifications/destination.mjs';
+import { schedulerEnvironment } from '../scripts/service-environment.mjs';
 import { setupArgs } from './model-catalog.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -54,6 +57,26 @@ test('Jobber preserves an explicit owner and line as pending configuration', () 
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('a withdrawn Linq connection keeps legacy settings out of sender discovery', async () => {
+  // Same owner-entered legacy settings as the repair case. No provider
+  // proof or database row. Withdrawal must short-circuit before a lookup.
+  const linq = { ownerId: 'setup-owner', line: '+15555550101' };
+  const saved = notificationSettings({ destination: { kind: 'linq', ...linq, chatId: 'first' } });
+  const entry = { id: 'linq', channel: 'linq', updates: false };
+  const authority = { ...saved, linq, connections: [entry] };
+  assert.deepEqual(linqConnections(authority), [{ ...entry, linq }]);
+  assert.deepEqual(configuredDestinations(authority), []);
+  const env = { LINQ_API_KEY: 'local input' };
+  assert.equal(schedulerEnvironment(authority, env).LINQ_API_KEY, undefined);
+  const bindings = destinationBindings();
+  assert.deepEqual(await bindings.list(authority), []);
+  await assert.rejects(bindings.resolve(undefined, authority), /unavailable/);
+  await assert.rejects(bindings.validate(saved.destination, authority), /unavailable/);
+  delete entry.updates;
+  assert.deepEqual(configuredDestinations(authority), [saved.destination]);
+  assert.equal(schedulerEnvironment(authority, env).LINQ_API_KEY, env.LINQ_API_KEY);
 });
 
 test('repair of a legacy line with multiple configured chats requires private selection in either order', () => {
