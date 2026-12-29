@@ -312,7 +312,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     let result;
     if (entry.channel === 'telegram') {
       if (!botChecks.has(id)) botChecks.set(id, {});
-      result = await setupBot(entry, config.connections, inputs, botChecks.get(id));
+      result = await setupBot(entry, config.connections, inputs, botChecks.get(id),
+        saved.connections?.find(item => item.id === id));
     } else {
       const line = await prepareLinqSetup(id, { config, accounts: lineChecks, inputs, interactive: true });
       result = line.checked;
@@ -483,7 +484,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
           view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id))
           ? [['repair', 'Repair a saved connection or edit an account']] : []),
         ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
-        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
+        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
         ['memory', 'Change memory service'],
         ...(view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ['terminal-updates', 'Terminal updates · ' + (view.terminalUpdates ? 'On' : 'Off')],
@@ -531,8 +532,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       }
       if (action === 'withdraw') {
         const { destinations } = await review({ ...edits, 'remove-destination': [] });
-        edits['remove-destination'] = await ask(multiselect({ output, message: 'Which receivers should stop getting updates?',
-          options: destinations.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
+        // A saved Linq reference can narrow legacy authority. Deleting
+        // just that reference could enable a different chat. See docs/linq.md.
+        const hosts = destinations.filter(item => item.kind !== 'linq');
+        if (hosts.length !== destinations.length)
+          say('Linq updates follow the selected line. To stop them, choose Remove a saved connection and review the affected line and chats.');
+        if (hosts.length) edits['remove-destination'] = await ask(multiselect({ output, message: 'Withdraw updates from which host receivers?',
+          options: hosts.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
           initialValues: edits['remove-destination'], required: false }));
       }
       if (action === 'timezone') await timeZone();

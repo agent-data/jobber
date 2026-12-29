@@ -98,12 +98,21 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
   let key = process.env[names.key];
   let phone = process.env[names.phone] || undefined;
   let line = process.env[names.line] || prior?.line;
-  let prompt = interactive && !phone && !prior?.ownerId;
+  const legacy = !explicit.ambiguous && id === 'linq' && config.linq && legacyState()?.proof;
+  const chatId = explicit.chatId ?? (legacy?.line === line && legacy?.ownerId === prior?.ownerId ? legacy?.chatId : undefined);
+  if (!interactive && !phone && !chatId)
+    return blocked('Enter the phone you text from or choose an existing chat. ' + privateStep(id), [names.phone]);
+  let browse = false;
   let step = 'assigned lines';
   if (inputs) {
     say('Connect Linq' + (id === 'linq' ? '' : ' · ' + id));
     say('Get your API token at https://dashboard.linqapp.com/api-tooling');
-    if (key) {
+  }
+  if (interactive) {
+    if (chatId) say('Jobber will check the assigned numbers and your saved direct chat with Linq.');
+    else if (phone) say('Jobber will check the assigned numbers and direct chats with your supplied phone number.');
+    else say('Jobber will ask before listing participants on the line. It checks no message history.');
+    if (inputs && key) {
       const action = await choose('Find your Linq numbers with the existing token?', [
         ['reuse', 'Check assigned numbers with Linq'], ['replace', 'Use a different token'], later,
       ]);
@@ -157,26 +166,24 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
           id !== 'linq' && config.linq?.line === line) return blocked('This line is already selected. Repair its existing connection.');
       if (interactive) say('Jobber’s Linq number  ' + line);
       if (inputs) say('Anyone who reaches this line can ask Jobber to use your files and run commands.');
-      if (prompt) {
+      // An owner ID can narrow the results locally, but only a phone or
+      // selected chat can narrow the provider request. See docs/linq.md.
+      if (!phone && !chatId && !browse) {
         phone = await ownerPhone();
         if (phone === null) return blocked('Set up later');
-        prompt = false;
-      } else if (interactive && !prior?.ownerId && !phone) {
-        if (await choose('List participants on this line without reading messages?', [
-          ['browse', 'Choose an existing conversation'], later]) === 'later') return blocked('Set up later');
+        browse = !phone;
       }
       if (line === phone || phone && !e164(phone)) {
         if (inputs && !process.env[names.phone]) {
           say('Enter your own mobile number, different from Jobber’s number.');
-          prompt = true;
+          phone = undefined;
+          browse = false;
           continue;
         }
         return blocked('Use your own number with + and country code, different from the assigned line.', [names.phone]);
       }
       step = 'direct conversation';
-      const legacy = !explicit.ambiguous && id === 'linq' && config.linq && legacyState()?.proof;
       const expected = { line, phone, ownerId: prior?.ownerId };
-      const chatId = explicit.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
       let choice;
       if (chatId) {
         choice = await lookup(key, JSON.stringify([expected, chatId]), accounts, interactive, 'Checking the selected Linq conversation',
@@ -189,7 +196,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
         const chats = await lookup(key, JSON.stringify(expected), accounts, interactive, 'Checking Linq conversations', (client, options) =>
           matchingChats(client.chats.listChats({ from: line, ...(phone && { to: phone }), limit: 100 }, options), expected,
             { all: interactive, retrieve: chat => client.chats.retrieve(chat, options) }));
-        if (!explicit.ambiguous && chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
+        if (phone && !explicit.ambiguous && chats.length === 1) choice = chats[0];
         else if (chats.length && interactive) {
           const answer = await choose('Which direct chat should receive your updates?', [
             ...chats.map(chat => [chat.chatId, chat.phone + ' · ' + chat.chatId]), later,
@@ -197,10 +204,11 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
           if (answer === 'later') return blocked('Set up later');
           choice = chats.find(chat => chat.chatId === answer);
         }
-        if (!choice && !phone && !prior?.ownerId && inputs) {
+        if (!choice && browse && inputs) {
           if (await choose('No direct chats found.', [['phone', 'Enter your mobile number'], later]) === 'later')
             return blocked('Set up later');
-          prompt = true;
+          phone = undefined;
+          browse = false;
           continue;
         }
         if (!choice && (chats.length || !phone || prior?.ownerId))
@@ -226,7 +234,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
         key = undefined;
         line = process.env[names.line] || prior?.line;
         phone = process.env[names.phone] || undefined;
-        prompt = !phone && !prior?.ownerId;
+        browse = false;
       }
     }
   }

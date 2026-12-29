@@ -242,6 +242,7 @@ if sys.argv[1:] == ["deferred-linq"]:
                         (b"Which connection", b"\r"),
                         (b"Linq API token", typed), (b"Retry", up + b"\r"), later], exit_code=0)
     assert b"dashboard.linqapp.com/api-tooling" in result and b"leave blank to set up later" in result
+    assert result.index(b"Jobber will ask before listing participants") < result.index(b"Linq API token")
     assert b"Linq CLI" not in result and b"LINQ_API_KEY" not in (Path(os.environ["JOBBER_HOME"]) / ".env").read_bytes()
     sys.exit(0)
 if sys.argv[1:] == ["partial"]:

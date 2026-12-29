@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { telegramInputs, telegramKeys } from './telegram-account.mjs';
-import { checkReceiver, TelegramIssue } from '../notifications/telegram-api.mjs';
+import { checkReceiver, TelegramIssue, validBotToken } from '../notifications/telegram-api.mjs';
 import { cancel, channelCheck, choose, say } from './setup-prompts.mjs';
 
 const later = ['later', 'Set up later'];
@@ -24,7 +24,7 @@ export async function verifyTelegram(entry, connections, mode, options) {
   return { registration, telegram: { mode, ...actual } };
 }
 
-export async function setupBot(entry, connections, inputs, evidence) {
+export async function setupBot(entry, connections, inputs, evidence, saved) {
   const { id } = entry;
   if (id !== 'telegram') say('Telegram · ' + id);
   let mode = await choose('How would you like to receive messages?', [
@@ -59,21 +59,23 @@ export async function setupBot(entry, connections, inputs, evidence) {
       say('Press Enter to check the bot and its webhook settings with Telegram.');
       if (!await credential(token, 'Telegram bot token', action === 'replace')) return;
     }
-    if (mode === 'webhook' && action !== 'retry') {
+    if (mode === 'webhook' && action !== 'retry' && validBotToken(process.env[token]?.trim())) {
       say('Use the exact registered URL and private secret. Telegram cannot confirm the secret.');
       if (!await credential(url, 'Existing HTTPS webhook URL', action === 'correct') ||
           !await credential(secret, 'Webhook secret', action === 'correct')) return;
     }
     try {
+      // Pairing belongs to the saved bot. An unsaved replacement can be
+      // changed back before the owner commits this setup.
       const result = await channelCheck('Checking Telegram', signal =>
-        verifyTelegram(entry, connections, mode, { signal, evidence }));
+        verifyTelegram(saved ?? entry, connections, mode, { signal, evidence }));
       if (mode === 'poll') inputs.discard([secret, url]);
       return result;
     } catch (error) {
       if (!(error instanceof TelegramIssue)) throw error;
       say(error.message);
       const conflict = mode === 'poll' && evidence.hook?.url;
-      const rejected = error.status === 401 || error.status === 404 || !/^\d+:[A-Za-z0-9_-]+$/.test(evidence.token);
+      const rejected = error.status === 401 || error.status === 404 || !validBotToken(evidence.token);
       const seconds = error.retryAfter;
       action = await choose('Telegram', [
         ...(conflict ? [webhook] : []),

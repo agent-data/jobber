@@ -3,8 +3,10 @@
 // https://core.telegram.org/bots/api#making-requests
 export class TelegramIssue extends Error {}
 
+export const validBotToken = token => /^\d+:[A-Za-z0-9_-]+$/.test(token);
+
 export async function telegramRequest(token, method, body, signal) {
-  if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token))
+  if (!validBotToken(token))
     throw new TelegramIssue('Check the BotFather token and repair this Telegram connection.');
   let response, data;
   try {
