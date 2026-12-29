@@ -39,7 +39,9 @@ function run(operation) {
       throw new Error(`${conflict[1]} cannot use port ${conflict[2]} (EADDRINUSE). Check which process owns the port. Choose a free port with ${setting} and rerun setup.`);
     }
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
-    const warning = 'Startup or registration may have partially completed. Check live status and private logs. Compare uncertain Linq subscriptions with the saved receipt before stopping or retrying.';
+    const warning = result.stderr?.includes('managed PostgreSQL') || result.stderr?.includes('Managed PostgreSQL')
+      ? 'Check the managed PostgreSQL installation, private storage and logs before retrying.'
+      : 'Check live status and the private service logs before retrying.';
     const building = operation === 'build';
     const error = new Error(failed + (building ? `Run ${command('build')} in your own terminal to inspect the build error.`
       : warning + `\n${command('status')}`));
@@ -56,7 +58,7 @@ export async function startPrepared(review, completed, { interactive = false } =
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
     return { ...review, status: 'needs-preparation',
       next: review.services.install.length ? review.next : `Resolve the memory model in your own terminal.\n${command('setup')}` };
-  if (review.runtime !== 'stopped' || existsSync(join(home, 'runtime-operation.json')))
+  if (review.runtime !== 'stopped')
     return { ...review, status: 'stop-required', next: `Check ${command('status')}. Stop the running instance with ${command('stop')} before rebuilding. A running service can still use earlier settings or credentials.` };
   const pending = await checkMemorySignIn(review, values.hindsight);
   if (pending) return pending;

@@ -1,18 +1,19 @@
+import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
 import { command } from './setup-commands.mjs';
 import { conversationNext, modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
 import { eveEnvironment, home, settings } from './settings.mjs';
-import { buildSettings, modelSettingsPath, modelSettingsReport, readModelSettings } from '../models/settings.mjs';
+import { buildSettings, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
 import { databaseOperation, storageSettings } from './postgres.mjs';
-import { processIdentity, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
+import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
@@ -24,9 +25,7 @@ const credentialPath = join(home, 'connection.json');
 const lockPath = join(home, 'runtime-operation.json');
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 function saveReceipt(receipt) {
-  const temporary = `${receiptPath}.${process.pid}`;
-  writeFileSync(temporary, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
-  renameSync(temporary, receiptPath);
+  replacePrivate(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
 }
 const ownedProcess = identity => inspectOwnedProcess(identity, receiptPath);
 function credentials(create = false) {
@@ -54,7 +53,7 @@ async function health(service, path, headers) {
   // Match @vectorize-io/hindsight-eve 0.3.1 for external prefixes and older receipts.
   const url = service.url.trim().replace(/\/$/, '') + path;
   try {
-    const response = await fetch(url, { headers });
+    const response = await fetch(url, { headers, redirect: 'error' });
     await response.arrayBuffer();
     return { healthy: response.ok, httpStatus: response.status };
   } catch (error) {
@@ -110,6 +109,7 @@ export async function startManagedMemory(appRoot, receipt, databaseUri) {
   Object.assign(receipt.hindsight, await launch(uvExecutable(), [...pythonArgs(config), join(appRoot, 'scripts', 'hindsight.py'), '--host', '127.0.0.1', '--port', endpoint.port], env, home, join(home, 'logs', 'hindsight.log')));
   saveReceipt(receipt);
   await waitReady(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}, 'Starting memory...');
+  receipt.hindsight.members = groupMembers(receipt.hindsight.process);
   saveReceipt(receipt);
 }
 export async function stopManagedMemory(receipt) { await stopGroup(receipt.hindsight); }
@@ -161,23 +161,29 @@ function schedulerLifecycle(scheduler) {
   return record.pid === scheduler.process.pid && record.at >= scheduler.startedAt ? record : null;
 }
 
-export async function status(auth) {
+export async function status(auth, recorded) {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
-  const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
+  const modelSettings = saved?.models?.main ? modelSettingsReport(modelsFromSettings(saved))
     : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
   const readiness = modelSettings.effective ? await modelReadiness(modelSettings) : undefined;
   const stopped = () => ({ modelSettings, modelReadiness: readiness,
     ...connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) }),
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
-  if (!existsSync(receiptPath)) return { state: 'stopped', home, ...stopped() };
+  if (!recorded && !existsSync(receiptPath)) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, notifications, receiverCredentials: launched, ...receipt } = readJson(receiptPath);
+  const { dailyWakeUp: startupWakeUp, notifications, receiverCredentials: launched, ...receipt } = recorded ?? readJson(receiptPath);
+  if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(import.meta.dirname, '..'))
+    throw new Error('Use the application and home recorded for this installation.');
   publicLinqStatus(receipt);
   if (receipt.state === 'stopped') return { ...receipt, ...stopped() };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
   const hindsightRunning = receipt.hindsight?.mode === 'external' || (receipt.hindsight?.process && ownedProcess(receipt.hindsight.process));
   const eve = eveRunning ? await health(receipt.eve, '/eve/v1/health') : { healthy: false };
-  const hindsight = hindsightRunning ? await health(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
+  // Never send today's key to a previous installation's address.
+  const requested = saved && settings(saved).values.hindsight;
+  const paired = requested?.mode === receipt.hindsight.mode && requested.url === receipt.hindsight.url;
+  const hindsight = !paired ? { healthy: false, error: 'Memory address changed. Check the saved connection before restarting.' }
+    : hindsightRunning ? await health(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
   const postgresRunning = receipt.postgres?.process ? Boolean(ownedProcess(receipt.postgres.process)) : null;
   const schedulerRunning = receipt.scheduler ? Boolean(ownedProcess(receipt.scheduler.process)) : null;
   const schedulerState = schedulerLifecycle(receipt.scheduler);
@@ -215,7 +221,7 @@ export async function status(auth) {
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
     ...(receipt.scheduler ? { scheduler: { ...receipt.scheduler, running: schedulerRunning, lifecycle: schedulerState } } : {}),
     ...(receipt.postgres ? { postgres: { ...receipt.postgres, running: postgresRunning } } : {}),
-    eve: { ...receipt.eve, ...eve }, hindsight: { ...receipt.hindsight, ...hindsight } };
+    eve: { ...receipt.eve, running: Boolean(eveRunning), ...eve }, hindsight: { ...receipt.hindsight, running: Boolean(hindsightRunning), ...hindsight } };
 }
 function bindWorkflowData(appRoot, dataDirectory) {
   // Eve 1.27 explicitly supplies its app-local path to Workflow, overriding the SDK env.
@@ -231,13 +237,13 @@ function bindWorkflowData(appRoot, dataDirectory) {
 }
 export function buildState(appRoot) {
   const builtPath = join(appRoot, '.output', 'jobber-config.json');
-  const config = readJson(builtPath);
+  const config = buildSettings(readJson(builtPath));
   // Never combine an old route with live credentials from a different connection.
   const requested = settings().values;
   if (!isDeepStrictEqual(launchAuthority(config), launchAuthority(buildSettings(requested))))
     throw new Error(`Connections or notification settings changed. Rebuild with ${command('build')} before starting Jobber.`);
   const routes = config.hindsight.mode === 'managed'
-    ? ['mode', 'url', 'python', 'provider', 'model', 'reasoning', 'generationRoute'] : ['mode', 'url'];
+    ? ['mode', 'url', 'python', 'generationRoute'] : ['mode', 'url'];
   if (routes.some(key => config.hindsight[key] !== requested.hindsight[key])) {
     throw new Error(`Hindsight settings changed. Rebuild with ${command('build')} and restart before using the new connection.`);
   }
@@ -245,9 +251,11 @@ export function buildState(appRoot) {
   const nativeBuilt = existsSync(nativeBuiltPath) ? readJson(nativeBuiltPath) : null;
   const path = join(appRoot, 'agent', 'agent.ts');
   const source = { path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') };
-  return { config, nativeModels: { authority: modelSettingsPath() + ':models', definitionSource: source, built: nativeBuilt?.models ?? null, builtSource: nativeBuilt?.source ?? null,
+  const pendingBuild = JSON.stringify(config) !== JSON.stringify(buildSettings(requested)) || source.sha256 !== nativeBuilt?.source.sha256;
+  Object.assign(config.hindsight, { provider: requested.hindsight.provider, model: requested.hindsight.model, reasoning: requested.hindsight.reasoning });
+  return { config, models: requested.models, nativeModels: { authority: modelSettingsPath() + ':models', definitionSource: source, built: nativeBuilt?.models ?? null, builtSource: nativeBuilt?.source ?? null,
     builtPolicy: nativeBuilt?.declaredPolicy ?? null, builtEvidence: nativeBuilt?.evidence ?? null },
-    pendingBuild: JSON.stringify(config) !== JSON.stringify(buildSettings(requested)) || source.sha256 !== nativeBuilt?.source.sha256 };
+    pendingBuild };
 }
 function reportStart(current, alreadyRunning) {
   if (current.state !== 'ready') throw new Error(`Jobber is not ready. Run ${command('status')} and inspect the service logs it lists.`);
@@ -279,20 +287,27 @@ Diagnostics:    ${command('status')}`);
   }
 }
 async function start(appRoot) {
-  if (existsSync(receiptPath) && readJson(receiptPath).state !== 'stopped') {
-    const existing = await status();
+  const previous = existsSync(receiptPath) ? readJson(receiptPath) : null;
+  if (previous && previous.state !== 'stopped') {
+    if (previous.home !== home || resolve(previous.appRoot) !== resolve(appRoot))
+      throw new Error('Use the recorded application and home for this installation.');
+    const existing = await status(undefined, previous);
     if (existing.state === 'ready') { reportStart(existing, true); return; }
-    throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} and the recorded logs, then ${command('stop')} before restarting. No replacement services were started.`);
+    const lost = previous.eve && !existing.eve.running || previous.scheduler && !existing.scheduler.running ||
+      previous.postgres && !existing.postgres.running || previous.hindsight.process && !existing.hindsight.running;
+    if (!lost || previous.foreground && ownedProcess(previous.foreground))
+      throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} before restarting. No replacement services were started.`);
+    await stop(appRoot, { recovering: true });
   }
   if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
     console.error('Finish setup before starting Jobber.\n' + command('setup'));
     process.exitCode = 1;
     return;
   }
-  const { config, nativeModels, pendingBuild } = buildState(appRoot);
-  showModelReadiness(await modelReadiness(modelSettingsReport(readModelSettings())));
+  const { config, models, nativeModels, pendingBuild } = buildState(appRoot);
+  showModelReadiness(await modelReadiness(modelSettingsReport(models)));
   const eveEnv = eveEnvironment();
-  const linqListeners = existsSync(receiptPath) ? ownedListeners(readJson(receiptPath)).filter(item => !item.removal) : [];
+  const linqListeners = previous ? ownedListeners(previous.state === 'stopped' ? previous : readJson(receiptPath)).filter(item => !item.removal) : [];
   if (pendingBuild) console.error('Settings have pending changes. Starting the recorded build; rebuild and restart to apply requested settings.');
   const managedMemory = config.hindsight.mode === 'managed';
   const chatgpt = managedMemory ? checkManagedLaunch(config.hindsight) : undefined;
@@ -308,18 +323,19 @@ async function start(appRoot) {
     await waitReady(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}, 'Connecting to memory...');
   }
   const storage = storageSettings(config);
-  const previous = databaseOperation(storage, 'info');
-  if (previous.running) throw new Error(`The named jobber pg0 instance at ${storage.pg0Home} is already running outside this receipt. It was not adopted. Inspect that instance's owner first.`);
   const { password } = credentials(true);
   const auth = authorization(password);
-  saveReceipt(receipt);
   console.error('Starting managed PostgreSQL...');
-  const started = databaseOperation({ ...storage, nativeBinary: previous.nativeBinary }, 'start');
+  let uri;
+  const started = databaseOperation(storage, 'start', {
+    beforeStart: () => saveReceipt(receipt),
+    connection: value => { uri = value; },
+  });
   receipt.postgres = { ...databaseProcess(started), instance: 'jobber', mode: 'managed',
     configuration: { pg0Home: storage.pg0Home, pg0Installation: storage.pg0Installation, nativeBinary: started.nativeBinary } };
   // Record actual storage ownership independently of memory mode, before consumers.
   saveReceipt(receipt);
-  const { uri } = databaseOperation(receipt.postgres.configuration, 'connection');
+  if (!uri) throw new Error('The managed PostgreSQL instance has no connection URI.');
   Object.assign(receipt.postgres, await prepareManagedDatabases(uri, managedMemory));
   const schedulerUri = schedulerDatabaseUri(uri);
   const scheduler = await prepareScheduler(schedulerUri);
@@ -330,13 +346,21 @@ async function start(appRoot) {
   await startLinqConnections(appRoot, url, schedulerUri, receipt, eveEnv, saveReceipt);
   saveReceipt(receipt);
   const telegram = await telegramRuntime(receipt, eveEnv);
-  receipt.eve = { url, ...await launch(process.execPath,
+  const grace = Number(eveEnv.WORKFLOW_POSTGRES_SHUTDOWN_GRACE_MS);
+  const terminateMs = Math.min(25_000 + (Number.isSafeInteger(grace) && grace > 0 ? grace : 0), 2 ** 31 - 1);
+  const unknownGrace = eveEnv.WORKFLOW_POSTGRES_SHUTDOWN_GRACE_MS === undefined &&
+    ['.env.development.local', '.env.local', '.env.development', '.env'].some(file => existsSync(join(appRoot, file)));
+  receipt.eve = { url, terminateMs: unknownGrace ? undefined : terminateMs, ...await launch(process.execPath,
     [join(appRoot, 'node_modules/eve/bin/eve.js'), 'start', '--host', '127.0.0.1', '--port', String(port)],
     { ...eveEnv, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri,
       JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
       WORKFLOW_LOCAL_DATA_DIR: config.runtime.workflowData, JOBBER_CONNECTION_PASSWORD: password }, appRoot, join(logs, 'eve.log')) };
   saveReceipt(receipt);
   await waitReady(receipt.eve, '/eve/v1/health', {}, 'Starting Jobber...');
+  const server = groupMembers(receipt.eve.process).filter(item => item.parent === receipt.eve.process.pid &&
+    item.uid === process.getuid() && item.executable === receipt.eve.process.executable);
+  if (server.length === 1) receipt.eve.server = server[0];
+  saveReceipt(receipt);
   const admitted = await health(receipt.eve, '/eve/v1/info', { Authorization: auth });
   if (!admitted.healthy) throw new Error(`Eve is live but native authenticated info failed (${admitted.httpStatus}). Inspect ${receipt.eve.log}.`);
   const schedulesReady = await health(receipt.eve, '/eve/v1/schedules/health', { Authorization: auth });
@@ -361,22 +385,76 @@ async function start(appRoot) {
   }
   await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
-  reportStart(await status(auth), false);
+  reportStart(await status(auth, receipt), false);
 }
-async function stopGroup(service, timeout) {
-  if (!service?.process || !ownedProcess(service.process)) return;
-  if (service.process.group !== service.process.pid) throw new Error(`Recorded service ${service.process.pid} does not own its process group; no signal sent.`);
-  process.kill(-service.process.group, 'SIGTERM');
-  console.error(`Waiting for owned process group ${service.process.group} to stop; diagnostics: ${service.log}`);
-  const started = Date.now();
-  while (ownedProcess(service.process)) {
-    if (timeout && Date.now() - started >= timeout) throw new Error(`Receiver did not stop. Inspect its log and repeat ${command('stop')}.`);
+// Children are reparented when the launcher exits. Preserve every other
+// identity field. See docs/storage.md#surviving-workers.
+function matchesWorker(current, saved) {
+  return saved && isDeepStrictEqual({ ...current, parent: saved.parent }, saved);
+}
+
+function signal(target, name) {
+  try { process.kill(target, name); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
+}
+
+async function stopGroup(service, timeout = 90_000) {
+  if (!service?.process) return;
+  const members = groupMembers(service.process);
+  if (!members.length) return;
+  const leader = members.find(item => item.pid === service.process.pid);
+  const owned = leader ? leader.startedAt === service.process.startedAt :
+    members.every(item => service.members?.some(saved => matchesWorker(item, saved)));
+  if (!owned) throw new Error(`Cannot verify the surviving group for ${service.log}. Check status. No signal sent.`);
+  signal(-service.process.group, 'SIGTERM');
+  console.error(`Waiting for owned process group ${service.process.group} to stop. Diagnostics in ${service.log}`);
+  const started = performance.now();
+  while (groupMembers(service.process).length) {
+    if (performance.now() - started >= timeout) throw new Error(`Service did not stop. Inspect ${service.log} and repeat ${command('stop')}.`);
     await delay(250);
   }
 }
-async function stop() {
+
+async function stopEve(receipt) {
+  const { eve } = receipt;
+  if (!eve || ownedProcess(eve.process)) return stopGroup(eve);
+  const inspect = () => {
+    checkPrivate(receiptPath);
+    const current = readJson(receiptPath);
+    if (current.home !== home || current.appRoot !== receipt.appRoot || current.startedAt !== receipt.startedAt ||
+        !isDeepStrictEqual(current.eve, eve)) throw new Error('The runtime changed. Inspect status before retrying.');
+    const members = groupMembers(eve.process);
+    if (!members.length) return false;
+    if (members.length !== 1 || !matchesWorker(members[0], eve.server) || eve.server.parent !== eve.process.pid ||
+        eve.server.uid !== process.getuid() || !Number.isSafeInteger(eve.terminateMs) || eve.terminateMs < 25_000)
+      throw new Error('Cannot verify a single orphan Eve server and its shutdown grace. Check status. No signal sent.');
+    return true;
+  };
+  if (inspect()) {
+    signal(eve.server.pid, 'SIGTERM');
+    const started = performance.now();
+    let forced = false;
+    while (groupMembers(eve.process).length) {
+      if (!forced && performance.now() - started >= eve.terminateMs && inspect()) {
+        signal(eve.server.pid, 'SIGKILL');
+        forced = true;
+        eve.forcedStopAt = new Date().toISOString();
+        saveReceipt(receipt);
+        console.error('Stopped the verified orphan Eve server after its shutdown grace elapsed.');
+      }
+      if (performance.now() - started > eve.terminateMs + 5000)
+        throw new Error('Eve server shutdown remains unverified. Check status before restarting.');
+      await delay(250);
+    }
+  }
+  await availablePort(Number(new URL(eve.url).port), 'Eve');
+}
+
+async function stop(appRoot, { recovering = false } = {}) {
   if (!existsSync(receiptPath)) { console.log('Jobber is stopped.'); return; }
   const receipt = readJson(receiptPath);
+  if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(appRoot))
+    throw new Error('This runtime belongs to another installation. Check the recorded home and application. No signal sent.');
   const retryCleanup = receipt.state === 'stopped';
   if (retryCleanup && !ownedListeners(receipt).some(item => !item.removal)) { console.log('Jobber is stopped.'); return; }
   const shutdownErrors = [];
@@ -397,13 +475,13 @@ async function stop() {
   if (receipt.scheduler) {
     await stopGroup(receipt.scheduler);
     const closed = schedulerLifecycle(receipt.scheduler);
-    if (closed?.state !== 'closed')
+    if (!recovering && closed?.state !== 'closed')
       recordError('scheduler shutdown', new Error(`Scheduler did not record successful native shutdown. Inspect ${receipt.scheduler.log} and ${receipt.scheduler.receipt}.`));
     receipt.scheduler.lifecycle = closed;
     saveReceipt(receipt);
   }
   let cleanupComplete = await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError);
-  await stopGroup(receipt.eve);
+  await stopEve(receipt);
   if (receipt.scheduler && receipt.postgres?.running !== false) {
     // Verification is evidence, not a prerequisite for independent cleanup. An
     // unavailable database is not an observed zero; preserve all errors below.
@@ -440,8 +518,7 @@ async function stop() {
       const database = databaseProcess(databaseOperation(storage, 'info'));
       if (database.running) {
         if (!recorded?.process) throw new Error(`Owned consumers exited but pg0 remains running at ${database.dataDirectory}. Its start was not fully recorded; inspect the runtime receipt before stopping this instance manually.`);
-        ownedProcess(recorded.process);
-        if (database.process.pid !== recorded.process.pid) throw new Error('The named database has changed process ownership; no stop was sent.');
+        if (database.process.pid !== recorded.process.pid || !ownedProcess(recorded.process)) throw new Error('The named database has changed process ownership; no stop was sent.');
         databaseOperation(storage, 'stop');
         while (ownedProcess(database.process)) await delay(250);
       }
@@ -455,18 +532,15 @@ async function stop() {
   catch (error) { recordError('shutdown receipt', error); }
   if (shutdownErrors.length === 1) throw shutdownErrors[0];
   if (shutdownErrors.length > 1) throw new AggregateError(shutdownErrors, 'Jobber shutdown reported multiple failures. Inspect the retained shutdownErrors and service logs.');
-  console.log('Jobber stopped. Saved state is preserved.');
+  if (!recovering) console.log('Jobber stopped. Saved state is preserved.');
 }
-async function lock(operation) {
-  // Stop can be the first operation. Create a private home without changing existing permissions.
-  // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
-  mkdirSync(home, { recursive: true, mode: 0o700 });
+export function lockRuntime() {
+  // A still-running previous version may own the old operation receipt.
   if (existsSync(lockPath)) {
     const previous = readJson(lockPath);
-    if (ownedProcess(previous.process)) throw new Error(`Another Jobber ${previous.operation} is running (${previous.process.pid}). Wait for it to finish.`);
-    unlinkSync(lockPath);
+    if (ownedProcess(previous.process)) throw new Error('Another Jobber operation is running. Wait for it to finish.');
   }
-  writeFileSync(lockPath, JSON.stringify({ operation, process: processIdentity(process.pid) }), { flag: 'wx', mode: 0o600 });
+  return acquireLock(home, 'runtime.lock', 'Another Jobber operation is running. Wait for it to finish.');
 }
 
 // A ready model catalog belongs to the checkout. Another private home
@@ -511,7 +585,8 @@ export async function operate(operation, appRoot) {
     return;
   }
   if (!['start', 'stop'].includes(operation)) throw new Error('Unsupported operation. Check the installed Jobber version.');
-  await lock(operation);
-  try { if (operation === 'start') await start(appRoot); else await stop(); }
-  finally { unlinkSync(lockPath); }
+  if (!existsSync(home) && operation === 'stop') { console.log('Jobber is stopped.'); return; }
+  const release = lockRuntime();
+  try { if (operation === 'start') await start(appRoot); else await stop(appRoot); }
+  finally { release(); }
 }

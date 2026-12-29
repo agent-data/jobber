@@ -80,7 +80,10 @@ export function modelSettingsReport(models) {
     execution: 'Saved configuration only. Check model.started and provider results to verify actual use and routing.' };
 }
 export function buildSettings(values) {
-  return { ...values, models: {} };
+  // Eve's Hindsight adapter uses the service address and bank. A new
+  // memory process consumes the saved generation settings at launch.
+  const { provider, model, reasoning, ...hindsight } = values.hindsight;
+  return { ...values, models: {}, hindsight };
 }
 
 export function updateModelSettings(role, selection, reviewed) {

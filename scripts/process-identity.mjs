@@ -24,3 +24,23 @@ export function ownedProcess(identity, receiptPath) {
   }
   return current;
 }
+
+// Detached workers lead both a session and a process group. macOS ps -g
+// selects the group. Linux procps selects the numeric session. Filter by
+// group in both cases. Never inspect arguments or process environments.
+export function groupMembers(leader) {
+  if (!Number.isSafeInteger(leader.pid) || leader.pid <= 1 || leader.group !== leader.pid)
+    throw new Error('Recorded service does not own its process group. No signal sent.');
+  const legacy = leader.startTimeZone === undefined;
+  const env = legacy ? platformEnvironment() : { ...platformEnvironment(), TZ: 'UTC0', LC_ALL: 'C' };
+  const result = spawnSync('ps', ['-g', String(leader.pid), '-o', 'pid=,pgid=,lstart=,stat=,ppid=,uid=,comm='], { env, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.status === 1 && !result.stdout.trim()) return [];
+  if (result.status !== 0) throw new Error('Cannot inspect the recorded service group. No signal sent.');
+  return result.stdout.trim().split('\n').flatMap(line => {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.{24})\s+(\S+)\s+(\d+)\s+(\d+)\s+(.+)$/);
+    if (!match) throw new Error('Cannot read the service group identity. No signal sent.');
+    if (Number(match[2]) !== leader.pid || match[4].startsWith('Z')) return [];
+    return [{ pid: Number(match[1]), group: Number(match[2]), startedAt: match[3], parent: Number(match[5]), uid: Number(match[6]), executable: match[7] }];
+  });
+}

@@ -72,7 +72,7 @@ export function storageSettings(config) {
   return { pg0Home: config.hindsight.pg0Home, pg0Installation: config.hindsight.pg0Installation,
     discoveryPython: config.hindsight.python };
 }
-export function databaseOperation(config, operation) {
+export function databaseOperation(config, operation, { beforeStart, connection } = {}) {
   const env = { ...platformEnvironment(), PG0_EXECUTABLE: process.env.PG0_EXECUTABLE,
     PG0_HOME: config.pg0Home, PG0_INSTALLATION_DIR: config.pg0Installation };
   const nativeBinary = binary(config, env);
@@ -80,6 +80,8 @@ export function databaseOperation(config, operation) {
   const info = () => JSON.parse(native('info', '--output', 'json'));
   if (operation === 'start') {
     const previous = info();
+    if (previous.running) throw new Error('The named jobber pg0 instance is already running outside this receipt. Inspect its owner before starting.');
+    beforeStart?.();
     const directory = join(config.pg0Home, 'instances', 'jobber');
     const password = bootstrapPassword(directory, previous);
     const args = ['--database', 'hindsight'];
@@ -99,6 +101,7 @@ export function databaseOperation(config, operation) {
     if (!current.uri) throw new Error('The managed PostgreSQL instance has no connection URI.');
     return { uri: current.uri }; // Consumer environment only; never a receipt/log field.
   }
+  if (operation === 'start') connection?.(current.uri);
   return { running: current.running, dataDirectory: current.data_dir, port: current.port,
     version: current.version, nativeBinary };
 }

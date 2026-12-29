@@ -72,7 +72,7 @@ async function configuration() {
     ...modelSettingsReport(models) };
   return { home, project: appRoot, configPath, envPath, requested, sources, built, nativeModels,
     modelReadiness: await modelReadiness(nativeModels),
-    pendingBuild: JSON.stringify(buildSettings(requested)) !== JSON.stringify(built) || source.sha256 !== nativeBuilt?.source.sha256, running: 'Not checked by this command.',
+    pendingBuild: !built || JSON.stringify(buildSettings(requested)) !== JSON.stringify(buildSettings(built)) || source.sha256 !== nativeBuilt?.source.sha256, running: 'Not checked by this command.',
     runtime: { node: process.version, dependencies: JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).dependencies },
     credentials: Object.fromEntries([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_KEY', 'LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET'].map(key => [key, Boolean(privateInput(key)?.trim())])),
   };

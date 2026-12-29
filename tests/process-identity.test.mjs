@@ -90,3 +90,24 @@ test('different real group or start identities still fail ownership verification
   assert.deepEqual(value(inspect('check', secondIdentity, 'America/Mexico_City')), secondIdentity);
   t.diagnostic(JSON.stringify({ firstIdentity, secondIdentity, mismatchRejected: ['group', 'startedAt'] }));
 });
+
+test('a detached group still identifies its recorded worker when its launcher exits', async t => {
+  const { groupMembers, processIdentity } = await import('../scripts/process-identity.mjs');
+  const child = spawn(process.execPath, ['-e', `
+    const worker = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
+    console.log(worker.pid);
+  `], { detached: true });
+  const [line] = await once(child.stdout, 'data');
+  const worker = processIdentity(Number(line.toString()));
+  t.after(() => {
+    if (child.exitCode === null && !child.signalCode) child.kill();
+    if (processIdentity(worker.pid)?.group === child.pid) process.kill(worker.pid, 'SIGTERM');
+  });
+  const leader = processIdentity(child.pid);
+  assert.equal(leader.pid, worker.group);
+  const members = groupMembers(leader);
+  assert.ok(members.some(item => item.pid === worker.pid && item.startedAt === worker.startedAt));
+  child.kill('SIGKILL');
+  await once(child, 'exit');
+  assert.deepEqual(groupMembers(leader).map(item => item.pid), [worker.pid]);
+});
