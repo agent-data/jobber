@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,10 +100,19 @@ test('provider capacity cannot replace a catalog entry or an unreadable build', 
     symlinkSync(join(appRoot, entry), join(project, entry), 'dir');
   for (const entry of ['scripts/setup-commands.mjs', 'scripts/model-readiness.mjs'])
     cpSync(join(appRoot, entry), join(project, entry));
-  const { withListedCapacity } = await import(join(project, 'scripts/model-readiness.mjs'));
+  const { withListedCapacity, modelReadiness } = await import(join(project, 'scripts/model-readiness.mjs'));
   const choice = { provider: 'gateway', model: first.slug, reasoning: 'provider-default' };
   const pick = () => withListedCapacity(choice, first.contextWindowTokens);
   assert.equal((await pick()).modelContextWindowTokens, first.contextWindowTokens);
+  // An obstructed parent produces ENOTDIR. existsSync would mistake this
+  // for a fresh project and silently override the catalog on a later save.
+  const output = join(project, '.output');
+  cpSync(join(appRoot, 'package.json'), output);
+  assert.equal(await pick(), choice);
+  const { modelSettingsReport, modelDefaults } = await import('../models/settings.mjs');
+  const report = await modelReadiness(modelSettingsReport({ ...modelDefaults(), main }));
+  assert.equal(report.main.status, 'unverified');
+  renameSync(output, join(project, 'obstruction'));
   const metadata = join(project, '.output/.eve/compile/model-metadata.json');
   // A directory obstructs the real read. No invented catalog or resolution.
   mkdirSync(metadata, { recursive: true });

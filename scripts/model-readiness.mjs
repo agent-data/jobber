@@ -1,5 +1,5 @@
 import { command } from './setup-commands.mjs';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { quickDecision } from '../agent/lib/quick.ts';
 import { nativeSelection } from '../models/native.mjs';
 
@@ -9,12 +9,25 @@ import { nativeSelection } from '../models/native.mjs';
 const output = new URL('../.output/', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, output), 'utf8'));
 
+// Only ENOENT establishes absence. Other errors need the ordinary
+// unverified-build guidance. https://nodejs.org/api/errors.html#common-system-errors
+function buildMissing() {
+  try { statSync(new URL('jobber-config.json', output)); return false; }
+  catch (error) { return error.code === 'ENOENT'; }
+}
+
 async function builtCatalog() {
+  let source;
+  try { source = read('.eve/compile/model-metadata.json'); }
+  catch (error) {
+    if (error.code === 'ENOENT' && buildMissing()) return null;
+    throw error;
+  }
   const eve = import.meta.resolve('eve/package.json');
   const { parseModelMetadata } = await import(new URL('dist/src/compiler/model-catalog.js', eve));
   const { resolveRuntimeModelSelection, InvalidRuntimeModelSelectionError } =
     await import(new URL('dist/src/models/resolve-model.js', eve));
-  const metadata = parseModelMetadata(read('.eve/compile/model-metadata.json'));
+  const metadata = parseModelMetadata(source);
   const missingWindow = error => error instanceof InvalidRuntimeModelSelectionError && error.message.includes('has no context window');
   return { metadata, missingWindow, resolve: selection => resolveRuntimeModelSelection({
     durability: 'live', selection, modelMetadata: async () => metadata,
@@ -26,17 +39,17 @@ async function builtCatalog() {
 // missing entry, never its input or output limit. See docs/model-controls.md.
 export async function withListedCapacity(choice, contextWindow) {
   if (choice.modelContextWindowTokens || !Number.isInteger(contextWindow) || contextWindow <= 0) return choice;
-  if (existsSync(new URL('.eve/compile/model-metadata.json', output)) || existsSync(new URL('jobber-config.json', output))) {
-    let catalog;
-    try {
-      catalog = await builtCatalog();
+  let catalog;
+  try {
+    catalog = await builtCatalog();
+    if (catalog) {
       await catalog.resolve(nativeSelection(choice));
       return choice;
-    } catch (error) {
-      // An unreadable build or invalid selection needs review. Neither
-      // establishes a missing entry that justifies a saved override.
-      if (!catalog?.missingWindow(error)) return choice;
     }
+  } catch (error) {
+    // An unreadable build or invalid selection needs review. Neither
+    // establishes a missing entry that justifies a saved override.
+    if (!catalog?.missingWindow(error)) return choice;
   }
   return { ...choice, modelContextWindowTokens: contextWindow };
 }
@@ -57,7 +70,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
   const build = { scope: 'checkout', inspection: 'unverified' };
   const base = { build, authorization: 'unverified', inference: 'unverified', quick: checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
   const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : `Rebuild while stopped with ${command('build')}.`;
-  if (!existsSync(new URL('jobber-config.json', output))) {
+  if (buildMissing()) {
     build.inspection = 'pending-build';
     const pending = { status: 'pending-build', next: 'Check again after setup builds Jobber.' };
     return { ...base, main: pending, deep: pending };
