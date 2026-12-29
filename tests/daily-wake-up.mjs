@@ -389,7 +389,7 @@ try{
  const inspect=new Client({connectionString:env.JOBBER_SCHEDULER_DATABASE_URL});await inspect.connect();
  try{const {rows:[row]}=await inspect.query('SELECT application,collection,namespace,payload FROM jobber_schedule.schedule_definitions WHERE id=$1',[first.schedule.scheduleId]);
  const prompt=row.payload.envelope.payload.task;
- const expected=readFileSync(join(source,'agent/prompts/daily-wake-up.md'),'utf8');assert.equal(prompt,expected);
+ const expected=readFileSync(join(source,'agent/lib/prompts/daily-wake-up.md'),'utf8');assert.equal(prompt,expected);
  events.push({stage:'retained-payload',application:row.application,collection:row.collection,namespace:row.namespace,principal:row.payload.envelope.principal,promptBytes:Buffer.byteLength(prompt),promptSha256:createHash('sha256').update(prompt).digest('hex')});}
  finally{await inspect.end();}
  if(process.env.TASK_CHECK_SESSION==='1')await probeOccurrence(first.schedule.name,'dynamic');

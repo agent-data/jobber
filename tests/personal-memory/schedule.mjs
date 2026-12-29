@@ -7,7 +7,7 @@ import { startFixture } from './fixture.mjs';
 const agent = join(import.meta.dirname, '../../agent');
 
 function stageWake({ root }) {
-  for (const name of ['channels/schedules.ts', 'prompts/daily-wake-up.md', 'instructions.md', 'skills/maintain-search'])
+  for (const name of ['channels/schedules.ts', 'lib/prompts/daily-wake-up.md', 'instructions.md', 'skills/maintain-search'])
     cpSync(join(agent, name), join(root, 'agent', name), { recursive: true });
   mkdirSync(join(root, 'agent/schedules'));
   // A native fixed schedule exercises the real channel without a clock, worker or database.
@@ -16,7 +16,7 @@ function stageWake({ root }) {
     import { localDev } from 'eve/channels/auth';
     import { defineSchedule } from 'eve/schedules';
     import channel from '../channels/schedules';
-    import task from '../prompts/daily-wake-up.md?raw';
+    import task from '../lib/prompts/daily-wake-up.md?raw';
 
     export default defineSchedule({
       cron: '0 * * * *',
@@ -39,7 +39,7 @@ test('Eve delivers the full wake-up twice without automatic personal recall', as
   await delivery.result({ signal });
   assert.deepEqual(requests.map(r => r.body.query), [message]);
 
-  const task = readFileSync(join(agent, 'prompts/daily-wake-up.md'), 'utf8');
+  const task = readFileSync(join(agent, 'lib/prompts/daily-wake-up.md'), 'utf8');
   for (let run = 0; run < 2; run++) {
     const response = await client.fetch('/eve/v1/dev/schedules/wake', { method: 'POST', signal });
     assert.equal(response.status, 200);

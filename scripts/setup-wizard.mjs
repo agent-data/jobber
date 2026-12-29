@@ -146,16 +146,26 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   say('Providers can charge for use, including quiet checks.');
 }
 
-// Keep the full summary behind Review. Installation can be approved before
-// the installed Hindsight package can tell us which model would run.
+// A saved single run is already local. Only convert the live cron preview.
+// See scheduling/DAILY-WAKE-UP.md#timing-status-and-cost.
+function heartbeatSummary(status, timing, nextRun) {
+  const state = status === 'inactive' ? 'paused' : status;
+  if (!timing) return state;
+  const timeZone = timing.timezone ?? 'UTC';
+  const cadence = timing.cron === '0 */4 * * *' ? 'every four hours' : timing.cron ?? timing.at;
+  if (!nextRun) return state + ' · ' + cadence + ' (' + timeZone + ')';
+  const local = new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+  return state + ' · ' + cadence + '\nNext run   ' + local.format(new Date(nextRun)) + ' ' + timeZone + ' (scheduled)';
+}
+
 function lastHeartbeat(view) {
   if (!view.lastHeartbeat) return 'New heartbeat every four hours in ' + view.timezone + '.';
   const { status, timing } = view.lastHeartbeat;
-  return 'Heartbeat at last startup  ' + (status === 'inactive' ? 'paused' : status) +
-    (timing ? ' · ' + (timing.cron ?? timing.at) + ' (' + (timing.timezone ?? 'UTC') + ')' : '') +
-    '. Check live status for later changes.';
+  return 'Heartbeat at last startup  ' + heartbeatSummary(status, timing) + '. Check live status for later changes.';
 }
 
+// Keep the full summary behind Review. Installation can be approved before
+// the installed Hindsight package can tell us which model would run.
 function showDecision(view, edits, lists, sharedProvider) {
   const { memory, services, models, downloads, nextAction } = view;
   say('');
@@ -231,10 +241,8 @@ async function finishRunning(result, check, selected, firstStart = false) {
   const health = ok => ok ? 'ready' : 'unverified';
   if (result.runtime !== 'ready') say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +
     ' · PostgreSQL ' + health(live.postgres) + ' · Scheduler ' + health(live.scheduler));
-  const { timing, nextRun } = live;
-  const saved = timing ? ' · ' + (timing.type === 'cron' ? timing.cron : timing.at) + ' (' + (timing.timezone ?? 'UTC') + ')' : '';
-  const state = live.heartbeat === 'inactive' ? 'inactive (paused)' : live.heartbeat ?? 'unverified';
-  if (result.heartbeatVerified && !live.missingPreferences) say('Heartbeat  ' + state + saved + (nextRun ? '\nNext run   ' + nextRun : ''));
+  if (result.heartbeatVerified && !live.missingPreferences)
+    say('Heartbeat  ' + heartbeatSummary(live.heartbeat, live.timing, live.nextRun));
   if (live.missingCredential) say('Restore the private connection.json used to launch Jobber.');
   else if (!result.heartbeatVerified && !live.missingPreferences) say(scheduleWarning + '\n' + ownerCommand(home, 'status'));
   if (live.missingPreferences) say('Heartbeat not created. Restore notification-preferences.md and restart Jobber.');
@@ -250,7 +258,7 @@ async function finishRunning(result, check, selected, firstStart = false) {
   }
   if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
-  say('Stop background work with\n' + ownerCommand(home, 'stop'));
+  say('Stop background work from your shell with\n' + ownerCommand(home, 'stop'));
   const extra = result.connections.some(item => item.channel !== 'terminal');
   if (result.connections.some(item => item.conversation === 'setup needed'))
     say('To finish a deferred account, stop Jobber and reopen setup. Choose Change settings, then Repair a saved connection.');
@@ -258,9 +266,9 @@ async function finishRunning(result, check, selected, firstStart = false) {
   if (!firstStart || extra || live.alreadyRunning || !canOpenTerminal()) return { status: 'ready', next: fresh };
   say(result.terminalUpdates ? 'This conversation can receive updates.' : 'Terminal updates are off.');
   say('Keep your resume command private. Use /exit to leave Jobber running.');
-  say('Open a new conversation with\n' + ownerCommand(home, 'connect'));
+  say('Tell Jobber what kind of work you’re looking for.');
   return { status: 'ready', next: openTerminal()
-    ? 'Jobber remains running. Keep your resume command private.'
+    ? 'Jobber remains running. Keep your resume command private.\nOpen a new chat with\n' + ownerCommand(home, 'connect')
     : 'Setup saved. Chat closed unexpectedly. If you received a session ID, use its resume command.\n' + fresh };
 }
 

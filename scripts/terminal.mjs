@@ -76,7 +76,7 @@ export async function operateTerminal(operation, options, baseUrl, authorization
     return;
   }
   const resume = command('connect', '--session ' + id);
-  console.log(context + ' · Resume with ' + resume);
+  console.log(context + ' · Resume with\n' + resume);
   await runEveCli([...args, '--name', 'Jobber', '--assistant-response-stats', 'tokens', '--session', id, '-H', 'X-Jobber-Terminal: interactive']);
   // Eve's --session targets the original ID. /new ends that session.
   // https://eve.dev/docs/reference/cli#eve-remote-connect

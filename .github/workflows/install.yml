@@ -39,4 +39,4 @@ jobs:
           df -h .
           npm ci --include=dev --no-audit --no-fund
       - name: Install the committed candidate and resume from a fresh shell
-        run: python3 -u tests/install-pty.py Install.test_${{ matrix.entry }}
+        run: python3 -u tests/install-pty.py -k test_${{ matrix.entry }}

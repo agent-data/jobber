@@ -44,7 +44,7 @@ Native `no_reply` ends a session quietly. Quiet completion differs from a failed
 
 ## Implementation and qualification
 
-The application's `agent/prompts/daily-wake-up.md` frames the scheduled task without fixed timing or a frozen profile. Main instructions carry standing behavior. The `maintain-search` skill owns continuity and conversational controls. Preference learning and opportunity research remain in their existing skills. Tool descriptions own API arguments and outcomes.
+The application's `agent/lib/prompts/daily-wake-up.md` frames the scheduled task without fixed timing or a frozen profile. Main instructions carry standing behavior. The `maintain-search` skill owns continuity and conversational controls. Preference learning and opportunity research remain in their existing skills. Tool descriptions own API arguments and outcomes.
 
 This follows Eve's [instructions versus skills](https://eve.dev/docs/instructions#instructions-vs-skills) and [skill loading](https://eve.dev/docs/skills#how-loading-works) contracts. [Native schedule controls](https://eve.dev/docs/dynamic-schedules#update-and-control-schedules) own saved timing and state. [Occurrence handling](https://eve.dev/docs/dynamic-schedules#handle-occurrences-and-retries) distinguishes dispatch from completed agent work. The application uses the existing local provider and notification path.
 

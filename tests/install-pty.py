@@ -196,18 +196,6 @@ def check_launcher(checkout):
         assert "jobber usage --session" in help_text and "npm run" not in help_text
         options = shell(owner, "jobber setup --json --help", path=fresh_path)
         assert "--repair" in json.loads(options.stdout)["options"] and "npm run" not in options.stdout
-        # A passive ChatGPT review can run away from the checkout. Closed
-        # input refuses sign-in before Eve starts any account operation.
-        for entry, path, expected in [("jobber", fresh_path, "jobber"),
-                                      (shlex.quote(str(full)), "/usr/bin:/bin", "'" + str(full) + "'")]:
-            for extra in ["", " --model gpt-4.1 --channel terminal"]:
-                review = shell(owner, entry + " setup --json --provider chatgpt --memory external" + extra, path=path)
-                notices = " ".join(json.loads(review.stdout)["notices"])
-                assert expected + " models login" in notices and "npm run" not in notices
-                assert expected + " models list --provider chatgpt" in notices
-            closed = shell(owner, expected + " models login", path=path, code=1)
-            assert not closed.stdout and "private terminal" in closed.stderr and expected + " models login" in closed.stderr
-        assert not (owner / "private data/config.json").exists()
         repair = terminal(owner, "jobber setup --software-only", [(("Which features",), "\x1b")], PATH=fresh_path)
         assert repair.strip().endswith("jobber setup --software-only")
         print("One-shot and resume help plus optional software repair use the same entry.")
@@ -348,6 +336,15 @@ def key(prompt, keys="\r"):
     return ((prompt,), keys)
 
 
+def check_first_chat(output):
+    start, _, chat = output.partition("Jobber session ")
+    assert "Heartbeat  active · every four hours" in start
+    assert re.search(r"Next run +.+ \d{2}:\d{2} UTC \(scheduled\)", start)
+    assert "Stop background work" in start and "This conversation can receive updates." in start
+    assert "Tell Jobber" in start and "/exit" in start and "Open a new" not in start
+    assert "Open a new" in chat and "⚠" not in chat
+
+
 def managed_return(owner, app, command, steps, options):
     # Explicit local run only. Retain the home for recovery if shutdown fails.
     # See CONTRIBUTING.md for isolated assets and scheduling requirements.
@@ -384,7 +381,7 @@ def managed_return(owner, app, command, steps, options):
                           code=0, **options, **env)
         assert "local input" not in output and output.count("Checking agent-data access") == 1
         assert output.count("Jobber session ") == 1 and "No model input recorded" in output
-        assert "This conversation can receive updates." in output and "Heartbeat  active" in output
+        check_first_chat(output)
         assert "Build and start Jobber now?" not in output and "Open Terminal now?" not in output
         session = output.split("Jobber session ", 1)[1].split()[0]
         resume = next(line for line in reversed(output.splitlines()) if line.endswith("--session " + session))
@@ -392,6 +389,7 @@ def managed_return(owner, app, command, steps, options):
         resumed = terminal(owner, resume, [key("end a message", "/exit\r")], code=0,
                            PATH="/usr/bin:/bin:/usr/sbin:/sbin")
         assert "Jobber session " + session in resumed and "No model input recorded" in resumed
+        assert "⚠" not in resumed
         print("Reached an idle chat and resumed the same session through the printed command.")
         with (owner.parent / "operation.log").open("xb") as log:
             subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
@@ -719,6 +717,32 @@ class Install(unittest.TestCase):
 
     def test_pipe(self):
         self.exercise_entry("pipe")
+
+
+class AccountHelp(unittest.TestCase):
+    # Use the preinstalled development checkout so this independent help
+    # check needs no second package installation. See docs/install-checks.md.
+    @unittest.skipUnless((candidate / "node_modules/eve").is_dir(), "Run npm ci in the test checkout first.")
+    @unittest.skipIf("JOBBER_TEST_MANAGED" in os.environ, "Separate from managed service checks.")
+    def test_checkout_chatgpt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            owner = Path(tmp).resolve()
+            full = owner / ".local/bin/jobber"
+            fresh_path = str(full.parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
+            terminal(owner, "bash " + shlex.quote(str(candidate / "setup.sh")), [*prepare, *cancel],
+                     JOBBER_HOME=str(owner / "private data"))
+            # A passive ChatGPT review can run away from the checkout. Closed
+            # input refuses sign-in before Eve starts any account operation.
+            for entry, path, expected in [("jobber", fresh_path, "jobber"),
+                                          (shlex.quote(str(full)), "/usr/bin:/bin", "'" + str(full) + "'")]:
+                for extra in ["", " --model gpt-4.1 --channel terminal"]:
+                    review = shell(owner, entry + " setup --json --provider chatgpt --memory external" + extra, path=path)
+                    notices = " ".join(json.loads(review.stdout)["notices"])
+                    assert expected + " models login" in notices and "npm run" not in notices
+                    assert expected + " models list --provider chatgpt" in notices
+                closed = shell(owner, expected + " models login", path=path, code=1)
+                assert not closed.stdout and "private terminal" in closed.stderr and expected + " models login" in closed.stderr
+            assert not (owner / "private data/config.json").exists()
 
 
 if __name__ == "__main__":

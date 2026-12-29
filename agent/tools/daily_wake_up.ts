@@ -7,7 +7,7 @@ import { PgBoss } from 'pg-boss';
 import tasks from '../schedules/tasks';
 import { config, requiredEnvironment } from '../lib/config';
 import { localOwner, localUsername } from '../lib/local-auth';
-import prompt from '../prompts/daily-wake-up.md?raw';
+import prompt from '../lib/prompts/daily-wake-up.md?raw';
 import { initializeDailyWakeUp, readDailyWakeUpOwnership } from '../../scheduling/daily-wake-up.mjs';
 
 import { taskPayload } from '../../scheduling/runtime.mjs';

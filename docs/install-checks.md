@@ -6,20 +6,21 @@ Use these checks to review a committed candidate. For your own installation, sta
 
 Use a disposable Git checkout and an ordinary account without provider credentials. Leave `JOBBER_TEST_MANAGED` unset. You need Bash, curl, Git, [native ps](storage.md#installation), Node 24 or later, npm 11 and Python 3.9 or later. Allow process inspection and enough [temporary space](storage.md#installation-size). Apply separate network restrictions to scripts when needed.
 
-Prime the npm cache in this checkout with `npm ci --include=dev --no-audit --no-fund` if it lacks packages for this host. This can download packages, replace dependencies and run install scripts. Run each [terminal check](../tests/install-pty.py) independently or omit the [test name](https://docs.python.org/3/library/unittest.html#command-line-interface) to run both.
+Prime the npm cache in this checkout with `npm ci --include=dev --no-audit --no-fund` if it lacks packages for this host. This can download packages, replace dependencies and run install scripts. Run both [installation checks](../tests/install-pty.py) together or use [individual test names](https://docs.python.org/3/library/unittest.html#command-line-interface) for a focused rerun.
 
 ```sh
-python3 -u tests/install-pty.py Install.test_checkout
-python3 -u tests/install-pty.py Install.test_pipe
+python3 -u tests/install-pty.py Install
 ```
 
-Both use 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Expect the following observations.
+The `Install` suite includes a separate cancellation check with an existing shell profile. Both routes use 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Expect the following observations.
 
 - Help, blank Enter and cancellation leave the installation untouched. One **Install** runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
 - Enter leaves provider selection open. Skip all optional channels. Adding MCP changes the summary. Cancelling leaves settings and credentials unsaved.
 - An independent login shell runs the printed full command and checks the suggested PATH change. Interrupting after save and declining on return preserves settings, local form inputs and notification preferences. Services stay stopped.
 
 The checkout case also declines a package replacement and retries after missing tools with the command added, skipped or occupied. Both entries check the assistant skill links and confirm that returning to the wizard leaves the location and tool records untouched. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
+
+For the separate ChatGPT launcher guidance check, run `python3 -u tests/install-pty.py AccountHelp` in the disposable checkout after `npm ci`. It checks the sign-in instructions and refusal with closed input. The hosted checkout job selects [all checkout cases](https://docs.python.org/3/library/unittest.html#cmdoption-unittest-k), including this check.
 
 The test runs the committed README commands with [pipeline failure reporting](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html) in the test shell. An empty download can otherwise leave Bash with a successful exit. Check both the transfer and the first wizard prompt. Like [Hermes’ installer check](https://github.com/NousResearch/hermes-agent/blob/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/.github/workflows/install-e2e-run.yml#L8-L23), it redirects Git to a temporary mirror with [insteadOf](https://git-scm.com/docs/git-config#Documentation/git-config.txt-urlltbasegtinsteadOf). Git accepts [file transport only](https://git-scm.com/docs/git#Documentation/git.txt-GITALLOWPROTOCOL). Only the raw-file origin changes in the bootstrap. A [controlling terminal](https://docs.python.org/3/library/pty.html#pty.fork) allows real piped setup. A [detached process](https://docs.python.org/3/library/subprocess.html#subprocess.Popen) checks the no-terminal handoff. Controlled PATH tests avoid system [login profiles](https://manpages.debian.org/bookworm/bash/bash.1.en.html#INVOCATION) that can override the path under test.
 
@@ -33,7 +34,7 @@ The test runs the committed README commands with [pipeline failure reporting](ht
 
 ```sh
 checks=$(mktemp -d "${TMPDIR:-/tmp}/jobber-check.XXXXXXXX") &&
-  JOBBER_TEST_MANAGED="$checks" python3 -u tests/install-pty.py
+  JOBBER_TEST_MANAGED="$checks" python3 -u tests/install-pty.py Install.test_checkout Install.test_pipe
 ```
 
 Each entry uses local form inputs and [Node’s proxy settings](https://nodejs.org/api/http.html#built-in-proxy-support) to exercise a refused account check without sending credentials to a provider. It continues unchecked, starts managed services, opens a single idle conversation and resumes it from a clean shell. The [managed restart check](../tests/local-operation.mjs) verifies the same empty session, with [Hub downloads disabled](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfhuboffline). No user turn, generation, search or live message is part of this test. Another process can still take the chosen loopback port before launch.
@@ -42,7 +43,7 @@ The installed command runs from outside the application without a home override 
 
 Each [startup log check](../tests/hindsight-startup-log.mjs) looks for [embedding](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/embeddings.py#L446-L455) and [reranking](https://github.com/hindsightai/hindsight/blob/931ace5ed911be6e988ed388f115823eb25109f6/hindsight-api-slim/hindsight_api/engine/cross_encoder.py#L419-L452) on CPU. A reused Python environment skips installation. Separately check a fresh install with [uv’s `--torch-backend=cpu`](https://docs.astral.sh/uv/reference/settings/#torch-backend). [Inspect installed packages](https://docs.astral.sh/uv/pip/inspection/) for unnecessary accelerator dependencies. Apple silicon requires [MLX and Metal](storage.md#installation-size) even when both models run on CPU.
 
-Keep the two workspaces and logs private. After a completed run each entry directory contains `build.log`, `operation.log` and the test account's `user` directory. If interrupted, set `HOME` to that **test** directory in a clean shell. Verify the reported home with `"$HOME/.local/bin/jobber" status`, stop that installation if needed and confirm shutdown before retiring its workspace. Use a new directory for another run.
+Keep the two workspaces and logs private. After a completed run each entry directory contains `wizard.log`, `operation.log` and the test account's `user` directory. If interrupted, set `HOME` to that **test** directory in a clean shell. Verify the reported home with `"$HOME/.local/bin/jobber" status`, stop that installation if needed and confirm shutdown before retiring its workspace. Use a new directory for another run.
 
 ## Record each target separately
 
