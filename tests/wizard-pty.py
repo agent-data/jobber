@@ -343,6 +343,18 @@ if sys.argv[1:] == ["running-conflict"]:
         assert before[name]["process"]["pid"] == after[name]["process"]["pid"]
     sys.exit(0)
 
+if sys.argv[1:] == ["running-previous-key"]:
+    assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
+    _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
+                        (b"Provider connection", up + b"\r"), (b"Provider for exact ID", up + b"\r"),
+                        (b"Exact model ID", b"gpt-4.1\r"), (b"Use your existing OpenAI API key?", b"\r"),
+                        (b"Use OpenAI for memory too", down * 2 + b"\r"),
+                        (b"Change a private credential", down * 3 + b"\r"),
+                        (b"Which value do you want to replace?", down * 2 + b"\r"),
+                        (b"Anthropic API key", b"local input replacement\r"), cancel], step_timeout=30)
+    assert b"Save and restart Jobber" in result.rpartition(b"Anthropic API key")[2]
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider-change"]:
     # Existing saved setup, then a different provider available only in this
     # shell. Finish without launching and inspect from a clean process.

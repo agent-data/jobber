@@ -86,7 +86,7 @@ export function connectionPassword() {
 
 // The wizard and structured controls approve the same whole change. Never
 // compare a selected connection with the launch shell or a list of key names.
-export function activation(record, values, models) {
+export function activation(record, values, models, credentials = {}) {
   const active = record.inputs;
   const target = { startedAt: record.startedAt };
   const result = nextAction => ({ nextAction, [activationTarget]: target });
@@ -97,12 +97,20 @@ export function activation(record, values, models) {
   const requested = launchInputs(values, eveEnvironment(values.hindsight), connectionPassword(), active.salt);
   target.inputs = requested;
   const changed = ['build', 'access', 'search', 'quick', 'receivers'].some(key => requested[key] !== active[key]);
-  // Saving an already available shell key changes its source, not the
-  // running service's input. Compare the selected routes and keys instead.
+  const unavailable = provider => !requested.chat[provider] || requested.chat[provider] !== active.chat[provider];
   const needsAccount = Object.values(models).some(selection => selection &&
-    (selection.provider === 'chatgpt' ? !record.chatgptSelected :
-      !requested.chat[selection.provider] || requested.chat[selection.provider] !== active.chat[selection.provider]));
-  if (changed || needsAccount) return result('restart-jobber');
+    (selection.provider === 'chatgpt' ? !record.chatgptSelected : unavailable(selection.provider)));
+  // A later model change can select a direct account used only by memory
+  // today. Compare every edited direct key, even after switching chat away.
+  const replacement = Object.entries(credentials).some(([name, source]) => {
+    if (source !== 'entered') return false;
+    // Covered independently by search, access and generation. Retain the
+    // conservative restart for receiver edits and unrecognized inputs.
+    if (['AGENT_DATA_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY'].includes(name)) return false;
+    const provider = Object.keys(providerKeys).find(route => providerKeys[route] === name);
+    return !provider || unavailable(provider);
+  });
+  if (changed || needsAccount || replacement) return result('restart-jobber');
   if (values.hindsight.mode === 'managed' && (requested.generation !== active.generation || record.memoryIssue ||
       !ownedProcess(record.hindsight.process, receiptPath))) return result('restart-hindsight');
   return result('save');
