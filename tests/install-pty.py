@@ -47,13 +47,20 @@ def terminal(home, command, steps, *, code=1, **options):
     responses = iter(steps)
     prompt = next(responses, None)
     start = 0
-    deadline = time.monotonic() + 300  # Cold installs can take over a minute under translation.
-    step_end = time.monotonic() + 180
+    # A cold managed install under translation includes its first service
+    # launch. Bound both the full PTY and each prompt on a monotonic clock.
+    total, step = (600, 360) if "JOBBER_TEST_MANAGED" in os.environ else (300, 180)
+    opened = time.monotonic()
+    deadline = opened + total
+    step_end = opened + step
+    last = "start"
     try:
         while True:
             remaining = min(step_end, deadline) - time.monotonic()
             if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
-                raise AssertionError(f"Timeout waiting for {prompt[0] if prompt else 'exit'}")
+                bound = "total" if deadline <= step_end else "step"
+                raise AssertionError(f"{bound} timeout at {time.monotonic() - opened:.1f}s waiting for "
+                                     f"{prompt[0] if prompt else 'exit'}, last matched {last}")
             try:
                 chunk = os.read(fd, 8192)
             except OSError as error:
@@ -65,7 +72,9 @@ def terminal(home, command, steps, *, code=1, **options):
             result += chunk
             if prompt and any(s.encode() in result[start:] for s in prompt[0]):
                 os.write(fd, (prompt[1]() if callable(prompt[1]) else prompt[1]).encode())
-                step_end = time.monotonic() + 180
+                now = time.monotonic()
+                last = f"{prompt[0]} at {now - opened:.1f}s"
+                step_end = now + step
                 start = len(result)
                 prompt = next(responses, None)
     except BaseException:

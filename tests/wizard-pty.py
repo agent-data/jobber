@@ -113,14 +113,14 @@ if sys.argv[1:] == ["running"]:
     check = [(b"Check live services", b"y")]
     menu = b"Finish a connection"
     later = [(menu, up + b"\r")] if accounts else []
-    _, result = wizard(check + later, exit_code=0)
+    _, result = wizard(check + later, exit_code=0, step_timeout=90)
     for evidence in [b"Jobber is running", b"Heartbeat  active", b"Next run", b"Stop background work"]:
         assert evidence in result, evidence
     assert b"Building Jobber" not in result and b"Choose all connections" not in result
     assert b"fresh terminal" in result and b"Open Terminal now?" not in result
     assert b"Jobber session " not in result
 
-    _, reopened = wizard(check + later, exit_code=0, chat=True)
+    _, reopened = wizard(check + later, exit_code=0, chat=True, step_timeout=90)
     assert b"Jobber session " not in reopened and b"Open Terminal now?" not in reopened
     assert b"Open a new chat with" in reopened and b"redirecting" not in reopened
 
