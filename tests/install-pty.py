@@ -418,7 +418,7 @@ def review_and_return(owner, app, retry, **options):
     change = key("Review or change settings", down + "\r")
     external = [key("Memory service", "\r" if intel else down + "\r"), key("Hindsight API URL")]
     output = terminal(owner, retry, [*prepare, *choose, *memory,
-                      change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 2 + " \r"),
+                      change, key("Change connections", down * 2 + "\r"), key("Add another account", down * 2 + " \r"),
                       key("Review or change settings", "\x1b")], **options)
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr

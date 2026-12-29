@@ -1,6 +1,6 @@
 # Connect iMessage, RCS or SMS through Linq
 
-Choose **Linq (iMessage, RCS or SMS as available)** in the [setup wizard](channels.md#choose-connections). Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
+Choose **iMessage, RCS or SMS via Linq** in the [setup wizard](channels.md#choose-connections). Each line can receive conversations and has one chosen direct chat for proactive updates. No separate notification address is needed. Linq [selects the protocol](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) per message. Features such as typing and read receipts vary by service.
 
 **Connect only trusted senders.** Anyone who can reach Jobber on the line, including eligible group participants, can ask it to access files, run commands and use shared memory and schedules. Choosing your direct chat for updates does not limit who can talk to Jobber.
 
@@ -8,7 +8,7 @@ Use an existing Linq account, API key and assigned number. Linq processes phone 
 
 ## Prepare the line
 
-If you defer a new line at the private details prompt, setup keeps its name and skips account checks and listener downloads for that line. You can start other connections. Choosing an existing chat without entering a phone number still requires an account check.
+If you leave the token blank, setup keeps its name and skips account checks and listener downloads for that line. You can start other connections. Choosing an existing chat without entering a phone number still requires an account check.
 
 Setup offers the Linq CLI when Jobber will run a [local listener](https://eve.dev/docs/channels/linq/reference#inbound-messages). Several lines can share that tool. Each keeps its own registration and direct chat. An [existing signed webhook](#manual-listeners) alone needs no CLI.
 
@@ -24,14 +24,20 @@ For a [shared line](https://github.com/linq-team/linq-cli/tree/v2.8.0#quick-star
 ## Choose your direct chat
 
 1. Stop a running instance with `jobber stop`. If you already operate a webhook, read [Manual listeners](#manual-listeners) first.
-2. Run `jobber setup`. Select Linq. For additional lines, select **Add a named account or assistant**, choose Linq and enter a short name such as `work`. Choose each line only once.
-3. Enter the API key privately. Enter your own phone with the plus sign and country code to find your direct chat, or choose **No** when asked to match a phone number and pick the chat yourself. Review the account lookup and listener registration before saving.
+2. Run `jobber setup`. Select Linq. For additional lines, select **Add another account or assistant**, choose Linq and enter a short name such as `work`. Choose each line only once.
+3. Enter the [Linq API token](https://dashboard.linqapp.com/api-tooling) privately. Check the assigned number first. Enter the number you text from, with the plus sign and country code. To browse [existing chats](https://docs.linqapp.com/channel/imessage/api/resources/chats/methods/list_chats/) instead, leave the number blank and choose **Choose an existing conversation**. Check the participants before selecting a direct chat. Review the account lookup and listener registration before saving.
 4. If you have no chat yet, give setup your own phone number. After startup, follow the steps for your line. To return later, select the line under **Finish a connection**. Check that the listener is connected or verify your manual webhook first. Send one ordinary direct text from the selected phone to that line. This can start a model turn and incur charges. Choose **Check live status again**. If you texted while stopped or several chats match, stop Jobber and choose **Change settings** and **Repair a saved connection** in setup. Select the intended chat privately.
 5. Check `jobber status`. Look for `state` of `ready`, the connection’s `conversation` of `listener connected` and `delivery` of `bound, unverified`. A manual webhook has separate status. Send a message to check for a visible reply. Ask Jobber which destinations are available for updates.
+
+A known chat uses the saved chat ID. A supplied phone narrows the [participant lookup](https://docs.linqapp.com/channel/imessage/api/resources/chats/methods/list_chats/) to that phone and line. A saved owner ID alone cannot narrow the provider request. Even during repair, Jobber asks before listing participants across the line. Choose a direct chat explicitly after browsing, including when only one matches. In structured setup, supply your phone or use the private picker if no chat was selected.
+
+Jobber verifies both participants. If Linq omits their roles, Jobber [checks that conversation](https://docs.linqapp.com/channel/imessage/api/resources/chats/methods/retrieve/) before deciding whether a unique match exists. A failed check leaves setup unfinished. Jobber reuses unchanged checks through review and save.
 
 If your direct chat is already bound, skip the first text. Check your plan before relying on scheduled sends. [SMS has no delivery receipts](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/#protocol-capabilities). A missing receipt alone is no reason to resend.
 
 To finish a saved line or resolve multiple matches, stop Jobber if running, run `jobber setup` and choose **Change settings** and **Repair a saved connection**. Select the line by name and choose the chat privately. Rebuild and restart after a change.
+
+To stop updates for the line, use **Remove a saved connection** and review the affected line and chats before saving and restarting. Removing a historical reference alone can leave the selected chat active or change which [legacy binding](../notifications/bindings.mjs) qualifies. The interactive host receiver list leaves these references alone. Use **Repair a saved connection** to resolve an ambiguous selection.
 
 For [structured setup and repair](../skills/jobber-setup/references/linq.md), the manual picker `node scripts/linq-setup.mjs linq:work` requires the [checkout root](https://nodejs.org/api/cli.html#program-entry-point), Node 24+ on your path, the same `JOBBER_HOME` and a saved line. Replace `linq:work` with its connection ID.
 

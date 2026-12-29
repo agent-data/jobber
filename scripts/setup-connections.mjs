@@ -5,28 +5,7 @@ import { assistantNotices, callerAccess } from './connections.mjs';
 import { home } from './settings.mjs';
 import { choose, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
-
-// Multiple named clients can use one endpoint. Discovery and private
-// registration belong to each client. See docs/mcp.md and patches/MCP.md.
-function callerGuide({ id, channel, url }, receivers) {
-  if (!url) {
-    say('No current local address. Check Jobber status before supplying credentials.');
-    return;
-  }
-  say('Register ' + id + ' in your trusted client on this computer. Recheck the address after every restart.');
-  if (channel === 'a2a') {
-    say('Read the public Agent Card without credentials at ' + url);
-    say('Before sending credentials, verify JSONRPC 1.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
-    say('Use A2A-Version 1.0 for requests. A2A push is unavailable.');
-  } else say('Use Streamable HTTP at ' + url);
-  say('Use HTTP Basic with username jobber-local. Enter the password from this private file only in the client.');
-  say(join(home, 'connection.json'));
-  if (channel === 'mcp') say('List the five tools in your client · agent_start, agent_send, agent_get, agent_update and agent_cancel.');
-  say('Discovery alone cannot confirm a reply. A registered client can start work. Confirm a reply separately when ready.');
-  for (const receiver of receivers)
-    say([receiver.kind, receiver.purpose, receiver.delivery, receiver.next].filter(Boolean).join(' · '));
-  say('See docs/mcp.md for client registration and how to connect an update receiver.');
-}
+import { assistantGuide } from './setup-assistant.mjs';
 
 function repair(id) {
   say('When ready to interrupt service, stop Jobber. Reopen setup, open Change settings, choose Repair a saved connection for ' + id + ', then rebuild and start.');
@@ -60,7 +39,7 @@ function telegramGuide(id, live) {
   else return receiver.registration;
 }
 
-function linqGuide(id, live) {
+async function linqGuide(id, live) {
   say('Linq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
   say('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
   const line = live.linq?.[id];
@@ -88,7 +67,12 @@ function linqGuide(id, live) {
   }
   const active = receipt.notifications.connections.find(item => item.id === id)?.linq;
   if (!active?.pendingId) return repair(id);
-  if (line.manual) say('First verify that your signed webhook is forwarding this line to Jobber. See docs/linq.md.');
+  if (line.manual) {
+    say('Check that your signed webhook forwards this line to Jobber. See docs/linq.md.');
+    if (await choose('Have you verified forwarding for this line?', [
+      ['later', 'Not yet'], ['verified', 'Yes, forwarding is ready'],
+    ]) !== 'verified') return;
+  }
   say('On a shared line, check your contact list first. See docs/linq.md.');
   say('If you have not texted yet, send one direct text from the selected phone to ' + active.line + '. This can use a model and cost money.');
   say('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
@@ -109,9 +93,8 @@ export function finished(item, live) {
 
 export async function guideConnections(result, check, remaining) {
   let id;
-  // New setups already reviewed shared access and the live summary. A later
-  // visit goes straight to status, so show the warnings on first use there.
-  let needsAccessNotice = !remaining;
+  // Show shared access once at registration, including after delayed startup.
+  let needsAccessNotice = true;
   for (;;) {
     const accounts = result.connections.filter(item => item.channel !== 'terminal');
     if (!accounts.length) return result;
@@ -141,16 +124,19 @@ export async function guideConnections(result, check, remaining) {
     }
     let registration;
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
-    else if (item.channel === 'linq') linqGuide(id, result.live);
-    else callerGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
+    else if (item.channel === 'linq') await linqGuide(id, result.live);
+    else {
+      await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
+      remaining?.delete(id);
+      id = undefined;
+      continue;
+    }
     const actions = [['check', 'Check live status again']];
     if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);
-    if (remaining) {
-      if (assistant) actions.unshift(['next', 'Continue · you can register in your client later']);
-      else actions.push(['defer', 'Finish this connection later']);
-    } else actions.push(['back', 'Back to connections']);
+    if (remaining) actions.push(['defer', 'Finish this connection later']);
+    else actions.push(['back', 'Back to connections']);
     const action = await choose('Next for ' + id, actions);
-    if (action === 'next' || action === 'defer' || action === 'back') {
+    if (action === 'defer' || action === 'back') {
       remaining?.delete(id);
       id = undefined;
       continue;

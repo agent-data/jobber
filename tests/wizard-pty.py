@@ -18,7 +18,7 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=Fal
     master, slave = pty.openpty()
     # Python 3.9 lacks tcsetwinsize and an unsized PTY can wrap every character.
     # https://docs.python.org/3.9/library/fcntl.html#fcntl.ioctl
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, int((env or {}).get("COLUMNS", 80)), 0, 0))
     child = subprocess.Popen(command or ["npm", "run", "--silent", "setup", *args], cwd=cwd,
                              stdin=slave, stderr=slave, stdout=slave if chat else subprocess.PIPE, env=env)
     transcript = bytearray()
@@ -142,16 +142,31 @@ if sys.argv[1:] == ["running"]:
     clients = [(index, item) for index, item in enumerate(accounts) if item["channel"] in ("mcp", "a2a")]
     if clients:
         steps = check.copy()
+        first_mcp = True
         for index, item in clients:
-            steps.extend([(menu, down * index + b"\r"), (b"Next for " + item["id"].encode(), down + b"\r")])
+            steps.append((menu, down * index + b"\r"))
+            if item["channel"] == "mcp":
+                steps += [(b"Which instructions would you like?", b"\r"),
+                          (b"Next for " + item["id"].encode(), down + b"\r")]
+                steps.append((b"Assistant access is still unverified", b""))
+                if first_mcp:
+                    for guide in range(1, 6):
+                        steps += [(b"Next for " + item["id"].encode(), up * 2 + b"\r"),
+                                  (b"Which instructions would you like?", down * guide + b"\r")]
+                    first_mcp = False
+            steps.append((b"Next for " + item["id"].encode(), up + b"\r"))
         _, help_text = wizard(steps + later, exit_code=0)
-        assert b"jobber-local" in help_text and b"connection.json" in help_text
+        assert b"Refresh Jobber" in help_text and b"Finish connecting in your assistant" in help_text
         assert b"shared owner" in help_text and b"separate receiver" in help_text
         assert b"Building Jobber" not in help_text and b"Jobber session " not in help_text
         for _, item in clients:
             assert item["url"].encode() in help_text
             if item["channel"] == "mcp":
-                assert b"Streamable HTTP" in help_text and b"agent_send" in help_text
+                for label in [b"OpenClaw", b"Hermes", b"Claude Code", b"Codex", b"OpenCode", b"Other MCP app",
+                              b"Streamable HTTP", b"agent_send", b"JOBBER_MCP_AUTHORIZATION", b"--no-probe",
+                              b"hermes -p NAME mcp test jobber", b"npm run setup:claude", b"env_http_headers",
+                              b"opencode mcp list", b"private HTTP Basic credential", b"Assistant access is still unverified"]:
+                    assert label in help_text
             else:
                 assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)
@@ -222,11 +237,19 @@ if sys.argv[1:] == ["provider-change"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["saved"]:
-    accounts = cancel_at(channels + [(b"Add a named account", b"\x1b")])
-    assert checked + b"mcp:work" in accounts and checked + b"a2a:home" in accounts
-    assert checked + b"Terminal" not in accounts
-    review = cancel_at(channels + [(optional, down * 4 + b" \r"), cancel])
+    accounts = cancel_at(channels + [(b"Add another account", b"\x1b")])
+    assert checked not in accounts and b"mcp:work" not in accounts
+    kept = cancel_at(channels + [(optional, down * 2 + b" \r"), cancel])
+    for name in (b"mcp:work", b"a2a:home", b"mcp "):
+        assert b"Connection     " + name in kept
+    assert b"Remove on save" not in kept
+    remove = [change, (b"Remove a saved connection", down * 5 + b"\r"),
+              (b"Remove on save?", b" \r")]
+    review = cancel_at(remove + [cancel])
     assert b"Remove on save  mcp:work" in review and b"Connection     a2a:home" in review
+    assert b"Copied passwords" in review
+    restored = cancel_at(remove * 2 + [cancel])
+    assert b"Remove on save  mcp:work" not in restored and b"Connection     mcp:work" in restored
     sys.exit(0)
 if sys.argv[1:] == ["prepared"]:
     for answer, status in [(cancel, 1), (later, 0)]:
@@ -244,32 +267,32 @@ if sys.argv[1:] == ["empty"]:
 if sys.argv[1:] == ["deferred-telegram"]:
     # This entry cannot pass local token syntax validation or reach Telegram.
     private = Path(os.environ["JOBBER_HOME"])
-    bot = [(b"Receive messages on telegram", b"\r"), (b"JOBBER_TELEGRAM_BOT_TOKEN", typed)]
+    bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
+           (b"Enter a different bot token", down + b"\r")]
     pick = existing + [(optional, down + b" \r")] + bot + reuse
-    defer = [(b"Set up later", up + b"\r")]
-    _, result = wizard(pick + channels + [skip] + defer + [later], exit_code=0)
-    assert b"t.me/BotFather" in result and b"/newbot" in result
+    _, result = wizard(pick + [later], exit_code=0)
+    assert b"Check the BotFather token" in result and b"t.me/BotFather" in result and b"/newbot" in result and b"/token" in result
+    assert b"Press Enter to check the bot and its webhook settings with Telegram." in result
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
     assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram"}
-    # Start a repair, then undo it. No registration or draft credential may survive.
     repair = [change, (b"Back to review", down * 4 + b"\r")]
-    accounts = (b"Which connections need setup again?", b" \r")
-    _, result = wizard(repair + [accounts, *bot] + repair + [(accounts[0], b" \r"), later], exit_code=0)
+    _, result = wizard(repair + [(b"Which connection", b"\r"), *bot, later], exit_code=0)
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
     assert b"Repair  telegram" not in result.rpartition(b"Save and start Jobber")[-1]
     sys.exit(0)
 if sys.argv[1:] == ["deferred-linq"]:
-    first = existing + [(optional, b" \r"), (b"Enter private details for linq", b"n")] + reuse
+    first = existing + [(optional, b" \r"), (b"Linq API token", b"\r")] + reuse
     for visit in [first, []]:
         _, result = wizard(visit + [later], exit_code=0)
         assert b"Settings saved" in result and b"did not start" in result
-        assert "Connection     linq · ".encode() in result
+        assert "Connection     linq · Set up later".encode() in result
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
-    review = cancel_at([change, (b"Back to review", down * 5 + b"\r"),
-                        (b"Which connections need setup again?", b" \r"),
-                        (b"Enter private details for linq", b"y"),
-                        (b"LINQ_API_KEY", typed), (b"Match your phone number?", b"n"), cancel])
-    assert b"Linq CLI" in review and b"checks assigned lines" in review
+    _, result = wizard([change, (b"Back to review", down * 5 + b"\r"),
+                        (b"Which connection", b"\r"),
+                        (b"Linq API token", typed), (b"Retry", up + b"\r"), later], exit_code=0)
+    assert b"dashboard.linqapp.com/api-tooling" in result and b"leave blank to set up later" in result
+    assert result.index(b"Jobber will ask before listing participants") < result.index(b"Linq API token")
+    assert b"Linq CLI" not in result and b"LINQ_API_KEY" not in (Path(os.environ["JOBBER_HOME"]) / ".env").read_bytes()
     sys.exit(0)
 if sys.argv[1:] == ["partial"]:
     workspace = os.path.join(os.environ["HOME"], "workspace")
@@ -344,10 +367,12 @@ for number, label in [(1, b"OpenAI"), (2, b"Anthropic"), (5, b"Google Gemini"), 
     model = cancel_at([(provider, str(number).encode() + b"\r"), (label + b" API key", b"\x1b")])
     assert b"Back to providers" not in model
 assert b"ChatGPT" in first and b"sign in" in first and b"Enter exact model ID" in first
-connections = cancel_at(direct + [(optional, b"\x1b")])
-assert checked not in connections and b"Terminal chat is built in" in connections
-for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
-    assert name in connections
+for columns in ("60", "80"):
+    connections = cancel_at(direct + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
+    assert checked not in connections and b"Terminal" not in connections
+    assert connections.count(b"Space to select") == 1 and b"Space: select" not in connections
+    for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
+        assert name in connections
 search = cancel_at(direct + [skip, (b"agent-data API key", b"\x1b")])
 assert b"https://agent-data.motie.dev/settings/account#api-key" in search
 service = direct + [skip, *search_key]
@@ -403,11 +428,13 @@ assert b"JOBBER_HINDSIGHT_MODE" in review
 os.environ["JOBBER_HINDSIGHT_MODE"] = "external"
 bot_only = direct + [(optional, down + b" \r")]
 mode = cancel_at(bot_only + [(b"Set up later", b"\x1b")])
-assert "● Poll locally".encode() in mode
-bot = [(b"Receive messages on telegram", b"\r"), (b"JOBBER_TELEGRAM_BOT_TOKEN", typed)]
+assert "● On this computer (recommended)".encode() in mode
+assert b"Through an existing HTTPS webhook" in mode
+bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
+       (b"Enter a different bot token", down + b"\r")]
 phone = cancel_at(bot_only + bot + search_key + [cancel])
 assert b"Connection     telegram" in phone
-line = direct + [(optional, b" \r"), (b"Enter private details for linq", b"n"), *search_key, change,
+line = direct + [(optional, b" \r"), (b"Linq API token", b"\r"), *search_key, change,
                  (b"Choose additional software for Linq", down * 4 + b"\r"), (b"Which features", b" " + down + b" \r")]
 software = cancel_at(line + [cancel])
 assert b"Linq CLI" in software
@@ -418,13 +445,5 @@ accounts = cancel_at(service + channels + [
     (b"Name a connection for", down * 2 + b"\r"), (b"Short name", b"work\r"), (b"mcp:work", b"\x1b")])
 assert checked + b"mcp:work" in accounts and checked + b"AI assistant via MCP" in accounts
 assert checked + b"Terminal" not in accounts
-webhook = [(b"JOBBER_TELEGRAM_WEBHOOK_SECRET", typed), (b"JOBBER_TELEGRAM_WEBHOOK_URL", typed)]
-edit_bot = [*channels, skip]
-review = cancel_at(bot_only + bot + search_key + edit_bot + [(b"Receive messages on telegram", b"\r"),
-    *edit_bot, (b"Receive messages on telegram", down + b"\r"), *webhook,
-    *edit_bot, (b"Receive messages on telegram", down + b"\r"), cancel])
-assert b"Connection     telegram" in review and b"JOBBER_TELEGRAM_WEBHOOK" not in review
-for mode, extra in [(down, webhook), (b"", [])]:
-    review = cancel_at(bot_only + [(b"Receive messages on telegram", mode + b"\r"), bot[1],
-        *extra, *search_key, *channels, (optional, down + b" \r"), cancel])
-    assert b"Connection     telegram" not in review
+review = cancel_at(bot_only + bot + search_key + channels + [(optional, down + b" \r"), cancel])
+assert b"Connection     telegram" not in review

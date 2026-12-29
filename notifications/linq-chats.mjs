@@ -25,9 +25,23 @@ export function directChat(chat, { line, phone, ownerId }) {
 // is established. Only the private picker needs to enumerate more candidates.
 export async function matchingChats(chats, expected, { all = false, retrieve } = {}) {
   const choices = new Map();
+  // A list item can omit participant roles. Recheck that exact chat once.
+  // Unresolved evidence cannot prove either uniqueness or absence, including
+  // when a signed first text tries to bind a pending conversation.
+  const uncertain = chat => chat.is_group !== false || chat.handles?.length !== 2 ||
+    !chat.handles.some(h => h.is_me === true && h.handle === expected.line) ||
+    !chat.handles.some(h => h.is_me === false && h.handle && h.handle !== expected.line);
+
   for await (let chat of chats) {
-    if (retrieve && chat.id && chat.is_group !== true && (chat.is_group == null || chat.handles.some(h => h.is_me == null)))
-      chat = await retrieve(chat.id);
+    if (chat.is_group === true) continue;
+    const id = chat.id;
+    if (!id) throw new Error('Linq did not identify a candidate conversation.');
+    if (uncertain(chat)) {
+      if (retrieve) chat = await retrieve(id);
+      if (chat?.id !== id) throw new Error('Linq returned a different conversation.');
+      if (chat.is_group === true) continue;
+      if (uncertain(chat)) throw new Error('Linq could not verify both participants.');
+    }
     const match = directChat(chat, expected);
     if (!match) continue;
     choices.set(match.chatId, match);

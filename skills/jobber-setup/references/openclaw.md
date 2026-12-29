@@ -34,9 +34,9 @@ Read Jobber's current origin from its private runtime record.
 Use the origin's `/eve/v1/mcp` endpoint and explicit `transport: "streamable-http"`.
 An omitted transport selects native SSE instead.
 
-Read Jobber's generated password from `JOBBER_HOME/connection.json` inside the private configuration operation.
-Compose `Basic ` plus Base64 of UTF-8 `jobber-local:<password>`.
-Store that full header in the selected Gateway's private environment or supported secret facility.
+Ask the owner to [prepare private access](../../../docs/mcp.md#prepare-private-access) in Jobber setup before registration.
+The separately approved operation stores the complete Basic header in the selected profile only.
+Leave access pending if the profile or private storage is uncertain.
 Reference it in `headers.Authorization`, for example `${JOBBER_MCP_AUTHORIZATION}`.
 Keep credential values out of command arguments, reports and public files.
 A shell export does not update an already running Gateway.

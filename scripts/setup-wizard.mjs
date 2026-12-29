@@ -10,7 +10,11 @@ import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, findGatewayDefault, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
-import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
+import { assistantNotices, connectionChanges, selectedConnections } from './connections.mjs';
+import { additions, removals } from './setup-channels.mjs';
+import { linqCredential, linqInputs } from './linq-settings.mjs';
+import { prepareLinqSetup } from './linq-setup.mjs';
+import { setupBot } from './telegram-setup.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { providers, providerKeys } from '../models/native.mjs';
 import { ownerCommand } from './setup-commands.mjs';
@@ -68,7 +72,13 @@ async function editPreferences(view, draft) {
   return edited === initialValue ? draft : { original, content: edited };
 }
 
-async function showReview(review, { notificationPreferences: draft, deferredPhones, channel }) {
+function phoneSummary({ telegram, linq }, participant) {
+  if (linq) return 'Jobber’s line ' + linq.line + ' · Your number ' + participant +
+    (linq.chatId ? ' · Direct chat ' + linq.chatId : ' · First text needed');
+  return '@' + telegram.username + ' · ' + (telegram.mode === 'poll' ? 'Local polling' : 'HTTPS webhook') + ' · Check private pairing after startup';
+}
+
+async function showReview(review, { notificationPreferences: draft, deferredPhones, channel, checked, participants }) {
   const { main, quick, deep } = review.models;
   function model(choice) {
     if (!choice) return 'Unavailable';
@@ -101,14 +111,14 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   if (!review.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of review.connections) {
     let note;
-    if (deferredPhones.has(item.id)) note = item.mode || item.listenerMode ? 'Keep saved connection · repair later' : 'Set up later';
+    if (checked?.has(item.id)) note = phoneSummary(checked.get(item.id), participants?.get(item.id));
+    else if (deferredPhones.has(item.id)) note = item.mode || item.listenerMode ? 'Keep saved connection · repair later' : 'Set up later';
     else if (item.channel === 'terminal') note = 'Updates enabled for authenticated chats';
     else if (item.channel === 'telegram') {
       const mode = item.mode === 'poll' ? 'Local polling' : 'HTTPS webhook';
       note = item.mode ? mode + ' · Check pairing after startup' : 'Set up later';
     } else if (item.channel === 'linq') {
-      const phone = review.phones.find(candidate => candidate.id === item.id);
-      note = phone?.preparing ? 'Check line and chat on save' : item.conversation;
+      note = item.conversation;
     } else note = 'Check registration in your assistant';
     say('Connection     ' + item.id + ' · ' + note);
   }
@@ -148,7 +158,11 @@ function showDecision(view, edits, lists, sharedProvider) {
   if (Object.values(view.credentials).includes('entered')) say('Jobber saves keys in plaintext in your private .env.');
   if (edits.notificationPreferences) say('Save edited instructions');
   if (!view.terminalUpdates) say('Terminal chat available · updates off');
-  for (const item of view.connections) if (item.channel !== 'terminal') say('Connection     ' + item.id + ' · ' + item.conversation);
+  for (const item of view.connections) if (item.channel !== 'terminal') {
+    const checked = edits.checked?.get(item.id);
+    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id)) : item.conversation === 'setup needed' ? 'Set up later' : item.conversation;
+    say('Connection     ' + item.id + ' · ' + summary);
+  }
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   if (memory.chatgpt) say('Hindsight requires separate ChatGPT sign-in and plan permission.');
@@ -233,11 +247,9 @@ async function finishRunning(result, check, selected, firstStart = false) {
 
 export async function wizard({ inputs, runtime, check, review, prepare, start }) {
   let saved = readSettingsFile();
-  // Picking a chat without a phone number still requires a line lookup.
-  const pickChats = new Set();
   const deferredPhones = new Set();
   const fresh = !saved.models?.main && saved.connections === undefined && !saved.setupChannel && !saved.linq;
-  const edits = { deferredPhones, channel: fresh ? ['terminal'] : [] };
+  const edits = { connectionSource: saved, deferredPhones, channel: fresh ? ['terminal'] : [] };
   let main = saved.models?.main;
   let explainedKeys = false;
   let prepared = false;
@@ -252,10 +264,6 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       say(privateEntry);
       explainedKeys = true;
     }
-    if (name.startsWith('JOBBER_TELEGRAM_') && name.endsWith('_BOT_TOKEN'))
-      say('Open https://t.me/BotFather in Telegram. Send /newbot to create a bot or /token for an existing bot. Paste the token here privately.');
-    if (name.startsWith('JOBBER_LINQ_OWNER_PHONE')) say('Enter your own phone number with + and country code.');
-    if (name.startsWith('JOBBER_LINQ_LINE')) say('Enter the assigned Linq number with + and country code.');
     if (!await inputs.collect(name, { replace })) throw cancel;
     return true;
   }
@@ -291,71 +299,62 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (main.modelContextWindowTokens) edits['context-window'] = String(main.modelContextWindowTokens);
     else delete edits['context-window'];
   }
+  const botChecks = new Map();
+  const lineChecks = new Map();
+  function retainSelectedKeys() {
+    const keep = new Set();
+    for (const [id, checked] of edits.checked ?? []) if (checked.linq) keep.add(linqInputs(id).key);
+    for (const name of new Set(['LINQ_API_KEY', ...[...edits.channel, ...edits.repair ?? []]
+      .filter(id => id.startsWith('linq')).map(id => linqInputs(id).api)]))
+      if (!keep.has(name)) inputs.discard([name]);
+    const keys = new Set([...keep].map(name => process.env[name]));
+    for (const key of lineChecks.keys()) if (!keys.has(key)) lineChecks.delete(key);
+  }
+  function discardPhone(id) {
+    edits.checked?.delete(id);
+    deferredPhones.delete(id);
+    if (id.startsWith('linq')) {
+      edits.participants?.delete(id);
+      if (id !== 'linq') inputs.discard([linqInputs(id).api]);
+      retainSelectedKeys();
+    }
+    if (id.startsWith('telegram')) {
+      inputs.discard(telegramKeys(id, 'webhook'));
+      botChecks.delete(id);
+    }
+    edits.repair = edits.repair?.filter(other => other !== id);
+  }
+  async function editPhone(id) {
+    if (!/^(linq|telegram)(:|$)/.test(id)) return;
+    const config = connectionChanges(saved, edits);
+    const entry = config.connections.find(item => item.id === id);
+    let result;
+    if (entry.channel === 'telegram') {
+      if (!botChecks.has(id)) botChecks.set(id, {});
+      result = await setupBot(entry, config.connections, inputs, botChecks.get(id),
+        saved.connections?.find(item => item.id === id));
+    } else {
+      const line = await prepareLinqSetup(id, { config, accounts: lineChecks, inputs, interactive: true });
+      result = line.checked;
+      if (result) (edits.participants ??= new Map()).set(id, line.participant);
+      else say(line.next);
+    }
+    if (!result) {
+      discardPhone(id);
+      deferredPhones.add(id);
+      return;
+    }
+    deferredPhones.delete(id);
+    (edits.checked ??= new Map()).set(id, result);
+    if (result.linq) retainSelectedKeys();
+    if (!edits.channel.includes(id) && !edits.repair?.includes(id)) (edits.repair ??= []).push(id);
+  }
   async function pickChannel(first = false) {
-    const connections = selectedConnections(saved);
-    const { choices } = connectionReview({ ...saved, connections });
-    const savedIds = connections.map(item => item.id);
-    const current = selectedConnections(saved, edits).map(item => item.id);
-    say('Terminal chat is built in. ↑/↓ to move · Space to select · Enter to continue or skip');
-    let selected = current.filter(id => id !== 'terminal');
-    for (;;) {
-      const options = choices.filter(item => item.channel !== 'terminal').map(item => ({ value: item.channel, label: item.label }));
-      for (const value of new Set([...savedIds, ...selected])) {
-        if (value.includes(':')) options.push({ value, label: value });
-      }
-      if (!first) options.push({ value: 'add', label: 'Add a named account or assistant' });
-      const result = await ask(multiselect({ output, options, initialValues: selected, required: false,
-        message: 'Select channels to set up' }));
-      selected = result.filter(id => id !== 'add');
-      if (!result.includes('add')) break;
-      const channel = await choose('Name a connection for', choices.filter(item => item.channel !== 'terminal')
-        .map(item => [item.channel, item.label]));
-      const name = await ask(text({ output, message: 'Short name without private details, such as work',
-        validate(value) {
-          if (!/^[a-z0-9][a-z0-9_-]*$/.test(value ?? '')) return 'Use lowercase letters, digits, underscores or hyphens.';
-          if (selected.includes(channel + ':' + value)) return 'Choose a different name.';
-        } }));
-      selected.push(channel + ':' + name);
-    }
-    if (selected.length) say(callerAccess);
-    if (current.includes('terminal')) selected.unshift('terminal');
-    for (const id of current) {
-      if (id.split(':')[0] === 'telegram' && !selected.includes(id)) inputs.discard(telegramKeys(id, 'webhook'));
-    }
-    for (const id of deferredPhones) if (!selected.includes(id)) deferredPhones.delete(id);
-    for (const id of pickChats) if (!selected.includes(id)) pickChats.delete(id);
-    edits.channel = selected.filter(id => !savedIds.includes(id));
-    edits.remove = savedIds.filter(id => !selected.includes(id));
-    edits.repair = edits.repair?.filter(id => selected.includes(id));
-    keepTelegramModes(selected);
-  }
-  function keepTelegramModes(selected) {
-    // The next review validates mode flags against the new selection.
-    for (const flag of ['telegram-poll', 'telegram-webhook'])
-      edits[flag] = (edits[flag] ?? []).filter(id => selected.includes(id));
-  }
-  async function telegramChoices(view) {
-    const selected = [...edits.channel, ...edits.repair ?? []];
-    const bots = view.connections.filter(item => item.channel === 'telegram' && selected.includes(item.id));
-    for (const { id, mode: current } of bots) {
-      say('Use a dedicated BotFather bot for local polling. It can interrupt another poller. Jobber never removes a webhook.');
-      const mode = await choose('Receive messages on ' + id, [
-        ['poll', 'Poll locally with a dedicated bot'], ['webhook', 'Keep my own HTTPS webhook'], ['later', 'Set up later'],
-      ], deferredPhones.has(id) ? 'later' : current ?? 'poll');
-      // Replace this draft only. Deferral drops both flags and keeps any saved receiver.
-      keepTelegramModes(selected.filter(other => other !== id));
-      if (mode === 'later') {
-        inputs.discard(telegramKeys(id, 'webhook'));
-        edits.repair = edits.repair?.filter(other => other !== id);
-        deferredPhones.add(id);
-        continue;
-      }
-      deferredPhones.delete(id);
-      if (mode === 'poll') inputs.discard(telegramKeys(id, 'webhook').slice(1));
-      edits['telegram-' + mode].push(id);
-      for (const credential of telegramKeys(id, mode)) await key(credential);
-    }
-    return bots.length;
+    const selected = await additions(saved, edits, first);
+    const previous = edits.channel;
+    edits.channel = selected;
+    for (const id of previous) if (!selected.includes(id)) discardPhone(id);
+    for (const id of selected) if (!previous.includes(id)) await editPhone(id);
   }
   async function timeZone() {
     edits.timezone = await ask(text({ output, message: 'IANA time zone', initialValue: edits.timezone ?? saved.scheduling?.timezone ?? defaults().scheduling.timezone,
@@ -453,19 +452,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     if (fresh) {
       await pickChannel(true);
-      await telegramChoices({ connections: selectedConnections(saved, edits) });
     }
     let firstVisit = fresh;
-    // A saved mode without a verified identity cannot start a receiver.
-    // Ask about that unfinished operation only. A name alone means "later".
-    for (const item of selectedConnections(saved, edits)) {
-      if (!item.telegram?.mode || item.telegram.botId) continue;
-      (edits.repair ??= []).push(item.id);
-    }
-    let chooseTelegram = !fresh;
     let afterInstall;
     for (;;) {
-      if (firstVisit && !edits.channel.some(id => id.startsWith('linq'))) {
+      if (firstVisit) {
         await key('AGENT_DATA_API_KEY');
         if (!process.env.JOBBER_HINDSIGHT_MODE) await memory();
         firstVisit = false;
@@ -479,33 +470,6 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         (name === view.memory.credential && name !== providerKeys[main.provider]) || name.startsWith('HINDSIGHT_API_'));
       if (!edits.memory && needsMemoryAccess && !process.env.JOBBER_HINDSIGHT_MODE) {
         await memory();
-        continue;
-      }
-      if (collect && chooseTelegram) {
-        if (await telegramChoices(view)) view = await review(edits);
-        chooseTelegram = false;
-      }
-      const phone = collect && view.phones.find(item => item.preparing && item.missing.length && !pickChats.has(item.id));
-      if (phone) {
-        const complete = await ask(confirm({ output, message: 'Enter private details for ' + phone.id + '? You can pick a chat with just the account key or repair later.' }));
-        if (complete) {
-          for (const name of phone.missing) {
-            if (name.startsWith('JOBBER_LINQ_OWNER_PHONE') && !process.env[name] &&
-                !await ask(confirm({ output, message: 'Match your phone number? Choose No to pick an existing direct chat privately.' }))) {
-              pickChats.add(phone.id);
-              continue;
-            }
-            await key(name, Boolean(process.env[name]?.trim()));
-          }
-          continue;
-        }
-        deferredPhones.add(phone.id);
-        continue;
-      }
-      if (firstVisit) {
-        await key('AGENT_DATA_API_KEY');
-        if (!process.env.JOBBER_HINDSIGHT_MODE) await memory();
-        firstVisit = false;
         continue;
       }
       if (collect && view.missing.length) {
@@ -544,7 +508,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       const memoryStep = view.nextAction === 'memory-model';
       // A post-install pause is read-only until an answer changes. Saving the
       // draft also records the memory model shown on this screen.
-      const changed = Object.keys(edits).some(name => !['channel', 'deferredPhones'].includes(name))
+      const changed = Object.keys(edits).some(name => !['connectionSource', 'channel', 'deferredPhones'].includes(name))
         || edits.channel.length || Object.values(view.credentials).includes('entered');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
@@ -576,8 +540,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ['model', 'Change provider or model'], ['tune', 'Reasoning and model options'],
         ['channel', 'Change connections'], ['keys', 'Change a private credential'],
         ...(view.connections.some(item => item.channel === 'linq') ? [['features', 'Choose additional software for Linq']] : []),
-        ...(view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
-        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
+        ...(view.connections.some(item => ['telegram', 'linq'].includes(item.channel)) ||
+          view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id))
+          ? [['repair', 'Repair a saved connection or edit an account']] : []),
+        ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
+        ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Manage update destinations']] : []),
         ['memory', 'Change memory service'],
         ...(view.services.hindsightInstalled && view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ['terminal-updates', 'Terminal updates · ' + (view.terminalUpdates ? 'On' : 'Off')],
@@ -614,34 +581,35 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         await pickChannel();
         if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
       }
+      if (action === 'remove') {
+        edits.remove = await removals(saved, edits);
+        for (const id of edits.remove) discardPhone(id);
+        if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
+      }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
-        const retained = view.connections.filter(item => item.channel !== 'terminal' && !edits.channel.includes(item.id));
-        const previous = edits.repair ?? [];
-        edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
-          options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
-        for (const { id, channel } of retained) {
-          if (channel === 'telegram' && previous.includes(id) && !edits.repair.includes(id))
-            inputs.discard(telegramKeys(id, 'webhook'));
-          if (!previous.includes(id) && !edits.repair.includes(id)) continue;
-          deferredPhones.delete(id);
-          pickChats.delete(id);
-        }
-        // Ask again for selected repairs and discard changes to abandoned ones.
-        keepTelegramModes(edits.channel);
+        const retained = view.connections.filter(item => item.channel !== 'terminal');
+        const id = await choose('Which connection needs setup?', [...retained.map(item => [item.id, item.id]), ['', 'Back']]);
+        if (id.startsWith('telegram') || id.startsWith('linq')) await editPhone(id);
+        else if (id) say('After startup, open the live check and choose ' + id + ' for registration and verification steps.');
       }
-      if (action === 'repair' || action === 'channel') chooseTelegram = true;
       if (action === 'withdraw') {
         const { destinations } = await review({ ...edits, 'remove-destination': [] });
-        edits['remove-destination'] = await ask(multiselect({ output, message: 'Which receivers should stop getting updates?',
-          options: destinations.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
+        // A saved Linq reference can narrow legacy authority. Deleting
+        // just that reference could enable a different chat. See docs/linq.md.
+        const hosts = destinations.filter(item => item.kind !== 'linq');
+        if (hosts.length !== destinations.length)
+          say('Linq updates follow the selected line. To stop them, choose Remove a saved connection and review the affected line and chats.');
+        if (hosts.length) edits['remove-destination'] = await ask(multiselect({ output, message: 'Withdraw updates from which host receivers?',
+          options: hosts.map(item => ({ value: item.destination_ref, label: [item.connectionId, item.kind, item.destination_ref].filter(Boolean).join(' ') })),
           initialValues: edits['remove-destination'], required: false }));
       }
       if (action === 'timezone') await timeZone();
       if (action === 'memory') await memory();
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
-        const options = [...names].filter(name => (inputs.source(name) !== 'environment' || Object.values(providerKeys).includes(name)
+        const options = [...names].filter(name => !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
+          (inputs.source(name) !== 'environment' || Object.values(providerKeys).includes(name)
           || name === 'AGENT_DATA_API_KEY') && !view.manualInputs.includes(name));
         const name = await choose('Which value do you want to replace?', [...options.map(name => [name, name]), ['', 'Back to review']]);
         if (name) await key(name, true);
@@ -664,15 +632,16 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (result.status === 'memory-model' || (result.status === 'prepared' && view.nextAction === 'install')) {
         prepared = true;
         saved = readSettingsFile();
+        botChecks.clear();
+        lineChecks.clear();
         for (const name of Object.keys(edits)) delete edits[name];
-        Object.assign(edits, { channel: [], deferredPhones });
+        Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
         afterInstall = result;
         continue;
       }
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
       if (['needs-install', 'cancelled'].includes(result.status)) {
         const remaining = [
-          ...view.phones.filter(phone => phone.preparing).map(phone => 'Repair ' + phone.id),
           ...(edits.feature ?? []),
         ];
         const repeat = remaining.length ? ' Select again on return · ' + remaining.join(', ') + '.' : '';

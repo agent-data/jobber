@@ -1,35 +1,92 @@
 import { randomBytes } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
-import { updateSettings } from '../models/settings.mjs';
-import { telegramInputs, telegramReview } from './telegram-account.mjs';
-import { checkReceiver, TelegramIssue } from '../notifications/telegram-api.mjs';
-import { settings } from './settings.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { telegramInputs, telegramKeys } from './telegram-account.mjs';
+import { checkReceiver, TelegramIssue, validBotToken } from '../notifications/telegram-api.mjs';
+import { cancel, channelCheck, choose, say } from './setup-prompts.mjs';
 
-export async function prepareTelegram(options, completed) {
-  const selected = new Set([options.channel, options.repair, options['telegram-poll'], options['telegram-webhook']].flat());
-  const issues = new Map();
-  for (const entry of settings().values.connections) {
-    if (!entry.telegram || !selected.has(entry.id) || telegramReview(entry).credentials.some(key => !process.env[key]?.trim())) continue;
+const later = ['later', 'Set up later'];
+const webhook = ['webhook', 'Through an existing HTTPS webhook'];
+
+// A replacement bot cannot inherit the previous bot's pairing. Keep this
+// result in the current setup edit until the common save. See docs/telegram.md.
+export async function verifyTelegram(entry, connections, mode, options) {
+  const { id } = entry;
+  const inputs = telegramInputs({ id, telegram: { mode } });
+  const actual = await checkReceiver(inputs, undefined, options);
+  for (const other of connections) {
+    if (other.id === id || !other.telegram) continue;
+    if (other.telegram.botId === actual.botId)
+      throw new TelegramIssue('This bot already has a receiver. Choose a different BotFather bot.');
+    if (inputs.secret && telegramInputs(other).secret === inputs.secret)
+      throw new TelegramIssue('Use a different private webhook secret for each Telegram account.');
+  }
+  const registration = entry.telegram?.botId === actual.botId ? entry.registration : randomBytes(16).toString('hex');
+  return { registration, telegram: { mode, ...actual } };
+}
+
+export async function setupBot(entry, connections, inputs, evidence, saved) {
+  const { id } = entry;
+  if (id !== 'telegram') say('Telegram · ' + id);
+  let mode = await choose('How would you like to receive messages?', [
+    ['poll', 'On this computer (recommended)'], webhook, later,
+  ], entry.telegram?.mode ?? 'poll');
+  if (mode === 'later') return;
+  say('Connect Telegram');
+  say('Use a bot dedicated to Jobber. Sharing it can interrupt another app.');
+  say('Open https://t.me/BotFather and send /newbot.');
+  say('Already have a bot? Send /token to BotFather.');
+  say('Only use trusted groups. Group commands, mentions and replies can reach Jobber.');
+  const [token, secret, url] = telegramKeys(id, 'webhook');
+  async function credential(name, label, replace) {
+    if (process.env[name]?.trim() && !replace) {
+      const source = inputs.source(name);
+      const action = await choose('Use ' + label + ' from ' + (source === 'environment' ? 'this terminal' :
+        source === 'file' ? 'your private file' : 'this setup') + '?', [
+        ['reuse', 'Use it'], ...(source === 'environment' ? [] : [['edit', 'Replace it']]), later,
+      ]);
+      if (action !== 'edit') return action === 'reuse';
+    }
+    if (inputs.source(name) === 'environment') {
+      say('Change ' + name + ' in your shell before repairing this bot.');
+      return false;
+    }
+    if (!await inputs.collect(name, { message: label, replace: true })) throw cancel;
+    return true;
+  }
+  let action = 'begin';
+  for (;;) {
+    if (action === 'begin' || action === 'replace') {
+      say('Press Enter to check the bot and its webhook settings with Telegram.');
+      if (!await credential(token, 'Telegram bot token', action === 'replace')) return;
+    }
+    if (mode === 'webhook' && action !== 'retry' && validBotToken(process.env[token]?.trim())) {
+      say('Use the exact registered URL and private secret. Telegram cannot confirm the secret.');
+      if (!await credential(url, 'Existing HTTPS webhook URL', action === 'correct') ||
+          !await credential(secret, 'Webhook secret', action === 'correct')) return;
+    }
     try {
-      const actual = await checkReceiver(telegramInputs(entry));
-      let verified;
-      updateSettings(saved => {
-        const item = saved.connections.find(connection => connection.id === entry.id);
-        if (!isDeepStrictEqual(item, entry)) throw new Error('Telegram settings changed. Review setup again.');
-        if (saved.connections.some(other => other !== item && other.telegram?.botId === actual.botId))
-          throw new TelegramIssue('This bot already has a receiver. Choose a different BotFather bot.');
-        if (item.telegram.botId !== actual.botId) item.registration = randomBytes(16).toString('hex');
-        Object.assign(item.telegram, actual);
-        verified = item;
-        return saved;
-      });
-      if (!isDeepStrictEqual(settings().values.connections.find(item => item.id === entry.id), verified))
-        throw new Error('Telegram settings changed. Review setup again.');
-      completed.push(entry.id + ' identity and receiver check');
+      // Pairing belongs to the saved bot. An unsaved replacement can be
+      // changed back before the owner commits this setup.
+      const result = await channelCheck('Checking Telegram', signal =>
+        verifyTelegram(saved ?? entry, connections, mode, { signal, evidence }));
+      if (mode === 'poll') inputs.discard([secret, url]);
+      return result;
     } catch (error) {
       if (!(error instanceof TelegramIssue)) throw error;
-      issues.set(entry.id, error.message);
+      say(error.message);
+      const conflict = mode === 'poll' && evidence.hook?.url;
+      const rejected = error.status === 401 || error.status === 404 || !validBotToken(evidence.token);
+      const seconds = error.retryAfter;
+      action = await choose('Telegram', [
+        ...(conflict ? [webhook] : []),
+        ...(!rejected && !evidence.hook ? [['retry', seconds ? 'Retry after ' + seconds + ' seconds' : 'Retry']] : []),
+        ...(mode === 'webhook' && evidence.hook ? [['correct', 'Correct the webhook details']] : []),
+        ...(inputs.source(token) === 'environment' ? [] : [['replace', 'Enter a different bot token']]), later,
+      ]);
+      if (action === 'later') return;
+      if (action === 'webhook') mode = 'webhook';
+      if (action === 'retry' && seconds > 0)
+        await channelCheck('Waiting for Telegram', signal => wait(seconds * 1000, undefined, { signal }));
     }
   }
-  return issues;
 }

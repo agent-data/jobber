@@ -8,7 +8,7 @@ Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Any
 
 [Terminal chat](terminal.md#start-or-resume-a-conversation) is built in. Press Enter to skip all optional connections. Use the arrows to move and Space to toggle [check marks](https://bomb.sh/docs/clack/packages/prompts/#multiselect). To edit your selection, choose **Review or change settings** and then **Change connections**. **Terminal updates** has a separate control.
 
-On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `jobber status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
+On repeat setup, the checklist shows only proposed additions. Press Enter to keep your saved accounts. Use **Add another account or assistant** for another connection of the same kind. Use short names without private details. To remove an account, select **Remove a saved connection or undo removal** in the settings menu. Check the name and affected updates before saving. Uncheck it there to undo. Use **Manage update destinations** for host receivers. [Linq updates](linq.md#choose-your-direct-chat) follow the selected line and chat. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `jobber status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
 
 ## Prepare optional software
 
@@ -42,7 +42,7 @@ Conversation and delivery checks can use models and incur charges.
 
 For a local Linq line, check `software.filesVerified` on its entry in `connections`. This [file check](../optional/README.md#start-status-and-recovery) is independent of the running listener and receiver credentials. Follow `software.next` for a repair. Check outbound delivery separately if an incoming listener fails.
 
-To change one connection, stop Jobber, reopen setup, then choose **Change settings** and **Repair a saved connection** or uncheck the intended name. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
+To change one connection, stop Jobber, reopen setup, then choose **Change settings** and **Repair a saved connection** or **Remove a saved connection or undo removal**. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
 
 ## Native extensions
 
