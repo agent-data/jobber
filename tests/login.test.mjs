@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -64,3 +64,22 @@ test('invalid private settings stop the foreground startup without retries or ex
   assert.doesNotMatch(result.stderr, /private unfinished edit/);
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
+
+for (const name of ['runtime-operation.json', 'runtime.json']) {
+  test('unreadable ' + name + ' blocks a foreground launch without retry or disclosure', () => {
+    const home = mkdtempSync(join(tmpdir(), 'jobber-invalid-owner-'));
+    const file = join(home, name);
+    writeFileSync(file, 'private unfinished edit', { mode: 0o600 });
+    const run = "import { serve } from './scripts/runtime.mjs'; await serve(process.cwd());";
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', run], {
+      env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, EVE_TELEMETRY_DISABLED: '1' },
+      cwd: join(import.meta.dirname, '..'), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /ownership.*status/i);
+    assert.doesNotMatch(result.stderr + result.stdout, /private unfinished edit/);
+    assert.equal(readFileSync(file, 'utf8'), 'private unfinished edit');
+    assert.equal(existsSync(join(home, 'runtime.json')), name === 'runtime.json');
+    assert.equal(existsSync(join(home, 'connection.json')), false);
+  });
+}

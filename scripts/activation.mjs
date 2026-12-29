@@ -14,11 +14,22 @@ import { eveEnvironment, home, memoryKey } from './settings.mjs';
 
 export const receiptPath = join(home, 'runtime.json');
 export const activationTarget = Symbol('private launch comparison');
+// Invalid JSON can include private input in Node's diagnostics. Never
+// mistake an unreadable ownership record for a missing installation.
+export function readOwnership(path) {
+  checkPrivate(path);
+  try {
+    const record = JSON.parse(readFileSync(path, 'utf8'));
+    if (record && typeof record === 'object' && !Array.isArray(record)) return record;
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+  }
+  throw new Error('Cannot read the private ownership record. Inspect ' + path + ' before retrying.');
+}
 export function runtimeRecord() {
-  if (!existsSync(receiptPath)) return;
-  checkPrivate(receiptPath);
-  const record = JSON.parse(readFileSync(receiptPath, 'utf8'));
-  if (record.home !== home || resolve(record.appRoot) !== resolve(import.meta.dirname, '..'))
+  const record = readOwnership(receiptPath);
+  if (!record) return;
+  if (record.home !== home || typeof record.appRoot !== 'string' || resolve(record.appRoot) !== resolve(import.meta.dirname, '..'))
     throw new Error('Use the application and home recorded for this installation.');
   return record;
 }

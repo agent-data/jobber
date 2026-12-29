@@ -1,5 +1,5 @@
 import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
-import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, receiptPath, runtimeRecord } from './activation.mjs';
+import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, readOwnership, receiptPath, runtimeRecord } from './activation.mjs';
 import { verifyEvePatch } from './check-eve-patch.mjs';
 import { loginManager, loginStatus } from './login.mjs';
 import { command } from './setup-commands.mjs';
@@ -305,9 +305,8 @@ Diagnostics:    ${command('status')}`);
     console.log(`Wake-up: ${wakeUp.status}${timing ? `; ${timing.type === 'cron' ? timing.cron : timing.at} (${timing.timezone ?? 'UTC'})` : ''}${wakeUp.nextRun ? `; next ${wakeUp.nextRun}` : ''}`);
   }
 }
-async function start(appRoot, foreground) {
+async function start(appRoot, previous, foreground) {
   verifyEvePatch(appRoot);
-  const previous = runtimeRecord();
   if (previous && previous.state !== 'stopped') {
     if (previous.home !== home || resolve(previous.appRoot) !== resolve(appRoot))
       throw new Error('Use the recorded application and home for this installation.');
@@ -581,10 +580,8 @@ async function stop(appRoot, { recovering = false } = {}) {
 }
 export function lockRuntime() {
   // A still-running previous version may own the old operation receipt.
-  if (existsSync(lockPath)) {
-    const previous = readJson(lockPath);
-    if (ownedProcess(previous.process)) throw new Error('Another Jobber operation is running. Wait for it to finish.');
-  }
+  const previous = readOwnership(lockPath);
+  if (previous && ownedProcess(previous.process)) throw new Error('Another Jobber operation is running. Wait for it to finish.');
   return acquireLock(home, 'runtime.lock', 'Another Jobber operation is running. Wait for it to finish.');
 }
 
@@ -666,6 +663,29 @@ async function waitForService(test, action, timeout) {
   throw new Error(`Login service ${action} was not confirmed. Check ${command('status')} and the private service log.`);
 }
 
+async function startupFailure(appRoot, foreground, error) {
+  // An ordinary startup failure is owner-actionable. Leave an outcome
+  // even when it happened before pg0 created the first ownership record.
+  let owner = runtimeRecord();
+  if (owner && owner.state !== 'stopped') {
+    if (!isDeepStrictEqual(owner.foreground, foreground)) throw error;
+    try { await stop(appRoot, { recovering: true }); }
+    catch { /* The receipt retains shutdown evidence and any surviving owners. */ }
+    owner = runtimeRecord();
+  }
+  const result = owner ?? { state: 'stopped', home, appRoot, hindsight: {} };
+  if (result.state === 'stopped') {
+    result.foreground = foreground;
+    result.startedAt = new Date().toISOString();
+  }
+  const source = /pg0|postgres|database/i.test(error.message) ? 'PostgreSQL storage' :
+    /memory|hindsight/i.test(error.message) ? 'the Hindsight service and its settings' :
+    /linq/i.test(error.message) ? 'Linq registration and the listener log' : 'the saved setup, build and service logs';
+  result.startupIssue = 'The login service could not start Jobber. Check ' + source + ' and reopen setup.';
+  saveReceipt(result);
+  console.error(result.startupIssue);
+}
+
 // OS managers own restart and throttling. No background timer polls the
 // service. Child exits or explicit manager signals end this foreground run.
 export async function serve(appRoot) {
@@ -714,35 +734,24 @@ export async function serve(appRoot) {
     refreshing = reload().catch(() => console.error('Memory refresh failed. Check status and reopen setup.'))
       .finally(() => { refreshing = undefined; });
   });
-  const release = lockRuntime();
-  let receipt;
+  const ownershipIssue = () => console.error('Cannot verify Jobber ownership. Inspect runtime.json and runtime-operation.json privately, then check status before retrying.');
+  let release, previous;
   try {
-    receipt = await start(appRoot, foreground);
+    release = lockRuntime();
+    previous = runtimeRecord();
+  } catch {
+    release?.();
+    return ownershipIssue();
+  }
+  try {
+    const receipt = await start(appRoot, previous, foreground);
     if (!receipt) return;
     watch(receipt.eve);
     watch(receipt.scheduler);
     worker = watch(receipt.hindsight);
     ready = true;
   } catch (error) {
-    // An ordinary startup failure is owner-actionable. Leave an outcome
-    // even when it happened before pg0 created the first ownership record.
-    const owner = runtimeRecord();
-    if (owner && owner.state !== 'stopped' && owner.foreground?.pid !== process.pid) throw error;
-    if (owner?.foreground?.pid === process.pid) {
-      try { await stop(appRoot, { recovering: true }); }
-      catch { /* The receipt retains shutdown evidence and any surviving owners. */ }
-    }
-    const result = runtimeRecord() ?? { state: 'stopped', home, appRoot, hindsight: {} };
-    if (result.state === 'stopped') {
-      result.foreground = foreground;
-      result.startedAt = new Date().toISOString();
-    }
-    const source = /pg0|postgres|database/i.test(error.message) ? 'PostgreSQL storage' :
-      /memory|hindsight/i.test(error.message) ? 'the Hindsight service and its settings' :
-      /linq/i.test(error.message) ? 'Linq registration and the listener log' : 'the saved setup, build and service logs';
-    result.startupIssue = 'The login service could not start Jobber. Check ' + source + ' and reopen setup.';
-    saveReceipt(result);
-    console.error(result.startupIssue);
+    await startupFailure(appRoot, foreground, error).catch(ownershipIssue);
     return;
   } finally { release(); }
   const failed = await finished.promise;
@@ -887,7 +896,7 @@ export async function operate(operation, appRoot) {
   }
   const release = lockRuntime();
   try {
-    if (operation === 'start') await start(appRoot);
+    if (operation === 'start') await start(appRoot, runtimeRecord());
     else if (operation === 'refresh-memory') {
       const record = runtimeRecord();
       const target = JSON.parse(readFileSync(0, 'utf8'));
