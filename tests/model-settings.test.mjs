@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,6 +92,25 @@ test('reselecting a model ignores JSON member order while follow-main remains a 
     ...saved, models: { ...saved.models, deep: { followMain: true } },
   });
   assert.deepEqual(readFileSync(join(home, '.env')), environmentBytes);
+});
+
+test('provider capacity cannot replace a catalog entry or an unreadable build', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'jobber-capacity-'));
+  for (const entry of ['models', 'agent', 'node_modules'])
+    symlinkSync(join(appRoot, entry), join(project, entry), 'dir');
+  for (const entry of ['scripts/setup-commands.mjs', 'scripts/model-readiness.mjs'])
+    cpSync(join(appRoot, entry), join(project, entry));
+  const { withListedCapacity } = await import(join(project, 'scripts/model-readiness.mjs'));
+  const choice = { provider: 'gateway', model: first.slug, reasoning: 'provider-default' };
+  const pick = () => withListedCapacity(choice, first.contextWindowTokens);
+  assert.equal((await pick()).modelContextWindowTokens, first.contextWindowTokens);
+  const metadata = join(project, '.output/.eve/compile/model-metadata.json');
+  // A directory obstructs the real read. No invented catalog or resolution.
+  mkdirSync(metadata, { recursive: true });
+  assert.equal(await pick(), choice);
+  rmdirSync(metadata);
+  cpSync(process.env.JOBBER_TEST_MODEL_METADATA ?? join(appRoot, '.eve/compile/model-metadata.json'), metadata);
+  assert.equal(await pick(), choice);
 });
 
 test('saved model changes leave the native build current while runtime changes still need a build', () => {

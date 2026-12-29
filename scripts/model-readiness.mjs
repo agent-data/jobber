@@ -15,7 +15,8 @@ async function builtCatalog() {
   const { resolveRuntimeModelSelection, InvalidRuntimeModelSelectionError } =
     await import(new URL('dist/src/models/resolve-model.js', eve));
   const metadata = parseModelMetadata(read('.eve/compile/model-metadata.json'));
-  return { metadata, InvalidRuntimeModelSelectionError, resolve: selection => resolveRuntimeModelSelection({
+  const missingWindow = error => error instanceof InvalidRuntimeModelSelectionError && error.message.includes('has no context window');
+  return { metadata, missingWindow, resolve: selection => resolveRuntimeModelSelection({
     durability: 'live', selection, modelMetadata: async () => metadata,
   }) };
 }
@@ -25,13 +26,16 @@ async function builtCatalog() {
 // missing entry, never its input or output limit. See docs/model-controls.md.
 export async function withListedCapacity(choice, contextWindow) {
   if (choice.modelContextWindowTokens || !Number.isInteger(contextWindow) || contextWindow <= 0) return choice;
-  if (existsSync(new URL('.eve/compile/model-metadata.json', output))) {
+  if (existsSync(new URL('.eve/compile/model-metadata.json', output)) || existsSync(new URL('jobber-config.json', output))) {
+    let catalog;
     try {
-      const catalog = await builtCatalog();
+      catalog = await builtCatalog();
       await catalog.resolve(nativeSelection(choice));
       return choice;
-    } catch {
-      // A missing or unreadable sidecar supplies no usable capacity.
+    } catch (error) {
+      // An unreadable build or invalid selection needs review. Neither
+      // establishes a missing entry that justifies a saved override.
+      if (!catalog?.missingWindow(error)) return choice;
     }
   }
   return { ...choice, modelContextWindowTokens: contextWindow };
@@ -66,7 +70,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
     build.next = 'Build diagnostics are incomplete. ' + rebuild;
   }
   try {
-    const { metadata, InvalidRuntimeModelSelectionError, resolve: resolveSelection } = await builtCatalog();
+    const { metadata, missingWindow, resolve: resolveSelection } = await builtCatalog();
     build.fetchedAt = metadata.fetchedAt;
     build.catalogEntries = metadata.models.length;
     async function resolve(role) {
@@ -81,7 +85,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
           contextWindowTokens: reference.contextWindowTokens, maxOutputTokens: reference.maxOutputTokens };
       } catch (error) {
         if (!selection) return { status: 'blocked', next: repair };
-        if (!(error instanceof InvalidRuntimeModelSelectionError && error.message.includes('has no context window')))
+        if (!missingWindow(error))
           return { status: 'unverified', next: repair };
         // Eve's live host retains a constructed provider instance on a
         // lookup failure. A Gateway string cannot take that path.

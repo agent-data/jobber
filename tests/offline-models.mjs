@@ -8,6 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { first, setupArgs } from './model-catalog.mjs';
+import { withListedCapacity } from '../scripts/model-readiness.mjs';
+
+test('a real empty catalog permits provider capacity for an unlisted model', async () => {
+  const choice = { provider: 'gateway', model: first.slug, reasoning: 'provider-default' };
+  assert.equal((await withListedCapacity(choice, first.contextWindowTokens)).modelContextWindowTokens, first.contextWindowTokens);
+});
 
 test('an offline build leaves direct models available and identifies only the blocked Gateway override', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-offline-'));
