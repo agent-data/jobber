@@ -72,7 +72,7 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     env = "HINDSIGHT_API_" + prefix.upper()
     if (target, endpoint) != (parent, parent_url) and (parent_key or needs_key) and not (key or "").strip():
         missing.append(env + "API_KEY")
-    if target != parent and not (reset or url) and config.get_llm_base_url():
+    if target.lower() != "gemini" and target != parent and not (reset or url) and config.get_llm_base_url():
         missing.append(env + "BASE_URL")
 
 # Hindsight 1.3.1 can silently send the generation key to a different

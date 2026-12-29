@@ -234,7 +234,7 @@ function resolveSettings(saved, preview) {
     throw new Error('Confirm hindsight.provider for the existing memory model in config.json or set HINDSIGHT_API_LLM_PROVIDER.');
   }
   const provider = hindsight.provider ?? memoryProvider(values.models.main?.provider);
-  const generation = hindsight.mode === 'managed' && provider ? generationRoute(provider, processKeys) : undefined;
+  const generation = hindsight.mode === 'managed' && provider ? generationRoute(provider, processKeys, hindsight) : undefined;
   if (generation) hindsight.generationRoute = generation.digest;
   if (hindsight.mode === 'managed' && saved.hindsight?.provider && saved.hindsight.provider !== hindsight.provider) {
     if (saved.hindsight.model && !process.env.HINDSIGHT_API_LLM_MODEL) {

@@ -28,21 +28,41 @@ export function managedPort(endpoint) {
 
 const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
 
-// A process override wins per variable. Never assemble a new target with
-// a previous file credential, including on the first managed setup.
-export function generationRoute(provider, processKeys) {
-  const route = new Set();
-  const endpoints = new Set();
-  const shellInputs = new Set();
-  function check(prefix, parent, resetOnProvider = false) {
+// The configuration probe, approval screen and server must agree on each
+// operation's endpoint. Refresh and vision reset only on an explicit provider.
+// Indexed members own independent endpoints. See docs/managed-memory.md.
+function generationSlots(provider, env, visit) {
+  function slot(prefix, parent, resetOnProvider = false) {
     const target = prefix + 'PROVIDER';
     const base = prefix + 'BASE_URL';
     const key = prefix + 'API_KEY';
-    const providerName = process.env[target] ? target : parent?.providerName;
-    const connection = (providerName ? process.env[providerName] : provider).toUpperCase();
-    const reset = resetOnProvider && process.env[target];
-    const endpoint = process.env[base] ? base : reset ? undefined : parent?.endpoint;
-    if (endpoint && privateInput(endpoint) && !publicBase(connection.toLowerCase(), privateInput(endpoint)))
+    const connection = (env[target] || parent?.connection || provider).toLowerCase();
+    const reset = resetOnProvider && env[target];
+    const endpoint = env[base] ? base : reset ? undefined : parent?.endpoint;
+    const item = { prefix, target, base, key, connection, endpoint };
+    visit(item);
+    return item;
+  }
+  const global = slot('HINDSIGHT_API_LLM_');
+  const retain = slot('HINDSIGHT_API_RETAIN_LLM_', global);
+  const reflect = slot('HINDSIGHT_API_REFLECT_LLM_', global);
+  slot('HINDSIGHT_API_CONSOLIDATION_LLM_', global);
+  slot('HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_', reflect, true);
+  slot('HINDSIGHT_API_VLM_', retain, true);
+  for (const name of Object.keys(env)) {
+    const member = /^(HINDSIGHT_API_(?:(?:RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_)?LLM_\d+_)PROVIDER$/.exec(name);
+    if (member && env[name]) slot(member[1]);
+  }
+}
+
+// A process override wins per variable. Never assemble a new target with
+// a previous file credential, including on the first managed setup.
+export function generationRoute(provider, processKeys, hindsight = {}) {
+  const route = new Set();
+  const endpoints = new Set();
+  const shellInputs = new Set();
+  generationSlots(provider, process.env, ({ prefix, target, base, key, connection, endpoint }) => {
+    if (endpoint && privateInput(endpoint) && !publicBase(connection, privateInput(endpoint)))
       endpoints.add(endpoint);
     // Private entry writes only to .env. Use the same inheritance decision
     // to identify keys that would then conflict with a shell override.
@@ -64,19 +84,7 @@ export function generationRoute(provider, processKeys) {
         throw new Error(`Set ${name} and ${key} together in the same private environment or remove the stale assignment.`);
       }
     }
-    return { providerName, endpoint };
-  }
-  const global = check('HINDSIGHT_API_LLM_');
-  const retain = check('HINDSIGHT_API_RETAIN_LLM_', global);
-  const reflect = check('HINDSIGHT_API_REFLECT_LLM_', global);
-  check('HINDSIGHT_API_CONSOLIDATION_LLM_', global);
-  check('HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_', reflect, true);
-  check('HINDSIGHT_API_VLM_', retain, true);
-  // Indexed members own independent endpoints and credentials.
-  for (const name of Object.keys(process.env)) {
-    const member = /^(HINDSIGHT_API_(?:(?:RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_)?LLM_\d+_)PROVIDER$/.exec(name);
-    if (member) check(member[1]);
-  }
+  });
   // A retrieval address can redirect a dedicated key too. Side overrides
   // inherit the main address only when absent. See docs/managed-memory.md.
   function retrieval(prefix, inherited) {
@@ -90,10 +98,16 @@ export function generationRoute(provider, processKeys) {
       throw new Error(`Set ${endpoint} and ${key} together in the same private environment or remove the stale assignment.`);
     return endpoint;
   }
-  const embedding = retrieval('HINDSIGHT_API_EMBEDDINGS_OPENAI_');
-  for (const side of ['QUERY', 'PASSAGE', 'KB_TEXT'])
-    retrieval('HINDSIGHT_API_' + side + '_EMBEDDINGS_OPENAI_', embedding);
-  retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
+  const embedding = 'HINDSIGHT_API_EMBEDDINGS_OPENAI_';
+  const sides = ['QUERY', 'PASSAGE'];
+  if (hindsight.knowledgeEmbeddingsProvider === 'text') sides.push('KB_TEXT');
+  if (hindsight.embeddingsProvider === 'openai') retrieval(embedding);
+  for (const side of sides) {
+    const prefix = 'HINDSIGHT_API_' + side + '_EMBEDDINGS_';
+    if ((process.env[prefix + 'PROVIDER'] ?? hindsight.embeddingsProvider) === 'openai')
+      retrieval(prefix + 'OPENAI_', embedding + 'BASE_URL');
+  }
+  if (hindsight.rerankerProvider === 'openrouter') retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
   // Compare managed routes across builds without persisting private URLs or keys.
   const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, privateInput(name)]))) : undefined;
   return { digest, endpoints: [...endpoints], shellInputs };
@@ -123,9 +137,7 @@ export function memoryConnection(provider) {
 }
 
 export function generationEnvironment({ provider, model, reasoning, embeddingsProvider, rerankerProvider, knowledgeEmbeddingsProvider }) {
-  const { route, credential } = memoryConnection(provider);
-  if (route === 'google' && process.env.HINDSIGHT_API_LLM_BASE_URL)
-    throw new Error('Hindsight Gemini uses the Google API directly and ignores HINDSIGHT_API_LLM_BASE_URL. Remove that override or choose another memory provider and matching key.');
+  const { credential } = memoryConnection(provider);
   const memory = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(HINDSIGHT_API_|HF_|TRANSFORMERS_|TOKENIZERS_|TORCH_|OMP_|MKL_|UV_CACHE_DIR$)/.test(name)));
   // These settings determine Hindsight's *effective* key fallbacks. Inspect
@@ -134,8 +146,18 @@ export function generationEnvironment({ provider, model, reasoning, embeddingsPr
   if (rerankerProvider) memory.HINDSIGHT_API_RERANKER_PROVIDER = rerankerProvider;
   if (knowledgeEmbeddingsProvider) memory.HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER = knowledgeEmbeddingsProvider;
   if (provider === 'gateway') memory.HINDSIGHT_API_LLM_BASE_URL = gatewayBase;
+  memory.HINDSIGHT_API_LLM_PROVIDER = provider === 'gateway' ? 'openai' : provider;
+  generationSlots(provider, memory, ({ base, key, connection, endpoint }) => {
+    if (connection === 'gemini' && memory[base])
+      throw new Error(`Hindsight Gemini uses the Google API directly and ignores ${base}. Remove that override or choose another memory provider and matching key.`);
+    if (provider === 'gateway' && connection === 'openai' && base !== endpoint &&
+        endpoint === 'HINDSIGHT_API_LLM_BASE_URL' && memory[key])
+      throw new Error(`Set ${base} alongside ${key}. Otherwise Hindsight would send this independent key to Gateway.`);
+    // AsyncAnthropic appends /v1/messages. Keep custom proxy paths intact.
+    if (connection === 'anthropic' && memory[base]?.replace(/\/$/, '') === 'https://api.anthropic.com/v1')
+      memory[base] = 'https://api.anthropic.com';
+  });
   return { ...platformEnvironment(), ...memory, PYTHON_DOTENV_DISABLED: '1', HINDSIGHT_API_SKIP_LLM_VERIFICATION: 'true',
-    HINDSIGHT_API_LLM_PROVIDER: provider === 'gateway' ? 'openai' : provider,
     HINDSIGHT_API_LLM_MODEL: model, HINDSIGHT_API_LLM_REASONING_EFFORT: reasoning,
     [dedicated]: process.env[credential ?? dedicated] };
 }

@@ -144,6 +144,24 @@ test('Gateway memory pairs only the Gateway key and explicit model with Vercel i
   assert.equal(child.status, 0, child.stderr.toString());
 });
 
+test('managed provider URLs account for Python SDK behavior and independently keyed operations', () => {
+  const { run } = installation();
+  const key = randomBytes(32).toString('hex');
+  const gateway = ['setup', '--json', '--provider', 'gateway', '--model', first.slug, '--memory-model', first.slug];
+  const own = { HINDSIGHT_API_RETAIN_LLM_PROVIDER: 'openai', HINDSIGHT_API_RETAIN_LLM_API_KEY: key };
+  const missing = run(gateway, own);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stdout + missing.stderr, /HINDSIGHT_API_RETAIN_LLM_BASE_URL/);
+  assert.equal(run(gateway, { ...own, HINDSIGHT_API_RETAIN_LLM_BASE_URL: 'https://api.openai.com/v1' }).status, 0);
+  for (const slot of ['RETAIN_LLM', 'LLM_1']) {
+    const name = 'HINDSIGHT_API_' + slot + '_';
+    const other = run([...setupArgs, '--json'], { [name + 'PROVIDER']: 'gemini', [name + 'API_KEY']: key,
+      [name + 'BASE_URL']: 'http://127.0.0.1:1/v1', HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}' });
+    assert.notEqual(other.status, 0);
+    assert.ok((other.stdout + other.stderr).includes(name + 'BASE_URL'));
+  }
+});
+
 test('a Google memory key cannot be sent to Gemini when an unrelated server is configured', () => {
   const { run } = installation();
   const result = run(['setup', '--json', '--provider', 'google', '--model', 'gemini-2.5-flash-lite'], {
