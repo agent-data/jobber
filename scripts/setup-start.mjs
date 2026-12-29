@@ -8,7 +8,7 @@ import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { softwareAdvice } from './optional-software.mjs';
 import { checkMemorySignIn } from './setup-memory.mjs';
-import { launchShell, home, settings } from './settings.mjs';
+import { launchShell, home } from './settings.mjs';
 
 export const scheduleWarning = 'Couldn’t confirm the heartbeat schedule. It may still run.';
 const app = resolve(import.meta.dirname, '..');
@@ -62,22 +62,26 @@ export function run(operation, coordinated = false, target) {
   return result.stdout;
 }
 
-export async function startPrepared(review, completed, { interactive = false } = {}) {
+export async function startPrepared(review, completed, inputs, { interactive = false } = {}) {
   if (review.missing.length || review.services.issue) return review;
-  const { values } = settings();
+  const values = inputs.committed();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
     return { ...review, status: 'needs-preparation',
       next: review.services.install.length ? review.next : `Resolve the memory model in your own terminal.\n${command('setup')}` };
   if (review.runtime !== 'stopped')
     return { ...review, status: 'stop-required', next: `Check ${command('status')}. Stop the running instance with ${command('stop')} before rebuilding. A running service can still use earlier settings or credentials.` };
-  const pending = await checkMemorySignIn(review, values.hindsight);
-  if (pending) return pending;
-  const native = join(app, '.eve', '.workflow-data');
-  const entry = lstatSync(native, { throwIfNoEntry: false });
-  if (entry && native !== values.runtime.workflowData && (!entry.isSymbolicLink() || resolve(dirname(native), readlinkSync(native)) !== values.runtime.workflowData))
-    throw new Error('This checkout is bound to different Workflow data. Check JOBBER_HOME and the selected checkout before building.');
+  if (review.memory.chatgpt) {
+    inputs.verify();
+    const pending = await checkMemorySignIn(review, values.hindsight, { interactive });
+    if (pending) return pending;
+  }
   const release = lockActivation();
   try {
+    inputs.verify();
+    const native = join(app, '.eve', '.workflow-data');
+    const entry = lstatSync(native, { throwIfNoEntry: false });
+    if (entry && native !== values.runtime.workflowData && (!entry.isSymbolicLink() || resolve(dirname(native), readlinkSync(native)) !== values.runtime.workflowData))
+      throw new Error('This checkout is bound to different Workflow data. Check JOBBER_HOME and the selected checkout before building.');
     console.error('Building Jobber…');
     run('build', true);
     completed.push('build');

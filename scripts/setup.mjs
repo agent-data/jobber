@@ -257,7 +257,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   if (active && review.downloads.length)
     return { ...review, status: 'needs-install', next: 'Stop Jobber and review the required software before applying this change.' };
   if (active && review.restart && review.memory.chatgpt) {
-    const pending = await checkMemorySignIn(review, settings().values.hindsight, { interactive: !options.json, draft: true });
+    privateInputs.verify();
+    const pending = await checkMemorySignIn(review, privateInputs.committed().hindsight, { interactive: !options.json, draft: true });
     if (pending) return { ...pending, next: 'Draft not saved. Jobber is still running. Reopen guided setup to finish the Hindsight sign-in and approve the change.\n' + command('setup') };
   }
   const release = active ? lockActivation() : undefined;
@@ -325,6 +326,9 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     review = checked;
   } else if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
   if (restart === 'jobber') {
+    // The model writer can publish while the owner reviews this restart.
+    // Save checks again for a change during shutdown.
+    privateInputs.verify();
     run('stop', true);
     if (recordedState() !== 'stopped') throw new Error('Cannot verify shutdown. Check status. Credentials remain unchanged.');
     completed.push('stopped Jobber');
@@ -460,7 +464,7 @@ export async function runSetup(operation, values, completed) {
     const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
-    return confirmation(review, confirmed) ?? startPrepared(review, completed, { interactive: Boolean(approve) });
+    return confirmation(review, confirmed) ?? startPrepared(review, completed, privateInputs, { interactive: Boolean(approve) });
   };
   if (operation === 'pair') {
     const { pairTelegram } = await import('./telegram-pair.mjs');

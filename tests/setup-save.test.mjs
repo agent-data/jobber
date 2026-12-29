@@ -90,6 +90,49 @@ for (const failure of ['exit', 'blocked rename']) test('combined save retries fr
   assert.equal(JSON.parse(run(['setup', '--json']).stdout).models.main.model, switched.model);
 });
 
+test('startup rejects another terminal’s committed edit before the build', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with pg0 installed');
+  for (const setting of ['model', 'credential']) {
+    const home = mkdtempSync(join(tmpdir(), 'jobber-approval-'));
+    const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external',
+      JOBBER_HINDSIGHT_PYTHON: python, EVE_TELEMETRY_DISABLED: '1', AGENT_DATA_API_KEY: 'local input' };
+    const run = (args, input) => spawnSync(process.execPath, args, { env, input, encoding: 'utf8' });
+    const cli = 'scripts/jobber.mjs';
+    assert.equal(run([cli, ...setupArgs]).status, 0);
+    const key = [cli, 'setup', '--credential', 'OPENAI_API_KEY', '--stdin'];
+    assert.equal(run(key, 'local input').status, 0);
+    const change = setting === 'model'
+      ? [cli, 'models', 'set', '--role', 'main', '--provider', switched.provider, '--model', switched.model]
+      : [...key, '--replace'];
+    // Pause at the real reservation boundary while a second CLI commits.
+    // Hold the runtime lock so even a regression cannot build or start.
+    const result = run(['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { spawnSync } from 'node:child_process';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { acquireLock } from './models/private-files.mjs';
+      const release = acquireLock(process.env.JOBBER_HOME, 'runtime.lock');
+      const open = fs.openSync;
+      fs.openSync = (path, ...args) => {
+        if (path === process.env.JOBBER_HOME + '/activation.lock') {
+          const other = spawnSync(process.execPath, ${JSON.stringify(change)}, { input: 'replacement' });
+          if (other.status !== 0) throw new Error('Second terminal failed');
+        }
+        return open(path, ...args);
+      };
+      syncBuiltinESMExports();
+      const { setupCommand } = await import('./scripts/setup-options.mjs');
+      try { await setupCommand(['--json', '--start']); } finally { release(); }
+    `]);
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.match(report.next, setting === 'model' ? /Settings changed/ : /environment changed/);
+    assert.deepEqual(report.completed, []);
+    assert.doesNotMatch(result.stderr, /Building Jobber/);
+  }
+});
+
 test('a concurrent preference edit prevents both credential and model replacement', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-preferences-'));
   const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external', EVE_TELEMETRY_DISABLED: '1' };

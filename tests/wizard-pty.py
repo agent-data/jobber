@@ -318,6 +318,31 @@ if sys.argv[1:] == ["running-account"]:
     assert b"Jobber is running" in result and b"Save and restart Jobber" not in result
     sys.exit(0)
 
+if sys.argv[1:] == ["running-conflict"]:
+    # Same disconnected launch after switching both roles to Anthropic.
+    assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
+    assert os.environ["HF_HUB_OFFLINE"] == "1" and os.environ["EVE_TELEMETRY_DISABLED"] == "1"
+    command = ["node", "scripts/jobber.mjs"]
+    before = json.loads(subprocess.check_output(command + ["status"]))
+    assert before["state"] == "ready" and [c["id"] for c in before["connections"]] == ["terminal"]
+
+    def concurrent_edit():
+        subprocess.run(command + ["models", "set", "--role", "main", "--provider", "anthropic",
+                                  "--model", "claude-haiku-5-5", "--reasoning", "low"], check=True, capture_output=True)
+        return b"\r"
+
+    _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
+                        (b"Provider connection", up + b"\r"), (b"Provider for exact ID", up + b"\r"),
+                        (b"Exact model ID", b"gpt-4.1\r"), (b"Use your existing OpenAI API key?", b"\r"),
+                        (b"Save and restart Jobber", concurrent_edit)],
+                       env=dict(os.environ, OPENAI_API_KEY="local input replacement"), step_timeout=130)
+    assert b"Settings changed" in result
+    after = json.loads(subprocess.check_output(command + ["status"]))
+    assert after["state"] == "ready" and after["modelSettings"]["saved"]["main"]["reasoning"] == "low"
+    for name in ("eve", "scheduler", "hindsight", "postgres"):
+        assert before[name]["process"]["pid"] == after[name]["process"]["pid"]
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider-change"]:
     # Existing saved setup, then a different provider available only in this
     # shell. Finish without launching and inspect from a clean process.

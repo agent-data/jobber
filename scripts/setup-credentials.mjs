@@ -68,10 +68,22 @@ export function privateInputs() {
   const readEnvironment = () => existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
   let original = environmentSource;
   let baseline = readSettingsFile();
+  function checkCurrent() {
+    checkHome();
+    checkPrivate(configPath);
+    if (readEnvironment() !== original)
+      throw new Error('The private environment changed. Review it and repeat setup.');
+    if (!isDeepStrictEqual(readSettingsFile(), baseline))
+      throw new Error('Settings changed during setup. Reopen setup to review them.');
+  }
   // The wizard makes drafts visible to local configuration checks. Dropping
   // a draft must also restore the value those checks used before editing.
   const pending = new Map();
   return {
+    // Resolve sign-in against this writer's committed configuration. Check
+    // again after any prompt, without holding a lock across owner input.
+    committed: () => settings(baseline).values,
+    verify: () => withSave(home, checkCurrent),
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
@@ -125,12 +137,7 @@ export function privateInputs() {
         return assign(source, name, pending.get(name).value);
       }, source);
       return withSave(home, () => {
-        checkHome();
-        checkPrivate(configPath);
-        if (readEnvironment() !== original)
-          throw new Error('The private environment changed. Review it and repeat setup.');
-        if (!isDeepStrictEqual(readSettingsFile(), baseline))
-          throw new Error('Settings changed during setup. Reopen setup to review them.');
+        checkCurrent();
         validate?.();
         if (candidate !== original) replacePrivate(envPath, candidate);
         const committed = publish?.(changed);

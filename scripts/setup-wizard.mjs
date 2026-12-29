@@ -23,7 +23,7 @@ import { openTerminal, scheduleWarning } from './setup-start.mjs';
 import { guideConnections } from './setup-connections.mjs';
 import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
-import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate, settings } from './settings.mjs';
+import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate } from './settings.mjs';
 
 // Keep the approval screen about what will happen. Credentials, build
 // metadata and installation estimates stay available in technical details.
@@ -734,12 +734,9 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         catch (error) { return paused(error.message); }
         say('Eve sign-in checked. Model access and inference remain unverified.');
       }
-      if (result.memory.chatgpt) {
-        const pending = await checkMemorySignIn(result, settings().values.hindsight, { interactive: true });
-        if (pending) return paused(pending.next, pending.status);
-      }
       const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current), result);
       if (!started) return paused('Startup deferred.', 'prepared');
+      if (['needs-memory-login', 'cancelled'].includes(started.status)) return paused(started.next, started.status);
       if (!started.live) return unfinished(started);
       // A saved assistant still needs client-side registration. Use the live
       // addresses for this launch, including accounts saved on a prior visit.
