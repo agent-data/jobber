@@ -2,13 +2,14 @@ import { hash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { isCancel, select } from '@clack/prompts';
+import { password } from '@clack/prompts';
+import { ask, cancel, channelCheck, choose, output, say } from './setup-prompts.mjs';
 import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
 import { home, readSettingsFile } from './settings.mjs';
 import { command, ownerCommand, reviewCommand } from './setup-commands.mjs';
-import { selectedConnections } from './connections.mjs';
+import { connectionChanges, selectedConnections } from './connections.mjs';
 import { e164, linqInputs } from './linq-settings.mjs';
 
 const runtimePath = join(home, 'runtime.json');
@@ -33,7 +34,7 @@ export function inspectLinqSetup(id = 'linq', {
     : 'Keep --channel ' + id + ' in your review and approved --apply.';
   const prior = config.connections?.find(item => item.id === id)?.linq;
   const saved = prior ?? (id === 'linq' && config.linq);
-  const missing = [names.key, ...(saved?.ownerId ? [] : [names.phone])].filter(name => !process.env[name]?.trim());
+  const missing = [names.key, ...(saved?.ownerId || saved?.pendingId ? [] : [names.phone])].filter(name => !process.env[name]?.trim());
   if (missing.length) return blocked((manual ? 'Keep your manual listener. ' : '') +
     'Enter ' + missing.join(', ') + ' privately. ' + resume, missing);
   const invalid = [names.phone, names.line].filter(name => process.env[name] && !e164(process.env[name]));
@@ -49,88 +50,185 @@ function matches(prior, names) {
     (!process.env[names.phone] || prior.phoneHash === fingerprint(process.env[names.phone]));
 }
 
-async function pick(message, options) {
-  const answer = await select({ message, options, output: process.stderr });
-  return isCancel(answer) ? undefined : answer;
+// Keep read results only inside the current setup. A failed request is never
+// cached. @linqapp/sdk 0.47.1 otherwise retries automatically (docs/linq.md).
+async function lookup(key, expected, accounts, interactive, description, read) {
+  const cached = accounts.get(key);
+  if (cached?.has(expected)) return cached.get(expected);
+  async function request(signal) {
+    const timeout = AbortSignal.timeout(15000);
+    return read(linqClient(key), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, maxRetries: 0 });
+  }
+  const result = interactive ? await channelCheck(description, request) : await request();
+  if (!accounts.has(key)) accounts.set(key, new Map());
+  accounts.get(key).set(expected, result);
+  return result;
 }
 
-// Valid previous choices are exact conversation references, never the latest
-// chat. No chat creation, contact changes, message reads or test text.
-export async function prepareLinqSetup(id = 'linq', { interactive = false, accounts = new Map() } = {}) {
+const later = ['later', 'Set up later'];
+async function ownerPhone() {
+  say('What number should Jobber text when it has an update for you?');
+  say('Enter the number you text from. Jobber will check direct chats with that number.');
+  say('Already texted Jobber on this line? Choose an existing conversation.');
+  say('Leave blank for that option or to set up Linq later.');
+  const number = await ask(password({ output, message: 'Your mobile number (include + and country code)',
+    validate: value => value && !e164(value) ? 'Use +, country code and digits only.' : undefined }));
+  if (number) return number;
+  const action = await choose('Linq can list participants on this line without reading messages.', [
+    ['browse', 'Choose an existing conversation'], later,
+  ]);
+  return action === 'browse' ? undefined : null;
+}
+
+// The wizard and structured apply stage one verified selection. Only the
+// standalone picker writes here, against the same account it just checked.
+export async function prepareLinqSetup(id = 'linq', { interactive = false, accounts = new Map(),
+  config = readSettingsFile(), inputs } = {}) {
+  const entry = selectedConnections(config).find(item => item.channel === 'linq' && item.id === id);
   const names = linqInputs(id);
-  const inspection = inspectLinqSetup(id);
   interactive &&= Boolean(process.stdin.isTTY && process.stderr.isTTY);
-  if (inspection.missing.some(name => name !== names.phone || !interactive || process.env[name])) return inspection;
-  if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') return blocked(`Run ${command('stop')} before setting up Linq.`);
-  const saved = readSettingsFile();
-  const entry = selectedConnections(saved).find(item => item.channel === 'linq' && item.id === id);
+  const inspection = inspectLinqSetup(id, { config });
+  if (!inputs && inspection.missing.some(name => name !== names.phone || !interactive || process.env[name])) return inspection;
   if (!entry) return blocked('Choose this Linq connection during setup first.');
-  const prior = entry.linq ?? (id === 'linq' ? saved.linq : null);
-  const explicit = configuredLinqChat(saved.notifications, prior);
+  const prior = entry.linq ?? (id === 'linq' ? config.linq : null);
+  const explicit = configuredLinqChat(config.notifications, prior);
   if (explicit.ambiguous && !interactive) return chooseChat(id);
-  const phone = process.env[names.phone] || undefined;
-  const key = process.env[names.key];
   const manual = Boolean(process.env[names.secret]?.trim());
   if (prior?.manual && !manual) return blocked('Restore your private webhook secret before repairing this manual connection.');
+  let key = process.env[names.key];
+  let phone = process.env[names.phone] || undefined;
+  let line = process.env[names.line] || prior?.line;
+  let prompt = interactive && !phone && !prior?.ownerId;
   let step = 'assigned lines';
-  try {
-    const client = linqClient(key);
-    if (!accounts.has(key)) accounts.set(key, client.phoneNumbers.list());
-    const { phone_numbers: lines } = await accounts.get(key);
-    if (!lines.length) return blocked('No assigned lines found. Check your Linq account and API key.');
-    let line = process.env[names.line] || prior?.line || (lines.length === 1 && lines[0].phone_number);
-    if (!line && interactive) line = await pick('Which Linq line should ' + id + ' use?', lines.map(row =>
-      ({ value: row.phone_number, label: row.phone_number, hint: row.line_status ?? row.reputation?.state })));
-    const numberId = lines.find(item => item.phone_number === line)?.id;
-    if (!numberId || !e164(line) || line === phone) return blocked(
-      'Choose an assigned line different from your phone. ' + privateStep(id), [names.line]);
-    const sameLine = prior?.line === line && (!prior.numberId || numberId === prior.numberId);
-    if (prior && !sameLine) return blocked('Remove the previous Linq connection before selecting a different line.');
-    step = 'direct conversation';
-    const legacy = !explicit.ambiguous && id === 'linq' && saved.linq && legacyState()?.proof;
-    const expected = { line, phone, ownerId: prior?.ownerId };
-    const chatId = explicit.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
-    let choice;
-    if (chatId) {
-      choice = directChat(await client.chats.retrieve(chatId), expected);
-      if (!choice || choice.chatId !== chatId)
-        return blocked('The saved conversation no longer matches. Check your account or remove and select the connection again.');
-    } else {
-      const chats = await matchingChats(client.chats.listChats({ from: line, ...(phone && { to: phone }) }), expected,
-        { all: interactive, retrieve: chat => client.chats.retrieve(chat) });
-      if (!explicit.ambiguous && chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
-      else if (chats.length && interactive)
-        choice = await pick('Which direct chat should receive your updates?', chats.map(chat =>
-          ({ value: chat, label: chat.phone, hint: chat.chatId })));
-      if (!choice && (chats.length || !phone || prior?.ownerId))
-        return blocked('Choose your direct chat or enter the intended phone. ' + privateStep(id));
+  if (inputs) {
+    say('Connect Linq' + (id === 'linq' ? '' : ' · ' + id));
+    say('Get your API token at https://dashboard.linqapp.com/api-tooling');
+    if (key) {
+      const action = await choose('Find your Linq numbers with the existing token?', [
+        ['reuse', 'Check assigned numbers with Linq'], ['replace', 'Use a different token'], later,
+      ]);
+      if (action === 'later') return blocked('Set up later');
+      if (action === 'replace') key = undefined;
     }
-    const phoneHash = fingerprint(choice?.phone ?? phone);
-    const linq = { line, numberId, keyHash: fingerprint(key), phoneHash, manual,
-      selectedAt: prior?.chatId === choice?.chatId && prior?.phoneHash === phoneHash ? prior.selectedAt : new Date().toISOString(),
-      ...(choice ? { ownerId: choice.ownerId, chatId: choice.chatId } :
-        { pendingId: prior?.pendingId && prior.phoneHash === phoneHash ? prior.pendingId : opaqueId() }) };
-    const registration = id === 'linq' ? undefined : entry.registration ?? opaqueId();
-    step = 'saved settings';
-    updateSettings(current => {
-      const connections = selectedConnections(current);
-      const existing = connections.find(item => item.id === id);
-      if (!isDeepStrictEqual(existing, entry) || !isDeepStrictEqual(current.linq, saved.linq) ||
-          !isDeepStrictEqual(configuredLinqChat(current.notifications, prior), explicit))
-        throw new Error('Settings changed during Linq setup. Review again.');
-      const replacement = { ...entry, linq, ...(registration && { registration }) };
-      const candidate = { ...current, connections: connections.map(item => item.id === id ? replacement : item) };
-      if (id === 'linq') candidate.linq = null;
-      selectedConnections(candidate);
-      return candidate;
-    });
-    if (interactive) console.error('Selected ' + id + ' on ' + line + '.');
-    if (!choice) return blocked(firstText);
-    return selected;
-  } catch (error) {
-    if (step === 'saved settings') return blocked('Cannot save this Linq choice. Check for a duplicate line or concurrent settings change and repeat setup.');
-    return blocked('Linq could not check ' + step + (Number.isInteger(error.status) ? ' (HTTP ' + error.status + ')' : '') +
-      '. Check your connection, key and SDK header settings. Repeat setup.');
+  }
+  for (;;) {
+    if (!key && inputs) {
+      if (inputs.source(names.api) === 'environment')
+        return blocked('Update ' + names.api + ' in your shell and retry.');
+      const sharing = config.connections.find(item => item.id !== id && item.linq && linqInputs(item.id).key === names.api);
+      if (sharing) return blocked('This token is shared with ' + sharing.id + '. Give that line its own key before replacing the shared one.');
+      say('Press Enter to find your Linq numbers, or leave blank to set up later.');
+      const entered = await inputs.collect(names.api, { message: 'Linq API token', optional: true, replace: true });
+      if (entered === false) throw cancel;
+      if (!entered) return blocked('Set up later');
+      key = process.env[names.api];
+    }
+    try {
+      step = 'assigned numbers';
+      const lines = await lookup(key, 'numbers', accounts, interactive, 'Finding your Linq numbers',
+        async (client, options) => {
+          const { phone_numbers } = await client.phoneNumbers.list(options);
+          if (!Array.isArray(phone_numbers) || !phone_numbers.every(row => row.id && e164(row.phone_number)))
+            throw new Error('incomplete');
+          return phone_numbers.map(({ id, phone_number }) => ({ id, phone_number }));
+        });
+      if (!lines.length) {
+        accounts.delete(key);
+        if (!inputs) return blocked('No assigned lines found. Check your Linq account and API key.');
+        const action = await choose('No assigned numbers found on this Linq account.', [
+          ['retry', 'Retry after adding a number'], ['replace', 'Use a different token'], later,
+        ]);
+        if (action === 'later') return blocked('Set up later');
+        if (action === 'replace') key = undefined;
+        continue;
+      }
+      if (!line && lines.length === 1) line = lines[0].phone_number;
+      if (!line && interactive) {
+        line = await choose('Which Linq number should Jobber use?', [
+          ...lines.map(row => [row.phone_number, row.phone_number]), later,
+        ]);
+        if (line === 'later') return blocked('Set up later');
+      }
+      const numberId = lines.find(item => item.phone_number === line)?.id;
+      if (!numberId) return blocked('Choose an assigned line. ' + privateStep(id), [names.line]);
+      if (prior && (prior.line !== line || prior.numberId && prior.numberId !== numberId))
+        return blocked('Remove the previous Linq connection before selecting a different line.');
+      if (config.connections.some(other => other.id !== id && (other.linq?.line === line || other.linq?.numberId === numberId)) ||
+          id !== 'linq' && config.linq?.line === line) return blocked('This line is already selected. Repair its existing connection.');
+      if (interactive) say('Jobber’s Linq number  ' + line);
+      if (inputs) say('Anyone who reaches this line can ask Jobber to use your files and run commands.');
+      if (prompt) {
+        phone = await ownerPhone();
+        if (phone === null) return blocked('Set up later');
+        prompt = false;
+      } else if (interactive && !prior?.ownerId && !phone) {
+        if (await choose('List participants on this line without reading messages?', [
+          ['browse', 'Choose an existing conversation'], later]) === 'later') return blocked('Set up later');
+      }
+      if (line === phone || phone && !e164(phone)) {
+        if (inputs && !process.env[names.phone]) {
+          say('Enter your own mobile number, different from Jobber’s number.');
+          prompt = true;
+          continue;
+        }
+        return blocked('Use your own number with + and country code, different from the assigned line.', [names.phone]);
+      }
+      step = 'direct conversation';
+      const legacy = !explicit.ambiguous && id === 'linq' && config.linq && legacyState()?.proof;
+      const expected = { line, phone, ownerId: prior?.ownerId };
+      const chatId = explicit.chatId ?? (legacy?.line === line && legacy.ownerId === prior?.ownerId ? legacy.chatId : undefined);
+      let choice;
+      if (chatId) {
+        choice = await lookup(key, JSON.stringify([expected, chatId]), accounts, interactive, 'Checking the selected Linq conversation',
+          async (client, options) => {
+            const match = directChat(await client.chats.retrieve(chatId, options), expected);
+            if (match?.chatId !== chatId) throw new Error('unverified');
+            return match;
+          });
+      } else {
+        const chats = await lookup(key, JSON.stringify(expected), accounts, interactive, 'Checking Linq conversations', (client, options) =>
+          matchingChats(client.chats.listChats({ from: line, ...(phone && { to: phone }), limit: 100 }, options), expected,
+            { all: interactive, retrieve: chat => client.chats.retrieve(chat, options) }));
+        if (!explicit.ambiguous && chats.length === 1 && (phone || prior?.ownerId)) choice = chats[0];
+        else if (chats.length && interactive) {
+          const answer = await choose('Which direct chat should receive your updates?', [
+            ...chats.map(chat => [chat.chatId, chat.phone + ' · ' + chat.chatId]), later,
+          ]);
+          if (answer === 'later') return blocked('Set up later');
+          choice = chats.find(chat => chat.chatId === answer);
+        }
+        if (!choice && !phone && !prior?.ownerId && inputs) {
+          if (await choose('No direct chats found.', [['phone', 'Enter your mobile number'], later]) === 'later')
+            return blocked('Set up later');
+          prompt = true;
+          continue;
+        }
+        if (!choice && (chats.length || !phone || prior?.ownerId))
+          return blocked('Choose your direct chat or enter the intended phone. ' + privateStep(id));
+      }
+      const phoneHash = fingerprint(choice?.phone ?? phone);
+      const linq = { line, numberId, keyHash: fingerprint(key), phoneHash, manual,
+        selectedAt: prior?.chatId === choice?.chatId && prior?.phoneHash === phoneHash ? prior.selectedAt : new Date().toISOString(),
+        ...(choice ? { ownerId: choice.ownerId, chatId: choice.chatId } :
+          { pendingId: prior?.pendingId && prior.phoneHash === phoneHash ? prior.pendingId : opaqueId() }) };
+      const registration = id === 'linq' ? undefined : entry.registration ?? opaqueId();
+      const checked = { linq, ...(registration && { registration }) };
+      return { ...(choice ? selected : blocked(firstText)), checked, participant: choice?.phone ?? phone };
+    } catch (error) {
+      if (error === cancel) throw error;
+      const message = error.status === 401 ? 'Linq rejected this token.' : error.status === 403 ? 'Linq denied permission to read ' + step + '.'
+        : error.status === 429 ? 'Linq is limiting requests. Wait before retrying.'
+        : 'Linq could not verify ' + step + '. Check your connection, token and SDK header settings.';
+      if (!inputs) return blocked(message);
+      const action = await choose(message, [['retry', 'Retry'], ['replace', 'Use a different token'], later]);
+      if (action === 'later') return blocked('Set up later');
+      if (action === 'replace') {
+        key = undefined;
+        line = process.env[names.line] || prior?.line;
+        phone = process.env[names.phone] || undefined;
+        prompt = !phone && !prior?.ownerId;
+      }
+    }
   }
 }
 
@@ -138,8 +236,23 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   if (!process.stdin.isTTY || !process.stderr.isTTY || process.argv.includes('--json')) {
     console.error('Use your own terminal after selecting a Linq connection.');
     process.exitCode = 1;
-  } else console.error((await prepareLinqSetup(process.argv[2], { interactive: true })).next);
+  } else if ((read(runtimePath)?.state ?? 'stopped') !== 'stopped') {
+    console.error('Stop Jobber before setting up Linq.');
+    process.exitCode = 1;
+  } else {
+    const id = process.argv[2] ?? 'linq';
+    const config = readSettingsFile();
+    config.connections = selectedConnections(config);
+    const result = await prepareLinqSetup(id, { interactive: true, config });
+    if (result.checked) updateSettings(current => {
+      if (!isDeepStrictEqual({ ...current, connections: selectedConnections(current) }, config))
+        throw new Error('Settings changed during Linq setup. Review again.');
+      return connectionChanges(current, { checked: new Map([[id, result.checked]]) });
+    });
+    console.error(result.next);
+  }
 }
+
 
 // Preserve the original preview's guided proof and separately managed webhook.
 export function managedEnrollment(enrollment) {

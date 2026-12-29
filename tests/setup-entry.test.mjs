@@ -318,7 +318,7 @@ test('before Hindsight installation review explains separate plan consent and le
   assert.equal(existsSync(home), false);
 });
 
-test('a local listener needs one tool across lines, while manual forwarding and OpenCode callers need none', () => {
+test('line names and callers need no software until the owner chooses a listener', () => {
   const { home, setup } = installation({ LINQ_WEBHOOK_SECRET: 'local input' });
   const review = (...args) => JSON.parse(setup('--json', '--channel', 'linq', '--channel', 'mcp:opencode', ...args).stdout);
   const manual = review();
@@ -327,11 +327,12 @@ test('a local listener needs one tool across lines, while manual forwarding and 
   assert.deepEqual(manual.downloads, manual.services.install);
   const local = review('--channel', 'linq:work', '--channel', 'linq:home');
   assert.deepEqual(local.missing, ['provider', 'model']);
-  assert.deepEqual(local.software.map(tool => tool.id), ['linq']);
-  const [tool] = local.software;
+  assert.deepEqual(local.software, []);
+  const requested = review('--channel', 'linq:work', '--feature', 'linq-listener');
+  const [tool] = requested.software;
   assert.equal(tool.features[0].id, 'linq-listener');
   assert.match(tool.features[0].next, /private/i);
-  assert.equal(local.downloads.includes('Linq CLI'), !tool.ready);
+  assert.equal(requested.downloads.includes('Linq CLI'), !tool.ready);
   assert.ok(!local.services.install.includes('Linq CLI'));
   assert.equal(existsSync(home), false);
 });

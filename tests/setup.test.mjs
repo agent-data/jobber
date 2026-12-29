@@ -707,7 +707,7 @@ test('after a partial save, review preserves completed selections and names the 
   const path = join(home, 'config.json');
   const removed = inspect('--remove', 'mcp:work', '--channel', 'linq:home', '--apply');
   const before = readFileSync(path, 'utf8');
-  assert.equal(removed.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install --repair linq:home');
+  assert.equal(removed.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install');
   const again = inspect();
   assert.equal(again.next.split('\n').at(-1), 'npm run --silent setup -- --json --apply --install');
   assert.equal(again.runtimeSource, 'local record only');
@@ -755,11 +755,11 @@ test('one approval covers service and feature downloads and resumes only pending
   assert.equal(result.status, 'needs-install');
   assert.ok(result.downloads.includes('pg0-embedded==0.18.1'));
   assert.deepEqual(result.software.map(item => item.id), ['linq']);
-  assert.match(result.next, /--apply --install --repair linq:home --feature linq-contacts$/);
+  assert.match(result.next, /--apply --install --feature linq-contacts$/);
   assert.doesNotMatch(result.next, /--remove|--channel/);
-  assert.deepEqual(result.software[0].features.map(item => item.id), ['linq-contacts', 'linq-listener']);
+  assert.deepEqual(result.software[0].features.map(item => item.id), ['linq-contacts']);
   assert.deepEqual(inspect().software, []);
-  assert.deepEqual(inspect('--repair', 'linq:home').software.map(item => item.id), ['linq']);
+  assert.deepEqual(inspect('--repair', 'linq:home').software, []);
   assert.deepEqual(inspect('--remove', 'linq:home').software, []);
   assert.doesNotMatch(readFileSync(join(home, 'config.json'), 'utf8'), /linq-contacts/);
 });

@@ -1,6 +1,5 @@
 import { contactInstructions, inspectLinq, prepareLinq } from './optional-software.mjs';
 import { softwareCommand } from './setup-commands.mjs';
-import { linqInputs } from './linq-settings.mjs';
 
 export const featureChoices = [
   { id: 'linq-contacts', tool: 'linq', label: 'Check contacts on a shared Linq line',
@@ -9,13 +8,10 @@ export const featureChoices = [
     next: 'Choose your Linq line and direct chat privately in setup. Check the listener after startup. See docs/linq.md.' },
 ];
 
-export function softwareReview({ feature = [], connections = [], selected, install = [] }) {
+export function softwareReview({ feature = [], connections = [], install = [] }) {
   const tasks = new Set(feature);
-  // A named line can share an API key, never a signing secret. Keep a saved
-  // manual line manual even while its owner restores the secret. See docs/linq.md.
-  if (connections.some(({ channel, id, listenerMode }) => channel === 'linq' &&
-      (listenerMode === 'local' || (!listenerMode && selected.has(id))) &&
-      !process.env[linqInputs(id).secret]?.trim())) tasks.add('linq-listener');
+  // A proposal or deferred name alone cannot start a listener.
+  if (connections.some(item => item.channel === 'linq' && item.listenerMode === 'local')) tasks.add('linq-listener');
   const ids = [...tasks];
   const features = ids.map(id => featureChoices.find(item => item.id === id));
   const software = features.length ? [{ ...inspectLinq({ features: ids }), features }] : [];

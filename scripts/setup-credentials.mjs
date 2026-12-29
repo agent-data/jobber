@@ -76,7 +76,7 @@ export function privateInputs() {
   const pending = new Map();
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
-    async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false } = {}) {
+    async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
       if (issue) throw new Error(issue);
       // Only named inputs from a selected receiver may extend the private prompt.
@@ -89,9 +89,10 @@ export function privateInputs() {
       if (stdin ? process.stdin.isTTY : !(process.stdin.isTTY && process.stderr.isTTY))
         throw new Error('Run this in your own terminal, or use --stdin with a private single-line file.');
       const value = reuse ? privateInput(name) : stdin ? readFileSync(0, 'utf8').replace(/\r?\n$/, '') : await password({
-        message, output: process.stderr, validate: text => text?.trim() ? undefined : 'Enter a value or press Escape to cancel.',
+        message, output: process.stderr, validate: text => optional || text?.trim() ? undefined : 'Enter a value or press Escape to cancel.',
       });
       if (isCancel(value)) return false;
+      if (optional && !value.trim()) return;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
       const previous = pending.has(name) ? pending.get(name).previous : privateInput(name);
       pending.set(name, { previous, value });

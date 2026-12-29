@@ -60,7 +60,7 @@ function telegramGuide(id, live) {
   else return receiver.registration;
 }
 
-function linqGuide(id, live) {
+async function linqGuide(id, live) {
   say('Linq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
   say('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
   const line = live.linq?.[id];
@@ -88,7 +88,12 @@ function linqGuide(id, live) {
   }
   const active = receipt.notifications.connections.find(item => item.id === id)?.linq;
   if (!active?.pendingId) return repair(id);
-  if (line.manual) say('First verify that your signed webhook is forwarding this line to Jobber. See docs/linq.md.');
+  if (line.manual) {
+    say('Check that your signed webhook forwards this line to Jobber. See docs/linq.md.');
+    if (await choose('Have you verified forwarding for this line?', [
+      ['later', 'Not yet'], ['verified', 'Yes, forwarding is ready'],
+    ]) !== 'verified') return;
+  }
   say('On a shared line, check your contact list first. See docs/linq.md.');
   say('If you have not texted yet, send one direct text from the selected phone to ' + active.line + '. This can use a model and cost money.');
   say('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
@@ -141,7 +146,7 @@ export async function guideConnections(result, check, remaining) {
     }
     let registration;
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
-    else if (item.channel === 'linq') linqGuide(id, result.live);
+    else if (item.channel === 'linq') await linqGuide(id, result.live);
     else callerGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
     const actions = [['check', 'Check live status again']];
     if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);

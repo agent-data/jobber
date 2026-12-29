@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { command } from './setup-commands.mjs';
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
 import { configuredDestinations, savedDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
@@ -104,6 +105,13 @@ export function connectionImpact(saved, proposed) {
 }
 
 export function connectionChanges(saved, edits) {
+  // A provider lookup happens outside the save. Refuse to apply its result
+  // to a changed account, pending binding or destination (including legacy).
+  const before = edits.connectionSource;
+  if (before && (!isDeepStrictEqual(selectedConnections(before), selectedConnections(saved)) ||
+      !isDeepStrictEqual(before.linq ?? null, saved.linq ?? null) ||
+      !isDeepStrictEqual(notificationSettings(before.notifications), notificationSettings(saved.notifications))))
+    throw new Error('Connections changed during setup. Reopen setup to review the current accounts.');
   const connections = selectedConnections(saved, edits);
   selectTelegramModes(connections, edits);
   for (const item of connections) {

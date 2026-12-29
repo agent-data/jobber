@@ -22,14 +22,10 @@ import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges, connectionImpact, selectedConnections } from './connections.mjs';
 
-function pendingChoices(phones, feature = []) {
-  return phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('') + featureFlags(feature);
-}
-
-function resumeInstallation(endpoints, phones = [], feature) {
+function resumeInstallation(endpoints, feature = []) {
   const approval = endpoints.length ? ' --accept-endpoints' : '';
   return 'Settings saved. Check the downloads' + (endpoints.length ? ' and ' + endpoints.join(', ') : '') +
-    ' before approving installation.\n' + reviewCommand + ' --apply --install' + pendingChoices(phones, feature) + approval;
+    ' before approving installation.\n' + reviewCommand + ' --apply --install' + featureFlags(feature) + approval;
 }
 
 function recordedState() {
@@ -48,7 +44,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const id of options.deferredPhones ?? []) selected.delete(id);
   const phones = overview.connections.filter(entry => entry.channel === 'linq').map(entry => {
     const { id } = entry;
-    const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id, { config: saved, retained: retained.has(id) }) };
+    const phone = { id, preparing: selected.has(id), ...inspectLinqSetup(id, { config: proposed, retained: retained.has(id) }) };
     if (!phone.ready) entry.next = phone.next;
     return phone;
   });
@@ -80,7 +76,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const manualInputs = [];
   // Startup and memory sign-in need service prerequisites only.
   const plan = reviewSoftware
-    ? softwareReview({ feature: options.feature, connections: overview.connections, selected, install: services.install })
+    ? softwareReview({ feature: options.feature, connections: overview.connections, install: services.install })
     : { downloads: services.install };
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
@@ -131,8 +127,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (options.json && overview.connections.some(item => item.channel === 'telegram'))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const preparingPhone = phones.some(item => item.preparing);
-  if (preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
-  if (phones.length) notices.push('Starting can register Linq subscriptions for messages and reactions. Stopping can remove owned subscriptions. If registration is uncertain, compare the private listener receipt with Linq before retrying. See docs/linq.md.');
+  if (options.json && preparingPhone) notices.push('Setup checks assigned lines and direct chat participants. Shared lines need an eligible contact and an inbound text first.');
+  if (phones.length && (options.json || overview.connections.some(item => item.listenerMode === 'local'))) notices.push('Starting can register Linq subscriptions for messages and reactions. Stopping can remove owned subscriptions. If registration is uncertain, compare the private listener receipt with Linq before retrying. See docs/linq.md.');
 
   const keys = new Set();
   for (const model of [models.main, models.quick, models.deep]) {
@@ -215,22 +211,26 @@ function confirmation(review, approved) {
 
 async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
-  const { preparingPhone, phones } = review;
+  const { phones } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
     next: `Check live status privately before stopping this installation to prepare a new build.\n${command('status')}` };
   const issues = new Map();
+  const lines = new Map();
   if (options.json) {
     // The CLI already has its private inputs. Resolve selected receivers
     // before the settings write, preserving any previously working bot.
     const ids = new Set([options.channel, options.repair, options['telegram-poll'], options['telegram-webhook']].flat());
     const saved = readSettingsFile();
-    const { connections } = connectionChanges(saved, options);
+    const config = connectionChanges(saved, options);
+    const { connections } = config;
+    const retained = new Map(selectedConnections(saved).map(item => [item.id, item]));
+    options.connectionSource = saved;
     for (const entry of connections) {
       const { id, telegram } = entry;
       if (!telegram || !ids.has(id)) continue;
-      const previous = selectedConnections(saved).find(item => item.id === id);
+      const previous = retained.get(id);
       const complete = telegramKeys(id, telegram.mode).every(name => process.env[name]?.trim());
       if (!complete && !previous?.telegram?.botId) continue;
       let checked;
@@ -245,21 +245,35 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
       Object.assign(entry, checked);
       (options.checked ??= new Map()).set(id, checked);
     }
+    const accounts = new Map();
+    for (const { id, preparing } of phones) if (preparing) {
+      const { checked, ready, next, missing } = await prepareLinqSetup(id, { accounts, config });
+      if (checked) {
+        (options.checked ??= new Map()).set(id, checked);
+        Object.assign(connections.find(item => item.id === id), checked);
+      }
+      lines.set(id, { ready, next, missing });
+    }
   }
+  if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   completed.push(...privateInputs.save([...privateNames]));
   try {
     setup(review.models.main, options, review.memory, completed);
   } catch (error) {
-    if (completed.includes('settings')) error.resume = reviewCommand + pendingChoices(phones, options.feature);
+    if (completed.includes('settings')) error.resume = reviewCommand + featureFlags(options.feature ?? []);
     throw error;
   }
   if (options.defer) return { ...review, status: 'deferred' };
   if (!options.json) console.error('Settings saved. Checking selected services and software…');
-  for (const id of options.checked?.keys() ?? []) if (id.startsWith('telegram') && !issues.has(id))
-    completed.push(id + ' identity and receiver check');
-  function telegramStatus(value) {
+  for (const [id, checked] of options.checked ?? []) {
+    if (checked.telegram && !issues.has(id)) completed.push(id + ' identity and receiver check');
+    if (checked.linq?.chatId) completed.push(id + ' direct conversation');
+  }
+  function accountStatus(value) {
+    for (const item of value.phones) if (lines.has(item.id)) Object.assign(item, lines.get(item.id));
+    for (const item of value.connections) if (lines.has(item.id)) item.next = lines.get(item.id).next;
     for (const item of value.connections) if (issues.has(item.id)) {
       item.conversation = 'unavailable';
       item.next = issues.get(item.id);
@@ -269,12 +283,9 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   // Re-read the saved state so an interrupted install never needs to replay
   // a removal or a completed registration.
   const remaining = options.feature ? { feature: options.feature } : {};
-  // Keep active line choices through installation. The SDK selects the line
-  // only after downloads, so a saved name alone cannot identify a listener.
-  if (preparingPhone) remaining.repair = phones.filter(item => item.preparing).map(item => item.id);
-  review = telegramStatus(await inspect(remaining, privateInputs));
+  review = accountStatus(await inspect(remaining, privateInputs));
   if (review.downloads.length) {
-    const resume = resumeInstallation(review.endpoints, phones, options.feature);
+    const resume = resumeInstallation(review.endpoints, options.feature);
     const pending = await downloadConsent(review, options.install, approveInstall, resume);
     if (pending) return pending;
     const services = review.services;
@@ -287,7 +298,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
       }
     }
     installSoftware(review.software, completed, resume);
-    review = telegramStatus(await inspect(remaining, privateInputs));
+    review = accountStatus(await inspect(remaining, privateInputs));
     // Hindsight's installed provider decides whether it needs an API key.
     // Start a fresh edit against the .env just saved. Never replay receivers.
     const { credential } = review.memory;
@@ -296,26 +307,12 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
       privateInputs = readPrivateInputs();
       if (!await askMemory(review.memory, privateInputs)) return { status: 'memory-paused' };
       completed.push(...privateInputs.save([credential]));
-      review = telegramStatus(await inspect(remaining, privateInputs));
+      review = accountStatus(await inspect(remaining, privateInputs));
     }
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
     if (services.install.length && options.json) setup(undefined, {}, review.memory);
   }
-  if (preparingPhone) {
-    const accounts = new Map();
-    const results = new Map();
-    for (const { id, preparing } of phones) if (preparing) {
-      const result = await prepareLinqSetup(id, { accounts, interactive: !options.json });
-      if (result.ready) completed.push(id + ' direct conversation');
-      results.set(id, result);
-    }
-    delete remaining.repair;
-    review = await inspect(remaining, privateInputs);
-    for (const item of review.connections) if (results.has(item.id)) item.next = results.get(item.id).next;
-    for (const item of review.phones) if (results.has(item.id)) Object.assign(item, results.get(item.id));
-  }
-  telegramStatus(review);
   if (options.json && review.memory.chatgpt) {
     const pending = await checkMemorySignIn(review, settings().values.hindsight);
     if (pending) return pending;
