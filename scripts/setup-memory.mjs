@@ -3,26 +3,41 @@ import { isCancel } from '@clack/prompts';
 import { approve } from './setup-prompts.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ModelDiscoveryError } from '../models/discovery.mjs';
 import { memoryLoginCommand } from './managed-memory.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 import { home } from './settings.mjs';
 
-// The grant lives only in a short-lived Python child. Use Hindsight's
-// configured home, including a relative override, even before the first save.
-export async function memoryPlanModels(python, signal) {
+// Use Hindsight's native expanduser before interpreting relative paths.
+// A pre-save wizard may not have a working directory yet. Keep it absent
+// until save and anchor only plain relative overrides. See managed-memory.md.
+export function memoryGrantOptions() {
+  const cwd = existsSync(home) ? home : undefined;
   const path = process.env.HINDSIGHT_API_LLM_CHATGPT_HOME;
+  const relative = !cwd && path && !isAbsolute(path) && !path.startsWith('~');
+  return { cwd, env: { ...platformEnvironment(), PYTHON_DOTENV_DISABLED: '1',
+    HINDSIGHT_API_LLM_CHATGPT_HOME: relative ? home + sep + path : path } };
+}
+
+export async function memoryPlanModels(python, signal, authorize) {
   let data;
   try {
     const result = await promisify(execFile)(python, ['-I', '-B', fileURLToPath(new URL('./hindsight-models.py', import.meta.url))], {
-      signal, timeout: 45000, encoding: 'utf8', env: { ...platformEnvironment(), PYTHON_DOTENV_DISABLED: '1',
-        HINDSIGHT_API_LLM_CHATGPT_HOME: path ? resolve(home, path) : undefined },
+      ...memoryGrantOptions(), signal, timeout: 45000, encoding: 'utf8',
     });
     data = JSON.parse(result.stdout);
   } catch {
     signal?.throwIfAborted();
+  }
+  if (data?.error === 'login' && authorize) {
+    const pending = await authorize();
+    if (pending) throw new ModelDiscoveryError('Sign-in deferred or incomplete. Retry, enter an exact ID or go back to memory.');
+    // Only a completed authorization permits a new lookup. The new Python
+    // child reopens the grant and cannot use an earlier manager's account.
+    return memoryPlanModels(python, signal);
   }
   if (!Array.isArray(data?.models)) {
     const reason = { version: 'Check the installed Hindsight version. This lookup requires 1.3.1.',
@@ -51,8 +66,7 @@ export function signInSteps(models) {
 // https://docs.python.org/3.12/using/cmdline.html#cmdoption-m
 function admin(python, args, stdio) {
   return spawnSync(python, ['-I', '-B', '-m', 'hindsight_api.admin.cli', 'chatgpt', ...args], {
-    cwd: home, encoding: 'utf8', stdio, env: { ...platformEnvironment(), PYTHON_DOTENV_DISABLED: '1',
-      HINDSIGHT_API_LLM_CHATGPT_HOME: process.env.HINDSIGHT_API_LLM_CHATGPT_HOME },
+    ...memoryGrantOptions(), encoding: 'utf8', stdio,
   });
 }
 
@@ -71,7 +85,7 @@ function status(python) {
   return { signedIn: null, planUsage: null };
 }
 
-export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false } = {}) {
+export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false } = {}) {
   if (!review.memory.chatgpt) return;
   let grant = status(hindsight.python);
   if (interactive && grant.signedIn !== null && !(grant.signedIn && grant.planUsage)) {
@@ -81,7 +95,8 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
     if (isCancel(accepted)) return { ...review, status: 'cancelled',
       next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
     if (accepted) {
-      console.error('Saved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
+      console.error(draft ? 'This Hindsight sign-in survives cancellation. Your draft stays unsaved.'
+        : 'Saved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
       // Send both native streams only to the owner's terminal, even with stdout redirected.
       // https://nodejs.org/api/child_process.html#optionsstdio
       const result = admin(hindsight.python, grant.signedIn ? ['login', '--enable-plan-usage'] : ['login'], ['ignore', 2, 2]);

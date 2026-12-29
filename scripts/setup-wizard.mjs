@@ -582,8 +582,10 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       ]);
       }
       if (action === 'memory-model') {
+        const { hindsight } = previewSettings(saved).values;
         const picked = await pickModelChoice(undefined, { lists, beforeList: key, memory: view.memory,
-          memoryList: signal => memoryPlanModels(previewSettings(saved).values.hindsight.python, signal) });
+          memoryList: signal => memoryPlanModels(hindsight.python, signal,
+            () => checkMemorySignIn(view, hindsight, { interactive: true, standalone: true, draft: true })) });
         if (picked) {
           suggested = false;
           edits['memory-model'] = picked.choice.model;

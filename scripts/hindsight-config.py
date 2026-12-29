@@ -116,10 +116,16 @@ def shared_endpoint(provider, url):
 
 if not (config.query_embeddings and config.passage_embeddings):
     check_embeddings(config)
-for prefix, settings in (("QUERY_", config.query_embeddings), ("PASSAGE_", config.passage_embeddings),
-                         ("KB_TEXT_", config.kb_text_embeddings)):
+for prefix, settings in (("QUERY_", config.query_embeddings), ("PASSAGE_", config.passage_embeddings)):
     if settings:
         check_embeddings(settings, prefix)
+if config.kb_embeddings_provider == "text" and config.kb_text_embeddings:
+    check_embeddings(config.kb_text_embeddings, "KB_TEXT_")
+elif config.kb_embeddings_provider == "gemini" and not config.kb_embeddings_api_key:
+    # Vertex creates a separate project-bound client. The Gemini branch
+    # alone falls through the global embedding slot to the LLM key.
+    if not os.getenv("HINDSIGHT_API_EMBEDDINGS_GEMINI_API_KEY") and not shared_endpoint("gemini", None):
+        missing.append("HINDSIGHT_API_KB_EMBEDDINGS_API_KEY")
 if config.reranker_provider == "openrouter" and not os.getenv("HINDSIGHT_API_RERANKER_OPENROUTER_API_KEY"):
     if (config.reranker_openrouter_base_url != DEFAULT_RERANKER_OPENROUTER_BASE_URL or
             not (os.getenv("HINDSIGHT_API_OPENROUTER_API_KEY") or shared_endpoint("openrouter", None))):

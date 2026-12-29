@@ -172,6 +172,21 @@ existing = exact + [(b"Use your existing OpenAI API key?", b"\r")]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
+if sys.argv[1:] == ["memory-plan"]:
+    # Decline the native browser action. No installed model or saved account
+    # is needed to understand the separate memory authorization.
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    env = dict(os.environ, JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt",
+               HINDSIGHT_API_LLM_CHATGPT_HOME="absent-grant")
+    _, result = wizard(direct + [skip, *search_key, change,
+        (b"Change memory model", down * 5 + b"\r"), (b"Hindsight account models", b"\r"),
+        (b"Continue with ChatGPT in your browser", b"n"),
+        (b"Back to memory", up + b"\r"), cancel], env=env)
+    assert b"Sign-in deferred" in result and b"Settings saved" not in result
+    assert not root.exists()
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider-change"]:
     # Existing saved setup, then a different provider available only in this
     # shell. Finish without launching and inspect from a clean process.

@@ -82,6 +82,31 @@ test('Google and OpenRouter setup use installed defaults and request one shared 
   }
 });
 
+test('the memory picker and native Hindsight use the same absolute, relative and tilde grant paths', () => {
+  const { home } = installation();
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { execFileSync } from 'node:child_process';
+    import { join } from 'node:path';
+    import { mkdirSync } from 'node:fs';
+    import { memoryGrantOptions } from './scripts/setup-memory.mjs';
+    const root = process.env.JOBBER_HOME;
+    const owner = process.env.HOME;
+    for (const saved of [false, true]) {
+      if (saved) mkdirSync(root);
+      for (const [configured, expected] of [[join(owner, 'absolute'), join(owner, 'absolute')],
+          ['relative', join(root, 'relative')], ['~/profile', join(owner, 'profile')]]) {
+        process.env.HINDSIGHT_API_LLM_CHATGPT_HOME = configured;
+        const actual = execFileSync(process.env.JOBBER_HINDSIGHT_PYTHON, ['-I', '-B', '-c',
+          'from hindsight_api.engine.providers.chatgpt_auth import default_home; print(default_home().resolve())'],
+          { ...memoryGrantOptions(), encoding: 'utf8' });
+        assert.equal(actual.trim(), expected);
+      }
+    }
+  `], { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: join(home, 'private'), JOBBER_HINDSIGHT_PYTHON: python } });
+  assert.equal(result.status, 0, result.stderr.toString());
+});
+
 test('Hindsight ChatGPT discovery cannot substitute Eve credentials or a public model list for a missing grant', async () => {
   const { home } = installation();
   const { memoryPlanModels } = await import('../scripts/setup-memory.mjs');
@@ -145,6 +170,23 @@ test('a side-specific OpenAI embedding address cannot inherit the main embedding
     assert.ok(!fixed.missing.includes(name + 'API_KEY'));
     assert.ok(fixed.endpoints.includes(name + 'BASE_URL'));
   }
+});
+
+test('Knowledge Bank Gemini uses its own key, a matching Gemini key or Vertex authorization', () => {
+  const { run } = installation();
+  const key = 'HINDSIGHT_API_KB_EMBEDDINGS_API_KEY';
+  const source = { HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER: 'gemini',
+    HINDSIGHT_API_KB_TEXT_EMBEDDINGS_PROVIDER: 'openai', ANTHROPIC_API_KEY: randomBytes(32).toString('hex') };
+  const inspect = (env = {}, route = specialist) => JSON.parse(run(['setup', '--json', '--provider', route.provider, '--model', route.model],
+    { ...source, ...env }).stdout).missing;
+  const blocked = inspect();
+  assert.ok(blocked.includes(key));
+  assert.ok(!blocked.includes('HINDSIGHT_API_KB_TEXT_EMBEDDINGS_OPENAI_API_KEY'));
+  for (const name of [key, 'HINDSIGHT_API_EMBEDDINGS_GEMINI_API_KEY'])
+    assert.ok(!inspect({ [name]: randomBytes(32).toString('hex') }).includes(key));
+  assert.ok(!inspect({ HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER: 'vertex' }).includes(key));
+  assert.ok(!inspect({ GOOGLE_GENERATIVE_AI_API_KEY: randomBytes(32).toString('hex') },
+    { provider: 'google', model: 'gemini-2.5-flash-lite' }).includes(key));
 });
 
 test('nonlocal retrieval cannot inherit a different provider’s generation key', () => {
