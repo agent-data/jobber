@@ -463,7 +463,7 @@ test('review names managed generation routes without exposing their URLs or prep
     assert.equal(existsSync(join(home, 'config.json')), false);
   });
 
-test('review surfaces operation, member and memory-only SDK bases before installing Hindsight', () => {
+test('review surfaces operation and member bases and isolates chat-only SDK bases from Hindsight', () => {
   const { inspect } = installation({
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9999',
     HINDSIGHT_API_RETAIN_LLM_BASE_URL: 'http://127.0.0.1:9998',
@@ -472,7 +472,7 @@ test('review surfaces operation, member and memory-only SDK bases before install
   });
   const flags = [...setupArgs.slice(1), '--channel', 'terminal'];
   assert.deepEqual(inspect(...flags, '--memory-provider', 'anthropic').endpoints,
-    ['ANTHROPIC_BASE_URL', 'HINDSIGHT_API_RETAIN_LLM_BASE_URL', 'HINDSIGHT_API_LLM_1_BASE_URL']);
+    ['HINDSIGHT_API_RETAIN_LLM_BASE_URL', 'HINDSIGHT_API_LLM_1_BASE_URL']);
   assert.deepEqual(inspect(...flags, '--memory', 'external').endpoints, []);
 });
 

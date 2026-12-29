@@ -136,7 +136,7 @@ test('launch isolates the ChatGPT base while keeping direct discovery and memory
     import { spawnSync } from 'node:child_process';
     import assert from 'node:assert/strict';
     const local = process.argv[1];
-    assert.equal(generationEnvironment({ provider: 'openai' }).OPENAI_BASE_URL, local);
+    assert.equal(generationEnvironment({ provider: 'openai' }).OPENAI_BASE_URL, undefined);
     assert.equal(eveEnvironment().OPENAI_BASE_URL, 'https://api.openai.com/v1');
     const server = spawnSync(process.execPath, ['--input-type=module', '-e', \`
       import assert from 'node:assert/strict';

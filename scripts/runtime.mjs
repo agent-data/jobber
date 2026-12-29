@@ -78,11 +78,10 @@ async function availablePort(port, service) {
 function hindsightEnvironment(config) {
   const h = config.hindsight;
   return { ...generationEnvironment(h),
-    HINDSIGHT_API_EMBEDDINGS_PROVIDER: h.embeddingsProvider, HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: h.embeddingsModel,
+    HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: h.embeddingsModel,
     HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: String(h.embeddingsForceCpu),
-    HINDSIGHT_API_RERANKER_PROVIDER: h.rerankerProvider, HINDSIGHT_API_RERANKER_LOCAL_MODEL: h.rerankerModel,
+    HINDSIGHT_API_RERANKER_LOCAL_MODEL: h.rerankerModel,
     HINDSIGHT_API_RERANKER_LOCAL_FORCE_CPU: String(h.rerankerForceCpu),
-    HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER: h.knowledgeEmbeddingsProvider,
     PG0_HOME: h.pg0Home, PG0_INSTALLATION_DIR: h.pg0Installation, HF_HOME: h.cache };
 }
 const pythonArgs = config => ['run', '--offline', '--no-project', '--python', config.hindsight.python, '--', 'python'];

@@ -172,6 +172,26 @@ existing = exact + [(b"Use your existing OpenAI API key?", b"\r")]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
+if sys.argv[1:] == ["provider-change"]:
+    # Existing saved setup, then a different provider available only in this
+    # shell. Finish without launching and inspect from a clean process.
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    command = ["node", "scripts/jobber.mjs", "setup"]
+    subprocess.run(command + ["--provider", "openai", "--model", "gpt-4.1"], check=True, stdout=subprocess.PIPE)
+    (root / ".env").write_text("OPENAI_API_KEY=local entry\nAGENT_DATA_API_KEY=local entry\n")
+    (root / ".env").chmod(0o600)
+    edits = [change, (b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
+             (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r"),
+             (b"Use your existing Anthropic API key?", b"\r"),
+             (b"Use Anthropic for memory too", down + b"\r"), later]
+    _, transcript = wizard(edits, env=dict(os.environ, ANTHROPIC_API_KEY="local input"), exit_code=0)
+    assert b"Reading Anthropic" not in transcript and b"Checking agent-data" not in transcript
+    reviewed = json.loads(subprocess.check_output(command + ["--json"]))
+    assert reviewed["memory"]["provider"] == reviewed["models"]["main"]["provider"] == "anthropic"
+    assert reviewed["credentials"]["ANTHROPIC_API_KEY"] == "file" and not reviewed["missing"]
+    sys.exit(0)
+
 if sys.argv[1:] == ["saved"]:
     accounts = cancel_at(channels + [(b"Add a named account", b"\x1b")])
     assert checked + b"mcp:work" in accounts and checked + b"a2a:home" in accounts
@@ -340,11 +360,8 @@ if intel:
     review = cancel_at(gateway + [(b"Hindsight API URL", b"\r"), cancel])
     assert b"gateway / openai/gpt-4.1" in review and b"External Hindsight" in review
 else:
-    back = cancel_at(gateway + [(b"Provider for memory generation", b"\r"), (b"Choose a number", b"5\r"),
-                                (b"Use my existing Hindsight", b"\x1b")])
-    assert b"Memory service" in back
-    review = cancel_at(gateway + [(b"Provider for memory generation", b"3\r"), cancel])
-    assert b"gateway / openai/gpt-4.1" in review and b"separate ChatGPT sign-in" in review
+    _, review = wizard(gateway + [cancel])
+    assert b"gateway / openai/gpt-4.1" in review and b"public Gateway catalog" in review
 custom = dict(os.environ, OPENAI_BASE_URL="http://localhost:11434/v1")
 review = cancel_at([(provider, b"1\r"), exact[2], skip, *search_key, *memory,
                     (finish, b"\r"), (b"Change memory service", b"\x1b")], env=custom)

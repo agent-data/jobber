@@ -34,7 +34,7 @@ const descriptions = {
   memory: 'Required Hindsight service (managed or external).',
   'memory-url': 'Hindsight API URL without credentials.',
   'memory-model': 'Exact generation model for the managed Hindsight provider.',
-  'memory-provider': 'Managed generator (chatgpt, openai, anthropic or another installed Hindsight provider).',
+  'memory-provider': 'Managed generator (chatgpt, openai, anthropic, gemini, openrouter, gateway or another installed Hindsight provider).',
   'memory-login': 'Check Hindsight ChatGPT sign-in and plan permission, then offer login. Use alone in a private terminal after preparation.',
   timezone: 'IANA time zone for scheduling.',
   credential: 'Save one named credential privately as plaintext in .env. Never pass its value as an argument.',

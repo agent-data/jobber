@@ -13,7 +13,7 @@ import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys, requirePrivateHome } from './setup-credentials.mjs';
 import { configPath, defaults, directKeyIssue, envPath, home, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
-import { memoryPlan, memorySetup } from './managed-memory.mjs';
+import { memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
@@ -105,11 +105,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   // provider ID should still leave the other roles visible.
   try { validateModelSettings(candidate); }
   catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
-  const provider = values.hindsight.provider ?? main.provider;
-  if (services.managed && provider === 'gateway') {
-    missing.push('memory-provider');
-    memory.message = 'Gateway requires a separate --memory-provider or --memory external.';
-  } else if (!services.managed || services.hindsightInstalled)
+  const provider = values.hindsight.provider ?? memoryProvider(main.provider);
+  if (!services.managed || services.hindsightInstalled)
     Object.assign(memory, memorySetup(values.hindsight, main));
   else {
     memory.provider = provider;
@@ -119,6 +116,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
     if (memory.chatgpt) memory.message += ' ' + memoryPlan;
   }
+  if (memory.defaultModel) missing.push('memory-model');
   // The wizard already covers general access, billing and storage at
   // the corresponding steps. Preserve the self-contained JSON review.
   const notices = options.json ? [...overview.notices,
@@ -156,6 +154,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const key of required) if (!privateInput(key)?.trim()) missing.push(key);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
+  const searchIssue = directKeyIssue('AGENT_DATA_API_KEY');
+  if (searchIssue) throw new Error(searchIssue);
   if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
   for (const direct of ['openai', 'anthropic']) {
     const key = providerKeys[direct];
@@ -176,7 +176,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (!missing.length) result.status = services.issue ? 'blocked' : 'review';
   const advice = [];
   for (const name of missing) {
-    const issue = directKeyIssue(name) ?? memoryInputIssue(name, generationShellInputs);
+    const issue = directKeyIssue(name) ?? memoryInputIssue(name, generationShellInputs) ??
+      (memory.missing?.includes(name) && 'Set ' + name + ' for the selected memory service before continuing.');
     if (issue) {
       manualInputs.push(name);
       advice.push(issue);
@@ -184,7 +185,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   }
   const firstKey = missing.find(name => Object.hasOwn(credentials, name));
   let next = advice.length ? advice.join(' ') : services.issue ?? (missing.includes('timezone') ? 'Supply your IANA time zone with --timezone and review again.'
-    : missing.includes('memory-provider') ? memory.message
+    : missing.includes('memory-model') ? memory.message
     : firstKey ? `Enter this privately, then repeat your review with the same choices. In your own terminal run\n${command('setup', '--credential')} ${firstKey}`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');
@@ -268,6 +269,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
       completed.push(...privateInputs.save([credential]));
       review = telegramStatus(await inspect(remaining, privateInputs));
     }
+    if (!options.json && review.memory.defaultModel && !review.services.issue)
+      return { ...review, status: 'memory-model' };
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
     if (services.install.length && options.json) setup(undefined, {}, review.memory);

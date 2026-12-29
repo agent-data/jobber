@@ -1,10 +1,40 @@
 import { command } from './setup-commands.mjs';
 import { isCancel } from '@clack/prompts';
 import { approve } from './setup-prompts.mjs';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ModelDiscoveryError } from '../models/discovery.mjs';
 import { memoryLoginCommand } from './managed-memory.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 import { home } from './settings.mjs';
+
+// The grant lives only in a short-lived Python child. Use Hindsight's
+// configured home, including a relative override, even before the first save.
+export async function memoryPlanModels(python, signal) {
+  const path = process.env.HINDSIGHT_API_LLM_CHATGPT_HOME;
+  let data;
+  try {
+    const result = await promisify(execFile)(python, ['-I', '-B', fileURLToPath(new URL('./hindsight-models.py', import.meta.url))], {
+      signal, timeout: 45000, encoding: 'utf8', env: { ...platformEnvironment(), PYTHON_DOTENV_DISABLED: '1',
+        HINDSIGHT_API_LLM_CHATGPT_HOME: path ? resolve(home, path) : undefined },
+    });
+    data = JSON.parse(result.stdout);
+  } catch {
+    signal?.throwIfAborted();
+  }
+  if (!Array.isArray(data?.models)) {
+    const reason = { version: 'Check the installed Hindsight version. This lookup requires 1.3.1.',
+      login: 'Sign in to Hindsight separately and enable plan usage.',
+      401: 'Hindsight sign-in was rejected.', 403: 'The memory plan lacks permission.',
+      429: 'A rate or plan limit prevented listing.' };
+    throw new ModelDiscoveryError((reason[data?.error] ?? 'Could not list ChatGPT models for memory.') +
+      ' Check the memory connection with ' + memoryLoginCommand + '.');
+  }
+  return { provider: 'chatgpt', source: 'Hindsight ChatGPT account', scope: 'account',
+    observedAt: new Date().toISOString(), models: data.models };
+}
 
 export function usesEvePlan(models) {
   return Object.values(models).some(model => model?.provider === 'chatgpt');

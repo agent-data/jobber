@@ -1,9 +1,10 @@
 """Report installed generation choices only. See docs/managed-memory.md."""
 
 import json
+import os
 
 from hindsight_api import HindsightConfig, __version__
-from hindsight_api.config import PROVIDER_DEFAULT_MODELS
+from hindsight_api.config import DEFAULT_RERANKER_OPENROUTER_BASE_URL, PROVIDER_DEFAULT_MODELS
 from hindsight_api.provider_auth import is_custom_llm_provider, requires_api_key
 
 
@@ -74,7 +75,48 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     if target != parent and not (reset or url) and config.get_llm_base_url():
         missing.append(env + "BASE_URL")
 
+# Hindsight 1.3.1 can silently send the generation key to a different
+# embedding or reranking service. Check only active routes. Explicit side
+# keys win, then shared service keys, then the LLM fallback. See managed-memory.md.
+def check_embeddings(settings, side=""):
+    target = settings.embeddings_provider.lower()
+    if target == "google" and settings.embeddings_vertexai_project_id:
+        return  # Vertex uses its own credentials
+    provider = "gemini" if target == "google" else target
+    if provider not in {"openai", "openrouter", "requesty", "gemini"}:
+        return
+    suffix = "EMBEDDINGS_" + provider.upper() + "_API_KEY"
+    own = "HINDSIGHT_API_" + side + suffix
+    if os.getenv(own, os.getenv("HINDSIGHT_API_" + suffix)):
+        return
+    if provider in {"openrouter", "requesty"} and os.getenv("HINDSIGHT_API_" + provider.upper() + "_API_KEY"):
+        return
+    url = settings.embeddings_openai_base_url if provider == "openai" else None
+    if not shared_endpoint(provider, url):
+        missing.append(own)
+
+
+def shared_endpoint(provider, url):
+    if config.llm_provider.lower() != provider:
+        return False
+    default = {"openai": "https://api.openai.com/v1", "openrouter": "https://openrouter.ai/api/v1",
+               "requesty": "https://router.requesty.ai/v1"}.get(provider, "")
+    return (url or default).rstrip("/") == (config.llm_base_url or default).rstrip("/")
+
+
+if not (config.query_embeddings and config.passage_embeddings):
+    check_embeddings(config)
+for prefix, settings in (("QUERY_", config.query_embeddings), ("PASSAGE_", config.passage_embeddings),
+                         ("KB_TEXT_", config.kb_text_embeddings)):
+    if settings:
+        check_embeddings(settings, prefix)
+if config.reranker_provider == "openrouter" and not os.getenv("HINDSIGHT_API_RERANKER_OPENROUTER_API_KEY"):
+    if (config.reranker_openrouter_base_url != DEFAULT_RERANKER_OPENROUTER_BASE_URL or
+            not (os.getenv("HINDSIGHT_API_OPENROUTER_API_KEY") or shared_endpoint("openrouter", None))):
+        missing.append("HINDSIGHT_API_RERANKER_OPENROUTER_API_KEY")
+
 print(json.dumps({
+    "maxCompletion": config.retain_max_completion_tokens,
     "version": __version__,
     "chatgpt": chatgpt,
     "chatgptRequired": required,

@@ -3,7 +3,7 @@ import { parseEnv } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { generationRoute, managedPort, memorySetup } from './managed-memory.mjs';
+import { generationRoute, managedPort, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
 import { providers } from '../models/native.mjs';
@@ -49,7 +49,7 @@ process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== u
 export function directKeyIssue(key) {
   const provider = Object.keys(directBases).find(name => key === name.toUpperCase() + '_API_KEY');
   const base = connectionBases[key];
-  if (!base || !privateInput(base)) return;
+  if (!base || !privateInput(base) || (key === 'AGENT_DATA_API_KEY' && !fromShell(key))) return;
   const standard = provider ? publicBase(provider, privateInput(base))
     : privateInput(base).replace(/\/$/, '') === 'https://agent-data.motie.dev';
   if (!standard && fromShell(key) !== fromShell(base))
@@ -233,7 +233,7 @@ function resolveSettings(saved, preview) {
   if (hindsight.mode === 'managed' && saved.hindsight?.model && !hindsight.provider) {
     throw new Error('Confirm hindsight.provider for the existing memory model in config.json or set HINDSIGHT_API_LLM_PROVIDER.');
   }
-  const provider = hindsight.provider ?? values.models.main?.provider;
+  const provider = hindsight.provider ?? memoryProvider(values.models.main?.provider);
   const generation = hindsight.mode === 'managed' && provider ? generationRoute(provider, processKeys) : undefined;
   if (generation) hindsight.generationRoute = generation.digest;
   if (hindsight.mode === 'managed' && saved.hindsight?.provider && saved.hindsight.provider !== hindsight.provider) {
@@ -283,11 +283,16 @@ export function setupCandidate(saved, selection, edits = {}) {
     if (edits.memory) h.mode = edits.memory;
     if (edits['memory-url']) h.url = edits['memory-url'];
     if (edits['memory-provider'] && h.provider !== edits['memory-provider']) {
+      if (h.provider && (process.env.HINDSIGHT_API_LLM_API_KEY !== undefined || process.env.HINDSIGHT_API_LLM_BASE_URL))
+        throw new Error('A dedicated memory credential or endpoint belongs to the previous provider. Update its private settings together before switching.');
       h.provider = edits['memory-provider'];
       delete h.model;
       delete h.reasoning;
     }
-    if (edits['memory-model']) h.model = edits['memory-model'];
+    if (edits['memory-model']) {
+      h.provider ??= process.env.HINDSIGHT_API_LLM_PROVIDER ?? memoryProvider(models.main?.provider);
+      h.model = edits['memory-model'];
+    }
     candidate.hindsight = h;
   }
   return candidate;
@@ -322,8 +327,10 @@ export function setup(selection, edits, resolvedMemory, completed) {
     const candidate = setupCandidate(saved, selection, edits);
     const { values } = settings(candidate);
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
+    if (!resolvedMemory && memory.defaultModel)
+      throw new Error('Choose a qualified gateway model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
     message = memory.message;
-    if (memory.provider && memory.model && (!candidate.hindsight?.provider || candidate.hindsight.provider === memory.provider)) {
+    if (memory.provider && (!candidate.hindsight?.provider || candidate.hindsight.provider === memory.provider)) {
       candidate.hindsight = { ...candidate.hindsight, provider: memory.provider, model: candidate.hindsight?.model ?? memory.model };
     }
     return candidate;

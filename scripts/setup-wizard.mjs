@@ -8,8 +8,8 @@ import { approve, approveDownloads, ask, cancel, choose, connectionSummary, outp
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
-import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
-import { chooseProvider, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
+import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory.mjs';
+import { chooseProvider, findGatewayDefault, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { providers, providerKeys } from '../models/native.mjs';
@@ -17,7 +17,7 @@ import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
 import { guideConnections } from './setup-connections.mjs';
-import { supportsManagedAddress } from './managed-memory.mjs';
+import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
 
@@ -137,7 +137,7 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
 
 // Keep the full summary behind Review. Installation can be approved before
 // the installed Hindsight package can tell us which model would run.
-function showDecision(view, edits) {
+function showDecision(view, edits, lists, sharedProvider) {
   const { memory, services, models, downloads, nextAction } = view;
   say('');
   if (downloads.length) say('Software to install  ' + downloads.join(', '));
@@ -153,8 +153,16 @@ function showDecision(view, edits) {
   if (memory.chatgpt) say('Hindsight requires separate ChatGPT sign-in and plan permission.');
   if (nextAction !== 'memory-model') say('Chat           ' + models.main.provider + ' / ' + models.main.model);
   say('Memory         ' + (services.managed
-    ? 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memory.model : '')
+    ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memory.model : '')
+      : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memory.model : '')
     : 'External Hindsight · ' + memory.origin));
+  if (models.main.provider === 'gateway' || memory.provider === 'gateway') {
+    const catalog = lists.matching('gateway', providerKeys.gateway);
+    const creator = id => catalog?.models.find(row => row.id === id)?.creator ?? 'unverified';
+    if (models.main.provider === 'gateway') say('Chat creator   ' + creator(models.main.model) + ' · billed via Vercel AI Gateway');
+    if (memory.provider === 'gateway' && memory.model)
+      say('Memory creator ' + creator(memory.model) + ' · billed via Vercel AI Gateway');
+  }
   if (nextAction === 'install') {
     say('After installation, choose the memory model and whether to start Jobber.');
     return 'Install software';
@@ -233,9 +241,9 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   let explainedKeys = false;
   let prepared = false;
   async function key(name, replace = false) {
+    if (replace) lists.invalidate(name);
     const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers).find(route => route.key === name)?.name;
     if (service) {
-      if (replace) lists.invalidate(name);
       return accountKey(inputs, name, service, replace);
     }
     if (!replace && privateInput(name)?.trim()) return true;
@@ -257,11 +265,23 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   const lists = modelLists();
   let metadata;
   let signedIn = false;
+  let resolveGateway = false;
+  let suggested = true;
   async function pickModel() {
     const picked = await ask(pickModelChoice(main, { beforeList: key, lists }));
     signedIn = Boolean(lists.get({ provider: 'chatgpt', credential: 'Eve', scope: 'account' })?.inventory);
     metadata = picked.metadata;
+    const changed = main?.provider !== picked.choice.provider;
     useModel(picked.choice);
+    if (changed) {
+      const credential = providerKeys[main.provider];
+      if (credential && !directKeyIssue(credential)) await key(credential);
+      if (suggested && !saved.hindsight?.provider && !process.env.HINDSIGHT_API_LLM_PROVIDER) {
+        delete edits['memory-model'];
+        if (main.provider === 'gateway' && edits.memory === 'managed')
+          say('Select a memory model or look up the installed default in Gateway.');
+      }
+    }
   }
   function useModel(choice) {
     main = choice;
@@ -344,14 +364,15 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       },
     }));
   }
+  const independent = process.env.HINDSIGHT_API_LLM_API_KEY !== undefined || process.env.HINDSIGHT_API_LLM_BASE_URL;
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
   async function memory() {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
     const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
-    const proposed = edits['memory-provider'] ?? configured ?? main.provider;
-    const current = proposed === 'gateway' ? undefined : proposed;
-    const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' : current;
+    const current = edits['memory-provider'] ?? configured ?? (independent && main.provider === 'gateway' ? undefined : memoryProvider(main.provider));
+    const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' :
+      current && (providers[memoryConnection(current).route]?.name ?? current);
     // Inspect the host without applying local bind rules to an external URL.
     // The chosen mode still passes ordinary settings validation on review.
     const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
@@ -366,17 +387,20 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     const local = mode !== 'external' && !problem;
     // A compatible first install can use the same provider. Resolve the
     // installed Hindsight default before startup. See docs/managed-memory.md.
-    if (!current) say('Gateway covers chat. Local memory needs separate model access, which can cost extra. You can also connect an existing Hindsight service.');
+    if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
+    if (current && memoryConnection(current).credential === 'HINDSIGHT_API_LLM_API_KEY')
+      say('Memory uses its own generation key. Check the memory provider separately.');
     say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
     const service = await choose('Memory service', [
       ...(local ? [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']] : []),
       ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
-      ...(local && current && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
+      ...(local && current && !(independent && configured) && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
     ], local ? initial : 'external');
-    delete edits['memory-model'];
     edits.memory = service === 'change' ? 'managed' : service;
     if (edits.memory === 'external') {
+      delete edits['memory-model'];
       delete edits['memory-provider'];
+      resolveGateway = false;
       if (process.env.HINDSIGHT_API_URL) {
         say('Using HINDSIGHT_API_URL. Change this setting at its source to use another service.');
         return;
@@ -392,14 +416,15 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       return;
     }
     delete edits['memory-url'];
-    // Keep the accepted proposal independent of later main model edits.
-    // Hindsight resolves its own installed model. See docs/managed-memory.md.
+    // An uncommitted suggestion follows chat. Saved and deliberate choices
+    // stay independent, including after a later change to the chat account.
     if (current && service === 'managed') {
-      if (!configured) edits['memory-provider'] = current;
+      resolveGateway = current === 'gateway';
       return;
     }
-    const choices = [['openai', 'OpenAI API'], ['anthropic', 'Anthropic API'],
-      ['chatgpt', 'ChatGPT (separate sign-in and plan permission)']];
+    const choices = Object.entries(providers).filter(([id]) => !(independent && id === 'gateway'))
+      .map(([id, route]) => [memoryProvider(id), route.name + (id === 'chatgpt' ? ' (separate sign-in and plan permission)'
+        : id === 'gateway' ? ' (look up public default)' : '')]);
     if (current && !choices.some(([name]) => name === current)) choices.push([current, current + ' (configured)']);
     choices.push(['other', 'Enter another Hindsight provider name']);
     if (!current) choices.push(['back', 'Back to memory services']);
@@ -408,6 +433,9 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (provider === 'back') return;
     if (provider === 'other') provider = (await ask(text({ output, message: 'Exact Hindsight provider name',
       validate: value => value?.trim() ? undefined : 'Enter a provider name.' }))).trim();
+    suggested = false;
+    resolveGateway = provider === 'gateway';
+    if (provider !== current) delete edits['memory-model'];
     if (provider === configured) delete edits['memory-provider'];
     else edits['memory-provider'] = provider;
   }
@@ -420,8 +448,6 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
     if (fresh) {
-      const credential = providerKeys[main.provider];
-      if (credential && !directKeyIssue(credential)) await key(credential);
       await pickChannel(true);
       await telegramChoices({ connections: selectedConnections(saved, edits) });
     }
@@ -447,8 +473,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       const collect = !view.services.issue && !view.manualInputs.length;
       const needsMemoryAccess = view.services.managed && view.missing.some(name =>
         (name === view.memory.credential && name !== providerKeys[main.provider]) || name.startsWith('HINDSIGHT_API_'));
-      if ((!edits.memory && needsMemoryAccess && !process.env.JOBBER_HINDSIGHT_MODE) ||
-          (collect && view.missing.includes('memory-provider') && process.env.HINDSIGHT_API_LLM_PROVIDER !== 'gateway')) {
+      if (!edits.memory && needsMemoryAccess && !process.env.JOBBER_HINDSIGHT_MODE) {
         await memory();
         continue;
       }
@@ -485,8 +510,32 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         }
         view = await review(edits);
       }
+      if (view.memory.defaultModel && resolveGateway) {
+        resolveGateway = false;
+        say('Looking up the installed default in Gateway…');
+        const model = await findGatewayDefault(lists, view.memory);
+        if (model) {
+          edits['memory-model'] = model;
+          continue;
+        }
+        say('Couldn’t confirm one suitable Gateway match. Choose a memory model.');
+      }
       const canSave = !view.services.issue && !view.missing.length;
-      const heading = showDecision(view, edits);
+      const old = saved.models?.main?.provider;
+      const share = old && old !== main.provider && view.services.managed && !independent &&
+        !process.env.HINDSIGHT_API_LLM_PROVIDER && !process.env.HINDSIGHT_API_LLM_MODEL &&
+        saved.hindsight?.provider === memoryProvider(old) && view.memory.provider === saved.hindsight.provider &&
+        !edits['memory-model'] && !edits['memory-provider'] && providerKeys[old] && providerKeys[main.provider] &&
+        memoryConnection(saved.hindsight.provider).credential === providerKeys[old] &&
+        memoryConnection(memoryProvider(main.provider)).credential === providerKeys[main.provider];
+      const heading = showDecision(view, edits, lists, share && providers[old]);
+      if (view.memory.model && view.memory.maxCompletion) {
+        const { route: provider, credential, model, maxCompletion } = view.memory;
+        const inventory = lists.matching(provider, credential);
+        const capacity = inventory?.models.find(row => row.id === model)?.maxOutput;
+        if (capacity && capacity < maxCompletion)
+          say('Listed output limit ' + capacity + ' may be below Hindsight’s ' + maxCompletion + ' token request. You can change the memory model.');
+      }
       if (view.missing.length && view.next !== view.services.issue) say(view.next);
       const memoryStep = view.nextAction === 'memory-model';
       // A post-install pause is read-only until an answer changes. Saving the
@@ -497,12 +546,21 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
       let action = await choose(heading, [
         ...(canSave && label ? [['apply', label]] : []),
+        ...(share ? [['share', 'Use ' + providers[main.provider].name + ' for memory too' +
+          (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
+        ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
         ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
         ['change', 'Review or change settings'],
         ...(canSave && label && !memoryStep ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
+      if (action === 'lookup') resolveGateway = true;
+      if (action === 'share') {
+        suggested = false;
+        edits['memory-provider'] = memoryProvider(main.provider);
+        resolveGateway = main.provider === 'gateway';
+      }
       if (action === 'details') {
         showDetails(view);
         await choose('Technical details', [['back', 'Back to review']]);
@@ -524,11 +582,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       ]);
       }
       if (action === 'memory-model') {
-        const provider = view.memory.provider;
-        const picked = await pickModelChoice(undefined, {
-          lists, beforeList: key, memory: { ...view.memory, route: provider },
-        });
-        if (picked) edits['memory-model'] = picked.choice.model;
+        const picked = await pickModelChoice(undefined, { lists, beforeList: key, memory: view.memory,
+          memoryList: signal => memoryPlanModels(previewSettings(saved).values.hindsight.python, signal) });
+        if (picked) {
+          suggested = false;
+          edits['memory-model'] = picked.choice.model;
+          if (!edits['memory-provider'] && !saved.hindsight?.provider) edits['memory-provider'] = view.memory.provider;
+        }
       }
       if (action === 'terminal-updates') {
         const enabled = await ask(confirm({ output, initialValue: view.terminalUpdates,
@@ -575,7 +635,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'memory') await memory();
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
-        const options = [...names].filter(name => inputs.source(name) !== 'environment' && !view.manualInputs.includes(name));
+        const options = [...names].filter(name => (inputs.source(name) !== 'environment' || Object.values(providerKeys).includes(name)
+          || name === 'AGENT_DATA_API_KEY') && !view.manualInputs.includes(name));
         const name = await choose('Which value do you want to replace?', [...options.map(name => [name, name]), ['', 'Back to review']]);
         if (name) await key(name, true);
       }

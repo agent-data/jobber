@@ -67,15 +67,89 @@ test('a provider override cannot reuse another provider’s saved model or reaso
   assert.deepEqual(saved(), settings);
 });
 
-test('Gateway requires a separate supported memory connection even with an explicit model', () => {
+test('Google and OpenRouter setup use installed defaults and request one shared key', () => {
+  for (const [provider, model, memory, key] of [
+    ['google', 'gemini-2.5-flash-lite', 'gemini', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+    ['openrouter', 'google/gemini-2.5-flash-lite', 'openrouter', 'OPENROUTER_API_KEY'],
+  ]) {
+    const { run } = installation();
+    const result = run(['setup', '--json', '--provider', provider, '--model', model]);
+    const view = JSON.parse(result.stdout);
+    assert.equal(view.memory?.provider, memory, result.stdout);
+    assert.equal(view.memory.model, installedDefault(memory));
+    assert.equal(view.memory.credential, key);
+    assert.deepEqual(view.missing, [key, 'AGENT_DATA_API_KEY']);
+  }
+});
+
+test('Hindsight ChatGPT discovery cannot substitute Eve credentials or a public model list for a missing grant', async () => {
+  const { home } = installation();
+  const { memoryPlanModels } = await import('../scripts/setup-memory.mjs');
+  // Override only the native grant home, never the user's own account.
+  const old = process.env.HINDSIGHT_API_LLM_CHATGPT_HOME;
+  try {
+    process.env.HINDSIGHT_API_LLM_CHATGPT_HOME = join(home, 'absent');
+    await assert.rejects(memoryPlanModels(python), /Sign in to Hindsight separately/);
+    assert.equal(existsSync(join(home, 'absent')), false);
+  } finally {
+    if (old === undefined) delete process.env.HINDSIGHT_API_LLM_CHATGPT_HOME;
+    else process.env.HINDSIGHT_API_LLM_CHATGPT_HOME = old;
+  }
+});
+
+test('Gateway memory pairs only the Gateway key and explicit model with Vercel in the child', () => {
+  const { run } = installation();
+  const args = ['setup', '--json', '--provider', 'gateway', '--model', first.slug, '--memory-model', first.slug];
+  const result = run(args);
+  const review = JSON.parse(result.stdout);
+  assert.equal(review.memory.credential, 'AI_GATEWAY_API_KEY');
+  assert.equal(review.memory.model, first.slug);
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { generationEnvironment } from './scripts/managed-memory.mjs';
+    const env = generationEnvironment({ provider: 'gateway', model: process.argv[1] });
+    assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, 'openai');
+    assert.equal(env.HINDSIGHT_API_LLM_BASE_URL, 'https://ai-gateway.vercel.sh/v1');
+    assert.equal(env.HINDSIGHT_API_LLM_MODEL, process.argv[1]);
+    assert.ok(env.HINDSIGHT_API_LLM_API_KEY === process.env.AI_GATEWAY_API_KEY);
+    assert.equal(env.OPENAI_BASE_URL, undefined);
+    assert.equal(env.AGENT_DATA_API_KEY, undefined);
+  `, first.slug], { env: { PATH: process.env.PATH, AI_GATEWAY_API_KEY: randomBytes(32).toString('hex'),
+    AGENT_DATA_API_KEY: randomBytes(32).toString('hex'), OPENAI_BASE_URL: 'http://localhost:11434/v1' } });
+  assert.equal(child.status, 0, child.stderr.toString());
+});
+
+test('a Google memory key cannot be sent to Gemini when an unrelated server is configured', () => {
+  const { run } = installation();
+  const result = run(['setup', '--json', '--provider', 'google', '--model', 'gemini-2.5-flash-lite'], {
+    HINDSIGHT_API_LLM_BASE_URL: 'http://localhost:11434/v1',
+    HINDSIGHT_API_LLM_API_KEY: randomBytes(32).toString('hex'),
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Gemini.*HINDSIGHT_API_LLM_BASE_URL/);
+});
+
+test('nonlocal retrieval cannot inherit a different provider’s generation key', () => {
+  for (const [role, target, credential] of [['EMBEDDINGS', 'openai', 'OPENAI'], ['EMBEDDINGS', 'google', 'GEMINI'],
+    ['EMBEDDINGS', 'openrouter', 'OPENROUTER'], ['RERANKER', 'openrouter', 'OPENROUTER']]) {
+    const { run } = installation();
+    const args = ['setup', '--json', '--provider', specialist.provider, '--model', specialist.model];
+    const source = { ['HINDSIGHT_API_' + role + '_PROVIDER']: target, ANTHROPIC_API_KEY: randomBytes(32).toString('hex') };
+    const key = 'HINDSIGHT_API_' + role + '_' + credential + '_API_KEY';
+    const needs = JSON.parse(run(args, source).stdout);
+    assert.ok(needs.missing.includes(key), key);
+    const fixed = JSON.parse(run(args, { ...source, [key]: randomBytes(32).toString('hex') }).stdout);
+    assert.ok(!fixed.missing.includes(key));
+  }
+});
+
+test('Gateway requires a resolved model and preserves an explicit independent provider', () => {
   const { config, run, saved } = installation();
   const args = ['setup', '--provider', 'gateway', '--model', first.slug];
-  for (const options of [{}, { HINDSIGHT_API_LLM_MODEL: first.slug }]) {
-    const failed = run(args, options);
-    assert.notEqual(failed.status, 0);
-    assert.match(failed.stderr, /gateway.*HINDSIGHT_API_LLM_PROVIDER.*external/);
-    assert.equal(existsSync(config), false);
-  }
+  const failed = run(args);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /gateway.*HINDSIGHT_API_LLM_PROVIDER.*external/);
+  assert.equal(existsSync(config), false);
   const selected = run(args, { HINDSIGHT_API_LLM_PROVIDER: specialist.provider });
   assert.equal(selected.status, 0, selected.stderr);
   const { hindsight } = saved();
