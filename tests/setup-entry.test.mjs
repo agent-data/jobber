@@ -68,7 +68,7 @@ test('a failed workspace step reports saved settings and recovers from the print
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
 
-test('prepared settings survive cancelling or declining the separate start', t => {
+test('prepared settings survive cancellation and deferral without starting', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with pg0 installed');
   const { home, setup, env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python,
@@ -386,4 +386,30 @@ test('fresh setup can skip all extras, check search access once and return befor
   assert.equal(review.terminalUpdates, true);
   assert.equal(review.nextAction, 'install');
   for (const name of ['runtime.json', 'connection.json', 'hindsight']) assert.equal(existsSync(join(home, name)), false);
+});
+
+test('custom model and search endpoints get private guidance without a public lookup', t => {
+  const { env, home } = installation({ TERM: 'xterm-256color', OPENAI_API_KEY: 'local input',
+    OPENAI_BASE_URL: 'http://127.0.0.1:1', AGENT_DATA_BASE_URL: 'http://127.0.0.1:1', JOBBER_HINDSIGHT_MODE: 'external' });
+  walkthrough(t, env, 'custom');
+  assert.equal(existsSync(home), false);
+});
+
+test('the installed memory model can be deferred, changed and saved before launch', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env, home, setup } = installation({ TERM: 'xterm-256color' });
+  walkthrough(t, env, 'first');
+  const prepared = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_PYTHON: python, TERM: env.TERM });
+  assert.equal(JSON.parse(prepared.setup('--json').stdout).nextAction, 'memory-model');
+  walkthrough(t, prepared.env, 'memory');
+  const resumed = JSON.parse(prepared.setup('--json').stdout);
+  assert.equal(resumed.nextAction, 'start');
+  assert.equal(resumed.memory.model, 'gpt-4.1-mini');
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
+  // The same saved settings on a host in need of package repair must make
+  // startup explicit. Only a known model can share this decision.
+  const repair = JSON.parse(setup('--json').stdout);
+  assert.equal(repair.memory.model, resumed.memory.model);
+  assert.equal(repair.nextAction, 'install-start');
 });

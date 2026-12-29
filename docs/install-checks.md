@@ -16,7 +16,7 @@ python3 -u tests/install-pty.py Install.test_pipe
 Both use 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Expect the following observations.
 
 - Help, blank Enter and cancellation leave the installation untouched. One **Install** runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
-- Enter leaves provider selection open. Terminal starts checked. Adding MCP changes the review. Cancelling leaves settings and credentials unsaved.
+- Enter leaves provider selection open. Skip all optional channels. Adding MCP changes the summary. Cancelling leaves settings and credentials unsaved.
 - An independent login shell runs the printed full command and checks the suggested PATH change. Interrupting after save and declining on return preserves settings, local form inputs and notification preferences. Services stay stopped.
 
 The checkout case also declines a package replacement and retries after missing tools with the command added, skipped or occupied. Both entries check the assistant skill links and confirm that returning to the wizard leaves the location and tool records untouched. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
@@ -36,7 +36,7 @@ checks=$(mktemp -d "${TMPDIR:-/tmp}/jobber-check.XXXXXXXX") &&
   JOBBER_TEST_MANAGED="$checks" python3 -u tests/install-pty.py
 ```
 
-After the first cancelled review, each entry prepares Terminal with command-scoped local inputs, declines startup, builds and runs the [managed restart check](../tests/local-operation.mjs) without those inputs. The test disables memory generation and [Hub downloads](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfhuboffline). Another process can still take the chosen loopback port before launch.
+Each entry uses local form inputs and [Node’s proxy settings](https://nodejs.org/api/http.html#built-in-proxy-support) to exercise a refused account check without sending credentials to a provider. It continues unchecked, starts managed services, opens a single idle conversation and resumes it from a clean shell. The [managed restart check](../tests/local-operation.mjs) verifies the same empty session, with [Hub downloads disabled](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfhuboffline). No user turn, generation, search or live message is part of this test. Another process can still take the chosen loopback port before launch.
 
 The installed command runs from outside the application without a home override using [Node’s child environment and working directory](https://nodejs.org/api/child_process.html#child_processspawnsynccommand-args-options). Check that the same four processes survive a repeated start and closing the terminal chat. A deliberate restart should preserve the active heartbeat and idle session. Attempting chat while stopped must leave services stopped. Repeat with the [paused heartbeat check](../scheduling/DAILY-WAKE-UP.md) separately.
 

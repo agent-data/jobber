@@ -27,7 +27,7 @@ When setup installs the command outside your shell’s search path, it shows the
 
 ## Start or resume a conversation
 
-Choose Terminal in setup and start Jobber. Run `jobber` without redirecting input or output for a fresh conversation. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
+Terminal chat is built in. Setup opens an empty conversation on a successful first start with no extra connections and interactive input and output. Run `jobber` without redirecting input or output for a fresh conversation. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
 
 Replace `ID` with the exact ID from the same Jobber home.
 
@@ -56,7 +56,9 @@ The model ID comes from Eve when available. Jobber also records the selected con
 
 ## Receive a background update
 
-An interactive connection automatically registers that exact session. Use your [notification preferences](../scheduling/NOTIFICATION-POLICY.md) to explain when you want terminal updates. Disconnecting leaves the session eligible. A recent connection cannot establish that anyone is watching. To check for an update after disconnecting, resume the same ID while its history remains available.
+An interactive connection records that exact session for authenticated resume. With **Terminal updates** on, the session can also receive updates. Check `terminalUpdates` in `jobber status`. To change delivery for all sessions, stop Jobber and choose **Review or change settings** and then **Terminal updates** in setup. Save and restart. For [structured setup](storage.md#review-and-resume-setup), `--remove terminal` disables delivery and `--channel terminal` enables it. Both allow chat. A saved empty connection list keeps delivery off.
+
+Setup alone creates no destination. [Session tests](../tests/terminal-lifecycle.mjs) cover authenticated resume with updates off and rejected delivery. [Installation tests](../tests/install-pty.py) check idle startup and resume from another shell. Use your [notification preferences](../scheduling/NOTIFICATION-POLICY.md) to explain when you want terminal updates. Disconnecting leaves the session eligible. A recent connection cannot establish that anyone is watching. To check for an update after disconnecting, resume the same ID while its history remains available.
 
 Jobber saves the original before delivery. [Eve's literal reply](https://eve.dev/docs/channels/custom#channel-operations-and-session-handles) queues behind busy work without starting a model call. A confirmed result means the selected session recorded the exact text. Human visibility remains unknown. Unconfirmed attempts stay saved while Jobber checks the receipt. An ended session cannot receive a new update. Starting another conversation does not redirect saved messages.
 

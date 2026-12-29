@@ -46,7 +46,7 @@ export async function pickSelection(current, io = {}) {
 
 // Authentication and discovery precede the searchable list, as in Eve's login
 // flow. Manual IDs still need no account request. See docs/model-controls.md.
-export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal, beforeList, memoryProvider, inventory: initialInventory } = {}) {
+export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal, beforeList, memoryProvider, memoryCredential, inventory: initialInventory } = {}) {
   const io = { input, output, signal };
   let signedIn = false;
   if (current) output.write(`Current choice: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
@@ -62,16 +62,17 @@ export async function pickModelChoice(current, { input = process.stdin, output =
     const plan = provider === 'chatgpt';
     const direct = !plan && provider !== 'gateway';
     const base = provider.toUpperCase() + '_BASE_URL';
-    const custom = direct && (!['openai', 'anthropic'].includes(provider) || !publicBase(provider, privateInput(base)));
+    const custom = direct && (memoryProvider && memoryCredential !== provider.toUpperCase() + '_API_KEY' || !['openai', 'anthropic'].includes(provider) || !publicBase(provider, privateInput(base)));
     if (plan) output.write('Listing can renew your login. A completed sign-in survives cancellation. Hindsight signs in separately.\n');
-    if (custom) output.write('Custom ' + base + ' configured. Use an exact model ID. Public discovery is disabled.\n');
+    if (custom && memoryProvider) output.write('Separate memory connection. Use its exact model ID.\n');
+    else if (custom) output.write('Custom ' + base + ' configured. Use an exact model ID. Public discovery is disabled.\n');
     // The picker can open with a key already present. A list request must be
     // deliberate even then, and must never describe a custom endpoint.
     const listSource = plan ? 'account models (may renew login)' : direct
       ? 'models with ' + provider.toUpperCase() + '_API_KEY' : 'models from the public Gateway catalog';
     let refresh = false;
     const sameProvider = provider === current?.provider;
-    let inventory = initialInventory?.provider === provider ? initialInventory : undefined;
+    let inventory = !custom && initialInventory?.provider === provider ? initialInventory : undefined;
     let model;
     while (true) {
       if (refresh) {

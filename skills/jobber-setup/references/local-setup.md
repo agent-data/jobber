@@ -80,7 +80,7 @@ The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For
 | iMessage, RCS or SMS via [Linq](linq.md) | Account key and a private chat choice or personal phone. Use the input names shown per line. |
 | [Telegram](../../../docs/telegram.md) | Bot token and, for an existing webhook, the secret and HTTPS address. Use the names shown per bot. |
 
-Use only reported input names and presence indicators. Never read or forward the values. The shell overrides the private file. Remove the conflicting shell override before replacing a saved value. Check custom destinations privately before approving credential use.
+Use only reported input names and presence indicators. Never read or forward the values. [Saved model and search keys](../../../docs/storage.md#private-input) and their endpoints take precedence over shell values. For other credentials remove any conflicting shell override before replacing a saved value. Check custom destinations privately before approving credential use.
 
 ## Choose memory
 

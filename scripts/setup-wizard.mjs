@@ -6,7 +6,7 @@ import { MultiLinePrompt } from '@clack/core';
 import { confirm, multiselect, password, text } from '@clack/prompts';
 import { approve, approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
-import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, pickModelChoice, tuneSelection } from './model-picker.mjs';
@@ -16,7 +16,7 @@ import { providerKeys } from './setup-credentials.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
-import { finished, guideConnections } from './setup-connections.mjs';
+import { guideConnections } from './setup-connections.mjs';
 import { supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
@@ -155,6 +155,7 @@ function showSummary(view, edits) {
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   if (memory.chatgpt) say('Hindsight requires separate ChatGPT sign-in and plan permission.');
+  say('Keys are stored in plaintext in your private .env.');
   say('Models receive prompts and tool context. Search criteria go to agent-data.');
   say('Startup resumes background work and deliveries. Even quiet checks can cost money.');
 }
@@ -177,19 +178,18 @@ async function finishRunning(result, check, selected, firstStart = false) {
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   const health = ok => ok ? 'ready' : 'unverified';
-  say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +
+  if (result.runtime !== 'ready') say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +
     ' · PostgreSQL ' + health(live.postgres) + ' · Scheduler ' + health(live.scheduler));
   const { timing, nextRun } = live;
   const saved = timing ? ' · ' + (timing.type === 'cron' ? timing.cron : timing.at) + ' (' + (timing.timezone ?? 'UTC') + ')' : '';
   const state = live.heartbeat === 'inactive' ? 'inactive (paused)' : live.heartbeat ?? 'unverified';
-  say('Heartbeat  ' + state + saved + (nextRun ? ' · next scheduled time ' + nextRun : ''));
+  if (result.heartbeatVerified && !live.missingPreferences) say('Heartbeat  ' + state + saved + (nextRun ? '\nNext run   ' + nextRun : ''));
   if (live.missingCredential) say('Restore the private connection.json used to launch Jobber.');
   else if (!result.heartbeatVerified && !live.missingPreferences) say(scheduleWarning + '\n' + ownerCommand(home, 'status'));
   if (live.missingPreferences) say('Heartbeat not created. Restore notification-preferences.md and restart Jobber.');
   if (live.pendingBuild) say('The running build has pending changes. Stop Jobber before rebuilding.');
   showModelIssues(modelReadiness);
-  say('Memory generation, conversation replies and visible updates remain unverified.');
-  for (const item of result.connections) say(connectionSummary(item));
+  for (const item of result.connections) if (item.channel !== 'terminal') say(connectionSummary(item));
   if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
   try { result = await guideConnections(result, check, selected); }
@@ -201,14 +201,10 @@ async function finishRunning(result, check, selected, firstStart = false) {
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
   say('Stop background work with\n' + ownerCommand(home, 'stop'));
   const extra = result.connections.some(item => item.channel !== 'terminal');
-  if (!extra || result.connections.some(item => finished(item, result.live))) {
-    say('When ready, send your first search and ask about one result in the same chat. Models and searches can cost money.');
-    say('Verify a scheduled update separately in the intended chat.');
-  }
   if (result.connections.some(item => item.conversation === 'setup needed'))
     say('To finish a deferred account, stop Jobber and reopen setup. Choose Change settings, then Repair a saved connection.');
   const fresh = 'Open a new chat in a fresh terminal without redirecting input or output.\n' + ownerCommand(home, 'connect');
-  if (!firstStart || extra || live.alreadyRunning || !canOpenTerminal()) return { status: 'ready', next: 'Setup saved. ' + fresh };
+  if (!firstStart || extra || live.alreadyRunning || !canOpenTerminal()) return { status: 'ready', next: fresh };
   say(result.terminalUpdates ? 'This conversation can receive updates.' : 'Terminal updates are off.');
   say('Keep your resume command private. Use /exit to leave Jobber running.');
   say('Open a new conversation with\n' + ownerCommand(home, 'connect'));
@@ -230,16 +226,16 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   async function key(name, replace = false) {
     const service = { OPENAI_API_KEY: 'OpenAI', ANTHROPIC_API_KEY: 'Anthropic',
       AI_GATEWAY_API_KEY: 'Vercel AI Gateway', AGENT_DATA_API_KEY: 'agent-data' }[name];
-    if (service) return accountKey(inputs, name, service, replace);
+    if (service) {
+      if (replace && name === providerKeys[inventory?.provider]) inventory = undefined;
+      return accountKey(inputs, name, service, replace);
+    }
     if (!replace && privateInput(name)?.trim()) return true;
     if (!explainedKeys) {
       say(privateEntry);
       explainedKeys = true;
     }
-    const direct = ['openai', 'anthropic'].find(provider => providerKeys[provider] === name);
-    if (direct && !publicBase(direct, privateInput(direct.toUpperCase() + '_BASE_URL')))
-      say('Use the key for your configured endpoint. Check the destination privately.');
-    else if (Object.hasOwn(credentialHelp, name)) say(credentialHelp[name]);
+
     if (name.startsWith('JOBBER_TELEGRAM_') && name.endsWith('_BOT_TOKEN'))
       say('Open https://t.me/BotFather in Telegram. Send /newbot to create a bot or /token for an existing bot. Paste the token here privately.');
     if (name.startsWith('JOBBER_LINQ_OWNER_PHONE')) say('Enter your own phone number with + and country code.');
@@ -487,12 +483,16 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       showSummary(view, edits);
       if (view.missing.length && view.next !== view.services.issue) say(view.next);
       const memoryStep = view.nextAction === 'memory-model';
+      // A post-install pause is read-only until an answer changes. Saving the
+      // draft also records the memory model shown on this screen.
+      const changed = Object.keys(edits).some(name => !['channel', 'deferredPhones'].includes(name))
+        || edits.channel.length || Object.values(view.credentials).includes('entered');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
       let action = await choose(memoryStep ? 'Memory model' : 'Save and start', [
         ...(canSave && label ? [['apply', label]] : []),
         ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
-        ...(memoryStep ? [['later', 'Finish later']] : []),
+        ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
         ['change', 'Review or change settings'],
         ...(canSave && label && !memoryStep ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
@@ -508,7 +508,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ['model', 'Change provider or model'], ['tune', 'Reasoning and model options'],
         ['channel', 'Change connections'], ['keys', 'Change a private credential'],
         ...(view.connections.some(item => item.channel === 'linq') ? [['features', 'Choose additional software for Linq']] : []),
-        ...(view.connections.some(item => !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
+        ...(view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'],
         ...(view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
@@ -520,7 +520,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'memory-model') {
         const provider = view.memory.provider;
         const picked = await pickModelChoice(undefined, {
-          memoryProvider: provider, inventory, beforeList: name => key(providerKeys[name]),
+          memoryProvider: provider, inventory, memoryCredential: view.memory.credential,
+          beforeList: name => key(providerKeys[name]),
         });
         if (picked) edits['memory-model'] = picked.choice.model;
       }
@@ -544,7 +545,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
-        const retained = view.connections.filter(item => !edits.channel.includes(item.id));
+        const retained = view.connections.filter(item => item.channel !== 'terminal' && !edits.channel.includes(item.id));
         const previous = edits.repair ?? [];
         edits.repair = await ask(multiselect({ output, message: 'Which connections need setup again?',
           options: retained.map(item => ({ value: item.id, label: item.id })), initialValues: edits.repair, required: false }));
@@ -586,7 +587,9 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         return credentials.collect(memory.credential);
       });
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
-      if (result.status === 'memory-model') {
+      // An install-only approval never includes launch, even if a package
+      // repair makes a previously configured model available.
+      if (result.status === 'memory-model' || (result.status === 'prepared' && view.nextAction === 'install')) {
         prepared = true;
         saved = readSettingsFile();
         for (const name of Object.keys(edits)) delete edits[name];
@@ -620,7 +623,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         const pending = await checkMemorySignIn(result, settings().values.hindsight, { interactive: true });
         if (pending) return paused(pending.next, pending.status);
       }
-      const started = await start(current => current.endpoints.every(name => result.endpoints.includes(name)) || confirmEndpoints(current));
+      const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current), result);
       if (!started) return paused('Startup deferred.', 'prepared');
       if (!started.live) return unfinished(started);
       // A saved assistant still needs client-side registration. Use the live

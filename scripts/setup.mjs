@@ -114,7 +114,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   else {
     memory.provider = provider;
     memory.chatgpt = provider.toLowerCase() === 'chatgpt';
-    memory.message = `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
+    memory.model = values.hindsight.model;
+    memory.message = memory.model ? 'Hindsight will check the configured model after installation.' :
+      `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
     if (memory.chatgpt) memory.message += ' ' + memoryPlan;
   }
   // The wizard already covers general access, billing and storage at
@@ -331,8 +333,8 @@ export async function runSetup(operation, values, completed) {
     console.log('Setup preserves existing files. No services or model calls were started.');
     return;
   }
-  const start = async approve => {
-    const review = await inspect({}, privateInputs, { reviewSoftware: false });
+  const start = async (approve, prepared) => {
+    const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
     return confirmation(review, confirmed) ?? startPrepared(review, completed, { interactive: Boolean(approve) });

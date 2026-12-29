@@ -6,7 +6,7 @@ Open the [setup wizard](../README.md#get-started) or return with [`jobber setup`
 
 Jobber explicitly uses [Eve HostSandbox](https://eve.dev/docs/sandbox/host). Anyone who can ask Jobber to work can ask it to use files and run commands beyond its workspace under your account. Installation alone gives an assistant no ongoing access. A client with the shared owner password can inspect Jobber and use owner controls. Removing a registration leaves any copied password valid.
 
-On your first visit, **Terminal** is checked. Press Enter to keep it, or use the arrows to move and Space to toggle each connection. The [check marks](https://bomb.sh/docs/clack/packages/prompts/#multiselect) show what you have selected. Moving the cursor alone leaves them unchanged.
+[Terminal chat](terminal.md#start-or-resume-a-conversation) is built in. Press Enter to skip all optional connections. Use the arrows to move and Space to toggle [check marks](https://bomb.sh/docs/clack/packages/prompts/#multiselect). To edit your selection, choose **Review or change settings** and then **Change connections**. **Terminal updates** has a separate control.
 
 On repeat setup, saved choices stay selected. Use **Add a named account or assistant** for another connection of the same kind. Use short names without private details. Review any removals before saving. Removing a client registration and [withdrawing a host's update destination](../skills/jobber-setup/references/notifications.md#1-establish-the-intended-destination) are separate decisions. Rebuild and restart to activate changes. Check `jobber status` for each connection's conversation, delivery and next action. A working conversation can still lack a receiver for updates.
 
@@ -31,7 +31,7 @@ To return while Jobber runs, reopen setup and approve the live check. This can c
 
 - For [Telegram](telegram.md#set-up-a-local-bot), wait for the selected receiver and pair privately. For [Linq](linq.md#choose-your-direct-chat), check the line and direct chat separately. A paired or bound chat needs no repeat enrollment.
 - For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. Setup cannot verify the client. A caller needs a separate receiver to get updates.
-- If you selected [Terminal](terminal.md#start-or-resume-a-conversation), setup offers it last, even when it is your only selection. **Yes** opens a fresh conversation and registers it for updates. Keep the resume command private. With redirected output, setup gives you a command to use in a fresh terminal. It creates no session.
+- A successful interactive first launch with no extra connections opens one [idle terminal conversation](terminal.md#start-or-resume-a-conversation). When you return to setup, choose additional channels or redirect output, use the printed command to open a conversation yourself. Keep your resume command private.
 
 Conversation and delivery checks can use models and incur charges.
 
@@ -132,7 +132,7 @@ Keep secrets outside source control. Use the [credential prompt](../skills/jobbe
 
 The launcher adds its local address, `127.0.0.1`, to [Node’s proxy exemptions](https://nodejs.org/api/http.html#built-in-proxy-support) for supervisor requests and child processes. This keeps authenticated local calls direct even with an HTTP proxy. The launcher preserves existing exemptions with lowercase `no_proxy` taking precedence. [Eve 1.27’s client](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/client/client.ts#L40-L66) defaults to the process’s fetch unless the caller supplies one.
 
-Jobber resolves supported overrides from the process environment, the home `.env`, `config.json`, and defaults, in that order. Saved [model choices](model-controls.md) belong to JSON. Eve can also load project environment files later. This cannot change the snapshot Jobber already resolved.
+[Saved model and search credentials](storage.md#private-input) keep their matching server. For other settings, Jobber resolves supported overrides from the process environment, the home `.env`, `config.json`, and defaults, in that order. Saved [model choices](model-controls.md) belong to JSON. Eve can also load project environment files later. This cannot change the snapshot Jobber already resolved.
 
 Eve 1.27 retains the [same ordered file loader](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/shared/development-env-files.ts#L7-L33) in its [build](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/cli/commands/build.ts#L40-L46) and [start](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/cli/run.ts#L246-L256) paths; this is source verification, not a repeat of every channel check. There is no credential copier or synchronizer. Directly launching `.output/server/index.mjs` bypasses Eve's loader and is not the documented Jobber launch path. Direct `eve add` also does not run Jobber's home-settings loader; follow native setup's credential locations and prompts.
 

@@ -205,6 +205,15 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     const first = await start(t, built.scheduling.timezone, expected, Boolean(sessionId));
     const denied = await fetch(`${first.eve.url}/eve/v1/info`);
     assert.equal(denied.status, 401, 'Native built routes must not admit anonymous callers.');
+    // A status check must leave an unavailable credential untouched.
+    const connection = join(home, 'connection.json');
+    renameSync(connection, connection + '.held');
+    try {
+      assert.equal(status().dailyWakeUp.code, 'missing_credential');
+      assert.equal(existsSync(connection), false);
+    } finally {
+      renameSync(connection + '.held', connection);
+    }
     const info = JSON.parse(run('remote-info'));
     assert.equal(info.kind, 'eve-agent-info');
     assert.equal(info.mode, 'production');

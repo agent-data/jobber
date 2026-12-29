@@ -71,7 +71,7 @@ The private [Node build](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.m
 
 ### Review and resume setup
 
-At review, choose **Change settings** to edit a choice or **View technical details** to check credential sources, model diagnostics and installation estimates. For notification instructions, choose **Change settings**, then **Heartbeat and notification preferences**.
+Choose **Review or change settings** for the full review, including **Heartbeat and notification preferences**. Use **View technical details** for credential sources, model diagnostics and installation estimates. **Save and finish later** saves your answers and leaves software installation and startup for your return.
 
 To resume, use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
 
@@ -79,13 +79,16 @@ To resume, use the last command printed in your private terminal. It keeps your 
 | --- | --- |
 | Unsaved review | Enter unsaved choices again. A separate account sign-in or renewal can survive cancellation. |
 | Settings saved | Fix the reported problem and reopen setup. A credential or settings write can succeed before workspace creation or downloads fail. Review the saved selection. Repeat unfinished repairs or extra software choices only. |
-| Prepared | Check any remaining account permissions. Approve the build and startup when ready. Press **y** to start. Enter or **n** leaves Jobber stopped. Escape cancels startup and keeps saved settings. |
+| Memory software installed | Check the actual [Hindsight generation model](managed-memory.md#choosing-a-connection). Choose **Change memory model** to edit it, **Finish later** to leave the choice open or **Save and finish later** to save edits. |
+| Prepared | Check remaining account permissions. Choose the action labeled **start Jobber** to build and launch, or defer to leave services stopped. |
 | Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |
 | Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to review locally. Stop Jobber before changing settings. |
 
 Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world), register listeners and resume scheduled checks and deliveries. Providers can charge for them. The [supervisor](../scripts/runtime.mjs) checks Eve, Hindsight, PostgreSQL and the scheduler. Its live [heartbeat check](../scheduling/DAILY-WAKE-UP.md) matches the saved identity and reports timing. A paused or removed heartbeat can coexist with running services. The next scheduled time is an estimate. [Test a conversation](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) and [verify an update in its destination](channels.md#check-each-connection) separately.
 
-The [wizard](../scripts/setup-wizard.mjs) keeps messages on the [prompt stream](https://clig.dev/#the-basics) even when output is redirected. Its [startup confirmation](https://bomb.sh/docs/clack/packages/prompts/#confirmation) defaults to No. The [installer](../setup.sh) handles recovery until [Bash exec](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html#index-exec) hands control to Jobber. Closing or killing a process can interrupt the final message.
+The [wizard](../scripts/setup-wizard.mjs) keeps messages on the [prompt stream](https://clig.dev/#the-basics). The [highlighted choice](https://bomb.sh/docs/clack/packages/prompts/#select) applies when you press Enter. A combined action authorizes the displayed work, including launch. **Save and install** alone always returns to setup. The [installer](../setup.sh) handles recovery until [Bash exec](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html#index-exec) hands control to Jobber. Closing or killing a process can interrupt the final message.
+
+Setup uses the final launch check for its summary. If only the heartbeat read is uncertain, setup warns that it may still run and omits the next time. Check `jobber status`. Missing instructions, denied access and unhealthy services have separate recovery steps. Restore the launch credential if Eve refuses access. Status leaves a missing `connection.json` untouched. The [terminal client](terminal.md#start-or-resume-a-conversation) independently checks live access before opening a session.
 
 #### Structured review
 
@@ -132,6 +135,10 @@ The [pg0 package on PyPI](https://pypi.org/project/pg0-embedded/0.18.1/#files) a
 ### Private input
 
 Enter credentials in a terminal you control. [Clack’s password prompt](https://bomb.sh/docs/clack/packages/prompts/#password-input) masks input but can reveal its length. A terminal controller can still read your keystrokes. For private automation, `--stdin` accepts one redirected line, like [GitHub CLI](https://cli.github.com/manual/gh_auth_login). The file remains plaintext.
+
+**Account selection.** [Jobber’s settings loader](../scripts/settings.mjs) resolves saved OpenAI, Anthropic, Vercel AI Gateway and agent-data keys before shell keys. The selected key keeps its matching endpoint, including an implicit standard endpoint. A new shell cannot redirect an existing private key. When the wizard offers a shell key, accepting imports it on save. Declining lets you enter a different key. Other shell settings still take precedence over the file. [Setup tests](../tests/setup-entry.test.mjs) exercise conflicting shell keys and servers.
+
+**Search access.** Submitting an agent-data key to the wizard makes one [basic account request](https://docs.agent-data.dev/usage/#check-usage) to the standard service. The installed SDK 0.3.0 provides [authenticated transport](https://github.com/agent-data/agent-data-js/blob/382a5b1b7d47674ab537a57cbaaa35b7f32c4972/components/sdk/src/transport.ts#L13-L25) for searches and lacks this operation. The [wizard](../scripts/setup-account.mjs) uses a [ten-second timeout](https://nodejs.org/api/globals.html#static-method-abortsignaltimeoutdelay) and [rejects redirects](https://developer.mozilla.org/en-US/docs/Web/API/Response/redirected#disallowing_redirects). You can retry, replace the key or continue unchecked if verification is inconclusive. A rejected key needs correction or retry. Custom servers skip verification. Review, saving and opening an idle chat send no search request. Account acceptance leaves search results and billing unverified.
 
 [Setup](../scripts/setup-credentials.mjs) checks the [file type, owner and permissions](https://nodejs.org/api/fs.html#fslstatsyncpath-options) of the home and credential file. Use a private directory (700) and regular file (600). Setup rejects conflicting edits and compares all [parsed values](https://nodejs.org/api/util.html#utilparseenvcontent) before replacement. It [creates an exclusive sibling](https://nodejs.org/api/fs.html#file-system-flags), [flushes the file](https://nodejs.org/api/fs.html#fswritefilesyncfile-data-options) and [renames it in place](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/rename.2.html). Readers see a complete file. A power loss can still interrupt directory updates.
 

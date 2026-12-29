@@ -1,17 +1,12 @@
 import { confirm } from '@clack/prompts';
-import { privateInput } from '../models/direct-endpoints.mjs';
-import { envPath } from './settings.mjs';
+import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { connectionBases, envPath } from './settings.mjs';
 import { credentialHelp } from './setup-guidance.mjs';
 import { ask, cancel, choose, output, say } from './setup-prompts.mjs';
 
 // The SDK owns searches. 0.3.0 has no basic account method. Only the
 // documented service has this contract. See docs/storage.md#private-input.
 async function checkSearchKey() {
-  const base = process.env.AGENT_DATA_BASE_URL;
-  if (base && base.replace(/\/$/, '') !== 'https://agent-data.motie.dev') {
-    say('Custom agent-data server. Access remains unchecked.');
-    return;
-  }
   for (;;) {
     say('Checking agent-data access…');
     let rejected = false;
@@ -47,15 +42,20 @@ export async function accountKey(inputs, name, service, replace = false) {
   if (!replace && (source === 'file' || source === 'entered')) return;
   const search = name === 'AGENT_DATA_API_KEY';
   const label = service + ' API key';
-  if (search) say('agent-data');
-  say('Jobber will save it in ' + envPath + '. Keys are stored in plaintext.');
-  if (search) say('Press Enter to check access with agent-data. No search will run.');
+  const base = connectionBases[name];
+  const address = base && privateInput(base);
+  const custom = address && (search ? address.replace(/\/$/, '') !== 'https://agent-data.motie.dev'
+    : !publicBase(name.split('_')[0].toLowerCase(), address));
+  if (!search || source === 'environment')
+    say('Jobber saves keys in plaintext in ' + envPath + '.');
+  if (custom) say('Use a key for the server in ' + base + '. Check it privately. Jobber saves this address with the key.');
   for (;;) {
     const reuse = !replace && source === 'environment' && privateInput(name)?.trim() &&
       await ask(confirm({ output, message: 'Use your existing ' + label + '? [Y/n]', initialValue: true }));
-    if (!reuse) say(credentialHelp[name]);
+    if (!custom && !reuse) say(credentialHelp[name]);
     if (!await inputs.collect(name, { wizard: true, message: label, reuse, replace: true })) throw cancel;
-    if (!search || await checkSearchKey() !== 'replace') return;
+    if (search && custom) say('Custom agent-data server. Access remains unchecked.');
+    if (!search || custom || await checkSearchKey() !== 'replace') return;
     replace = true;
   }
 }

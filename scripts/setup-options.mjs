@@ -136,7 +136,7 @@ export async function setupCommand(args) {
       result = await runSetup(operation, values, completed);
     }
     if (operation === 'wizard' || operation === 'software-picker') {
-      if (completed.length) console.error('Completed steps  ' + completed.join(', '));
+      if (operation === 'software-picker' && completed.length) console.error('Completed steps  ' + completed.join(', '));
       console.error(result.next);
       if (['cancelled', 'needs-memory-login', 'incomplete'].includes(result.status)) process.exitCode = 1;
     }

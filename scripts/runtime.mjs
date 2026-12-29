@@ -40,7 +40,12 @@ function authorization(password = credentials().password) { return `Basic ${Buff
 async function dailyWakeUp(url, method, auth) {
   const endpoint = new URL('/eve/v1/schedules/daily-wake-up', url);
   const response = await fetch(endpoint, { method, redirect: 'error', headers: { Authorization: auth } });
-  if (!response.ok) throw new Error(`Wake-up ${method === 'POST' ? 'initialization' : 'read'} failed: HTTP ${response.status}. Inspect the Eve log.`);
+  if (!response.ok) {
+    await response.body?.cancel();
+    const error = new Error(`Wake-up ${method === 'POST' ? 'initialization' : 'read'} failed: HTTP ${response.status}. Inspect the Eve log.`);
+    error.httpStatus = response.status;
+    throw error;
+  }
   const result = await response.json();
   if (result.outcome !== 'completed') throw new Error(`Wake-up operation ${result.outcome}: ${JSON.stringify(result.error ?? result.reason)}. Inspect the Eve log.`);
   return result.output;
@@ -188,7 +193,9 @@ export async function status(auth) {
       if (!expectedId || (wakeUp.schedule?.scheduleId ?? wakeUp.removedScheduleId) !== expectedId || wakeUp.name !== startupWakeUp.name)
         wakeUp = { status: 'unverified', reason: 'The live heartbeat could not be matched to the startup identity.' };
     } catch (error) {
-      wakeUp = { status: 'unverified', reason: error.message };
+      wakeUp = error.httpStatus === 401 || error.httpStatus === 403
+        ? { status: 'unverified', code: 'missing_credential', reason: 'Eve denied access. Restore the private connection.json used to launch Jobber.' }
+        : { status: 'unverified', reason: error.message };
     }
   }
   const state = receipt.state === 'ready' && eve.healthy && hindsight.healthy && postgresRunning && schedulerRunning &&
