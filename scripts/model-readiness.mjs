@@ -83,11 +83,10 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
   }
 }
 
-export function conversationNext({ modelReadiness, connections }) {
+export function conversationNext({ modelReadiness }) {
   if (modelReadiness?.main.status === 'blocked')
     return 'Repair the conversation model before asking Jobber for an answer.';
-  if (connections.some(item => item.channel === 'terminal'))
-    return `Run ${command('connect')} to start a terminal conversation.`;
+  return `Run ${command('connect')} to start a terminal conversation.`;
 }
 
 export function showModelReadiness(report) {

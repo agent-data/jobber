@@ -9,9 +9,9 @@ export const credentialHelp = {
   OPENAI_API_KEY: 'OpenAI API billing is separate from ChatGPT. Get a key at https://platform.openai.com/api-keys',
   ANTHROPIC_API_KEY: 'Anthropic API usage is billed separately. Get a key at https://platform.claude.com/docs/en/get-api-key',
   AI_GATEWAY_API_KEY: 'Vercel AI Gateway uses credits. Get a key at https://vercel.com/docs/ai-gateway/authentication-and-byok#set-up-an-api-key',
-  AGENT_DATA_API_KEY: 'Searches send criteria to agent-data and can incur charges. Get your search key at https://agent-data.motie.dev/',
+  AGENT_DATA_API_KEY: 'Get your API key at https://agent-data.motie.dev/settings/account#api-key',
 };
-export const privateEntry = 'Enter keys only in your own private terminal. Jobber saves them as plaintext in .env. Shell values take precedence.';
+export const privateEntry = 'Enter keys only in your own private terminal. Jobber saves them as plaintext in your private .env.';
 
 // Authenticated startup initializes the heartbeat. Live status verifies the saved schedule.
 // See ../scheduling/DAILY-WAKE-UP.md and ../docs/heartbeat-costs.md.

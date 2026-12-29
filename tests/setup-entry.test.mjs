@@ -128,7 +128,7 @@ test('closed setup points to one read-only review, even after a partial save', (
     assert.equal(reviewed.status, 0, reviewed.stderr);
     return JSON.parse(reviewed.stdout);
   };
-  assert.deepEqual(recover().missing, ['provider', 'model', 'channel']);
+  assert.deepEqual(recover().missing, ['provider', 'model']);
   assert.equal(existsSync(home), false);
   const save = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' });
   assert.equal(save.setup('--provider', 'openai', '--model', 'gpt-4.1-mini').status, 0);
@@ -354,4 +354,36 @@ test('a private check can review selected features alone before any settings, mo
   const help = JSON.parse(setup('--json', '--help').stdout);
   for (const feature of review.featureChoices) assert.ok(help.options['--feature'].includes(feature.id));
   assert.ok(help.options['--software-only']);
+});
+
+test('a saved standard connection survives a different key and server in the next shell', () => {
+  const { home, setup } = installation();
+  const names = ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY'];
+  for (const name of names) {
+    const entry = spawnSync(process.execPath, ['scripts/jobber.mjs', 'setup', '--credential', name, '--stdin'],
+      { input: 'local input', env: { HOME: home, PATH: process.env.PATH, JOBBER_HOME: home } });
+    assert.equal(entry.status, 0);
+  }
+  const conflict = installation({ JOBBER_HOME: home, OPENAI_API_KEY: 'other input', OPENAI_BASE_URL: 'http://127.0.0.1:1',
+    AGENT_DATA_API_KEY: 'other input', AGENT_DATA_BASE_URL: 'http://127.0.0.1:1' });
+  for (const check of [setup, conflict.setup]) {
+    const result = check('--json', '--provider', 'openai', '--model', 'gpt-4.1');
+    assert.equal(result.status, 0, result.stderr);
+    const review = JSON.parse(result.stdout);
+    for (const name of names) assert.equal(review.credentials[name], 'file');
+    assert.deepEqual(review.endpoints, []);
+    assert.doesNotMatch(result.stdout + result.stderr, /local input|other input/);
+  }
+});
+
+test('fresh setup can skip all extras, check search access once and return before downloads', t => {
+  const { env, home, setup } = installation({ TERM: 'xterm-256color' });
+  const initial = JSON.parse(setup('--json').stdout);
+  if (initial.services.memoryIssue) return t.skip(initial.services.memoryIssue);
+  walkthrough(t, env, 'first');
+  const review = JSON.parse(setup('--json').stdout);
+  assert.deepEqual(review.missing, []);
+  assert.equal(review.terminalUpdates, true);
+  assert.equal(review.nextAction, 'install');
+  for (const name of ['runtime.json', 'connection.json', 'hindsight']) assert.equal(existsSync(join(home, name)), false);
 });

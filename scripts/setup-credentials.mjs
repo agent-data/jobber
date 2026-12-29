@@ -2,7 +2,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
@@ -70,13 +70,13 @@ function assign(source, name, value) {
 
 export function privateInputs() {
   checkHome();
-  const original = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+  let original = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
   // The wizard makes drafts visible to local configuration checks. Dropping
   // a draft must also restore the value those checks used before editing.
   const pending = new Map();
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
-    async collect(name, { stdin = false, replace = false } = {}) {
+    async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
       if (issue) throw new Error(issue);
       // Only named inputs from a selected receiver may extend the private prompt.
@@ -84,12 +84,12 @@ export function privateInputs() {
       if (!fields.has(name) && !linqCredential(name) && !/^JOBBER_TELEGRAM_(?:[A-Z0-9_]+_)?(?:BOT_TOKEN|WEBHOOK_SECRET|WEBHOOK_URL)$/.test(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
           !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
         throw new Error('Choose a supported private input from setup’s credentials. Follow manualInputs at their original source.');
-      if (fromShell(name)) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
+      if (fromShell(name) && !(wizard && Object.hasOwn(connectionBases, name))) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
       if (!replace && privateInput(name)?.trim()) throw new Error(`${name} is already saved. Use --replace to change it.`);
       if (stdin ? process.stdin.isTTY : !(process.stdin.isTTY && process.stderr.isTTY))
         throw new Error('Run this in your own terminal, or use --stdin with a private single-line file.');
-      const value = stdin ? readFileSync(0, 'utf8').replace(/\r?\n$/, '') : await password({
-        message: name, output: process.stderr, validate: text => text?.trim() ? undefined : 'Enter a value or press Escape to cancel.',
+      const value = reuse ? privateInput(name) : stdin ? readFileSync(0, 'utf8').replace(/\r?\n$/, '') : await password({
+        message, output: process.stderr, validate: text => text?.trim() ? undefined : 'Enter a value or press Escape to cancel.',
       });
       if (isCancel(value)) return false;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
@@ -111,7 +111,11 @@ export function privateInputs() {
       requirePrivateHome();
       const changed = names.filter(name => pending.has(name));
       if (!changed.length) return [];
-      const candidate = changed.reduce((source, name) => assign(source, name, pending.get(name).value), original);
+      const candidate = changed.reduce((source, name) => {
+        const base = connectionBases[name];
+        if (base && fromShell(base) && privateInput(base)) source = assign(source, base, privateInput(base));
+        return assign(source, name, pending.get(name).value);
+      }, original);
       // Exclusive sibling creation serializes Jobber writers. A competing edit
       // or interrupted write remains available for the owner to inspect.
       const lock = envPath + '.update';
@@ -130,6 +134,8 @@ export function privateInputs() {
         checkPrivate(lock);
         renameSync(lock, envPath);
         renamed = true;
+        original = candidate;
+        for (const name of changed) pending.delete(name);
         return changed;
       } finally {
         closeSync(fd);

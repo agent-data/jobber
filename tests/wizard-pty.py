@@ -65,9 +65,35 @@ def cancel_at(steps, *args, env=None):
     return prompt
 
 
+# Node's built-in proxy keeps the account check and any accidental discovery
+# away from providers. A refused loopback connection returns no invented data.
+# https://nodejs.org/api/http.html#built-in-proxy-support
+os.environ.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
+                  HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
 down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
+if sys.argv[1:] == ["first"]:
+    opened = [(b"Choose a model provider", b"1\r"),
+              (b"Back to providers", down + b"\r"), (b"Exact model ID", b"gpt-4.1\r"),
+              (b"OpenAI API key", b"local input\r"), (b"Select channels to set up", b"\r"),
+              (b"agent-data API key", b"local input\r"),
+              (b"Continue unchecked", down + b"\r"), (b"Memory service", b"\r")]
+    _, result = wizard(opened + [(b"Save and finish later", down * 2 + b"\r")], exit_code=0)
+    assert result.count(b"Checking agent-data access") == 1
+    assert b"settings/account#api-key" in result and b"four hours" in result
+    assert b"Settings saved" in result and b"Building Jobber" not in result
+    assert b"Review your choices" not in result and checked + b"Terminal" not in result
+    _, resumed = wizard([(b"Save and install", b"\x1b")])
+    for prompt in (b"Select channels to set up", b"API key", b"Checking agent-data access", b"Building Jobber"):
+        assert prompt not in resumed, prompt
+    sys.exit(0)
+
+if sys.argv[1:] == ["chat"]:
+    _, opened = wizard([(b"end a message", b"/exit\r")], command=["node", "scripts/jobber.mjs", "connect"],
+                       exit_code=0, chat=True)
+    assert opened.count(b"Jobber session ") == 1 and b"No model input recorded" in opened
+    sys.exit(0)
 if sys.argv[1:] == ["running"]:
     current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
     accounts = [item for item in current["connections"] if item["channel"] != "terminal"]
@@ -83,16 +109,9 @@ if sys.argv[1:] == ["running"]:
     assert b"first search" in result and b"scheduled update" in result
     assert b"Jobber session " not in result
 
-    live = check + later
-    _, declined = wizard(live + [(b"Open Terminal now?", b"\r")], exit_code=0, chat=True)
-    assert b"Jobber session " not in declined and b"registers" in declined
-    # The cursor highlights the first letter of Eve's “Send a message” prompt.
-    _, opened = wizard(live + [(b"Open Terminal now?", b"y"), (b"end a message", b"/exit\r")],
-                       exit_code=0, chat=True)
-    assert opened.count(b"Jobber session ") == 1 and b"No model input recorded" in opened
-    session_id = opened.split(b"Jobber session ", 1)[1].split()[0]
-    assert b"--session " + session_id in opened.rpartition(b"/exit")[2]
-    assert b"remains running" in opened
+    _, reopened = wizard(check + later, exit_code=0, chat=True)
+    assert b"Jobber session " not in reopened and b"Open Terminal now?" not in reopened
+    assert b"fresh terminal" in reopened
 
     for index, item in enumerate(accounts):
         if item["channel"] not in ("telegram", "linq"):

@@ -8,10 +8,10 @@ import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 // https://eve.dev/docs/channels#where-channels-live and https://eve.dev/docs/install-integrations
 const choices = [
   { channel: 'terminal', label: 'Terminal', prerequisite: 'Use a shell on this computer. Start or resume a session to receive updates.' },
-  { channel: 'linq', label: 'Linq (iMessage, RCS or SMS as available)', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
+  { channel: 'linq', label: 'iMessage, RCS or SMS via Linq', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
   { channel: 'telegram', label: 'Telegram', prerequisite: 'Get a bot token from BotFather and pair your private chat.' },
-  { channel: 'mcp', label: 'Trusted assistant via MCP', prerequisite: 'Use a local Streamable HTTP client with Basic authentication.' },
-  { channel: 'a2a', label: 'Trusted assistant via A2A', prerequisite: 'Use a local A2A 1.0 client with JSON-RPC and Basic authentication.' },
+  { channel: 'mcp', label: 'AI assistant via MCP (OpenClaw, Hermes, …)', prerequisite: 'Use a local Streamable HTTP client with Basic authentication.' },
+  { channel: 'a2a', label: 'AI assistant via A2A (Agent2Agent)', prerequisite: 'Use a local A2A 1.0 client with JSON-RPC and Basic authentication.' },
 ];
 
 // https://eve.dev/docs/sandbox/host
@@ -199,5 +199,5 @@ export function connectionReview(settings, runtime, retained) {
     const targets = byConnection.get(entry.id);
     if (targets) entry.delivery = targets.map(item => item.delivery).join(', ');
   }
-  return { choices, connections, destinations, notices: [callerAccess, ...assistantNotices] };
+  return { choices, connections, destinations, terminalUpdates: connections.some(item => item.channel === 'terminal'), notices: [callerAccess, ...assistantNotices] };
 }

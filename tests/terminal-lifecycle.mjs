@@ -65,7 +65,7 @@ test('the local terminal creates and reopens only its own active idle Eve sessio
   t.diagnostic(JSON.stringify({ id, next, eventsBeforeEnd: 0, destinations: destinations.length }));
 });
 
-test('a deselected terminal cannot establish a new update session with the local password', async t => {
+test('withdrawing terminal updates preserves authenticated chat and resume', async t => {
   const database = process.env.PROBE_DATABASE_URL;
   assert.ok(database, 'Set PROBE_DATABASE_URL to an empty disposable PostgreSQL database.');
   await prepareScheduler(database);
@@ -80,5 +80,12 @@ test('a deselected terminal cannot establish a new update session with the local
   const response = await fetch(url + '/eve/v1/terminal/session', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: '{}',
   });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 200);
+  const { id } = await response.json();
+  const resumed = await fetch(url + '/eve/v1/terminal/session', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: JSON.stringify({ sessionId: id }),
+  });
+  assert.equal((await resumed.json()).id, id);
+  const denied = await fetch(url + '/eve/v1/terminal/deliver', { method: 'POST', headers: { authorization } });
+  assert.equal(denied.status, 403);
 });

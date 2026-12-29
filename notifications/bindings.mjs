@@ -68,8 +68,9 @@ export function destinationBindings(pool) {
     async endTerminal(sessionId) {
       await pool.query('UPDATE jobber_notification.terminal_sessions SET ended=true WHERE session_id=$1', [sessionId]);
     },
-    async terminal(destination, authority) {
-      if (destination.ownerId !== authority.terminalOwner) return null;
+    // Callers supply the authenticated owner for chat. Delivery must also
+    // match the installation's current notification grant (see below).
+    async terminal(destination) {
       const { rows } = await pool.query(`SELECT ended FROM jobber_notification.terminal_sessions
         WHERE destination_ref=$1 AND owner_id=$2 AND session_id=$3`, [destinationReference(destination),destination.ownerId,destination.sessionId]);
       return rows[0] ?? null;
@@ -176,7 +177,7 @@ export function destinationBindings(pool) {
         return paired.destination;
       }
       if (destination?.kind === 'terminal') {
-        const bound = await this.terminal(destination, authority);
+        const bound = destination.ownerId === authority.terminalOwner && await this.terminal(destination);
         if (!bound || bound.ended) throw new Error('This terminal session has ended or is unavailable. The original remains saved.');
         return destination;
       }

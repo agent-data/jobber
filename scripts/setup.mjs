@@ -60,7 +60,6 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (!options.provider) missing.push('provider');
     if (!options.model) missing.push('model');
   }
-  if (!connections.length && !saved.connections && !options.remove) missing.push('channel');
   const runtime = recordedState();
   const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
   const candidate = setupCandidate(saved, main, options);
@@ -69,7 +68,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const address = new URL(values.hindsight.url);
   for (const [option, path, actual] of [
     ['memory', 'hindsight.mode', values.hindsight.mode], ['memory-url', 'hindsight.url', values.hindsight.url],
-    ['memory-provider', 'hindsight.provider', values.hindsight.provider], ['timezone', 'scheduling.timezone', values.scheduling.timezone],
+    ['memory-provider', 'hindsight.provider', values.hindsight.provider], ['memory-model', 'hindsight.model', values.hindsight.model], ['timezone', 'scheduling.timezone', values.scheduling.timezone],
   ]) if (options[option] && options[option] !== actual) {
     if (option === 'memory-url' && URL.parse(options[option])?.href === address.href) continue;
     throw new Error(`${sources[path]} overrides --${option}. Update that setting before changing it here.`);
@@ -82,7 +81,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     ? softwareReview({ feature: options.feature, connections: overview.connections, selected, install: services.install })
     : { downloads: services.install };
   const result = { ...overview, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
-    channel, runtime, runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
+    channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
     if (options.provider === 'chatgpt') result.notices.push(chatGptSetup);
@@ -195,6 +194,12 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     else if (endpoints.length)
       next = `Check ${endpoints.join(', ')} privately. Include --accept-endpoints separately when you approve --apply and --start.`;
   }
+  // Derive the next action from this host, not from a wizard progress flag.
+  if (!missing.length && !services.issue) {
+    result.nextAction = runtime !== 'stopped' ? 'review'
+      : plan.downloads.length ? (services.managed && !memory.model ? 'install' : 'install-start')
+      : services.managed && saved.models?.main && !saved.hindsight?.model ? 'memory-model' : 'start';
+  }
   return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
@@ -219,6 +224,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     if (completed.includes('settings')) error.resume = reviewCommand + pendingChoices(phones, options.feature);
     throw error;
   }
+  if (options.defer) return { ...review, status: 'deferred' };
   if (!options.json) console.error('Settings saved. Checking selected services and software…');
   const issues = await prepareTelegram(options, completed);
   function telegramStatus(value) {
@@ -262,7 +268,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     }
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
-    if (services.install.length) setup(undefined, {}, review.memory);
+    if (services.install.length && options.json) setup(undefined, {}, review.memory);
   }
   if (preparingPhone) {
     const accounts = new Map();
@@ -282,6 +288,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     const pending = await checkMemorySignIn(review, settings().values.hindsight);
     if (pending) return pending;
   }
+  if (!options.json && review.nextAction === 'memory-model' && !options['memory-model'])
+    return { ...review, status: 'memory-model' };
   return { ...review, status: 'prepared', next: startInstructions(review) };
 }
 
@@ -335,7 +343,7 @@ export async function runSetup(operation, values, completed) {
     return;
   }
   if (operation === 'credential') {
-    if (!values.stdin) console.error('Use your own terminal. Jobber masks input and stores it as plaintext in your private .env file. Shell values take precedence.');
+    if (!values.stdin) console.error('Use your own terminal. Jobber masks input and stores it as plaintext in your private .env file. Saved model and agent-data keys take precedence.');
     if (!await privateInputs.collect(values.credential, values)) throw new Error('Cancelled. No credentials changed.');
     console.log(JSON.stringify({ saved: privateInputs.save([values.credential]), next: 'Repeat the review with your previous choices. To review saved settings, run\n' + reviewCommand }));
     return;

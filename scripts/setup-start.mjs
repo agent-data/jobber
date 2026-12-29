@@ -9,6 +9,7 @@ import { softwareAdvice } from './optional-software.mjs';
 import { checkMemorySignIn } from './setup-memory.mjs';
 import { fromShell, home, settings } from './settings.mjs';
 
+export const scheduleWarning = 'Couldn’t confirm the heartbeat schedule. It may still run.';
 const app = resolve(import.meta.dirname, '..');
 
 // Let each ordinary command load the saved private file afresh. Forwarding its
@@ -16,7 +17,7 @@ const app = resolve(import.meta.dirname, '..');
 // Capture native banners separately from the machine-readable setup result.
 function launch(operation, stdio) {
   const env = Object.fromEntries(Object.entries({ ...process.env, ...openAIEnvironment() }).filter(([key]) => fromShell(key)));
-  return spawnSync(process.execPath, ['scripts/jobber.mjs', operation], { cwd: app, env, stdio, encoding: 'utf8' });
+  return spawnSync(process.execPath, ['scripts/jobber.mjs', operation, ...(operation === 'start' ? ['--json'] : [])], { cwd: app, env, stdio, encoding: 'utf8' });
 }
 
 // The ordinary client needs actual terminal streams. Wait for /exit without
@@ -68,9 +69,9 @@ export async function startPrepared(review, completed, { interactive = false } =
   completed.push('build');
   console.error('Starting Jobber and checking the services…');
   try {
-    run('start');
+    const current = JSON.parse(run('start'));
     completed.push('start');
-    return runningSetup(review, { interactive });
+    return runningSetup(review, { interactive, current });
   } catch (error) {
     // The successful build can differ from the review. Child output is
     // private, so preserve the new model check even if a service failed.
@@ -81,26 +82,25 @@ export async function startPrepared(review, completed, { interactive = false } =
 
 // Only an approved live check or startup reaches this path. Keep the raw
 // receipt and the heartbeat payload private. See docs/storage.md#review-and-resume-setup.
-export function runningSetup(review, { interactive = true } = {}) {
-  const current = JSON.parse(run('status'));
-  const checked = { ...review, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
+export function runningSetup(review, { interactive = true, current = JSON.parse(run('status')) } = {}) {
+  const checked = { ...review, terminalUpdates: current.terminalUpdates, modelReadiness: current.modelReadiness, connections: current.connections, destinations: current.destinations, runtime: current.state, runtimeSource: 'live status', heartbeatVerified: Boolean(current.dailyWakeUp && current.dailyWakeUp.status !== 'unverified') };
   if (interactive) {
     const wake = current.dailyWakeUp;
     checked.live = {
       eve: current.eve?.healthy, hindsight: current.hindsight?.healthy, postgres: current.postgres?.running,
       scheduler: current.scheduler?.running && current.scheduler.lifecycle?.state === 'ready',
-      pendingBuild: current.pendingBuild, heartbeat: wake?.status, missingPreferences: wake?.code === 'missing_preferences',
+      alreadyRunning: current.alreadyRunning, pendingBuild: current.pendingBuild, missingCredential: wake?.code === 'missing_credential', heartbeat: wake?.status, missingPreferences: wake?.code === 'missing_preferences',
       origin: current.eve?.url, startedAt: current.startedAt, telegram: current.telegram,
       linq: current.linqStatus, linqStatusIssue: current.linqStatusIssue,
       timing: wake?.schedule?.expression, nextRun: wake?.nextRun,
     };
   }
   const withRepairs = message => [message, softwareAdvice(current)].filter(Boolean).join('\n');
-  if (current.dailyWakeUp?.code === 'missing_preferences')
+  if (['missing_preferences', 'missing_credential'].includes(current.dailyWakeUp?.code))
     return { ...checked, status: 'incomplete', next: withRepairs(current.dailyWakeUp.reason) };
   if (current.state !== 'ready' || !current.eve?.healthy || !current.hindsight?.healthy ||
-      !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !checked.heartbeatVerified)
+      !current.postgres?.running || !current.scheduler?.running || current.pendingBuild || !current.dailyWakeUp)
     return { ...checked, status: 'incomplete', next: withRepairs(`Check ${command('status')} for service health and schedule identity. Stop the instance before rebuilding.`) };
-  return { ...checked, status: 'ready', next: withRepairs([conversationNext(current),
+  return { ...checked, status: 'ready', next: withRepairs([checked.heartbeatVerified ? '' : scheduleWarning, conversationNext(current),
     `Check each connection in ${command('status')}. Use ${command('stop')} to stop background work.`].filter(Boolean).join(' ')) };
 }

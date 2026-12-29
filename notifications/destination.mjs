@@ -214,6 +214,8 @@ export function runtimeNotifications() {
   const value = process.env.JOBBER_NOTIFICATIONS_CONFIG;
   if (!value) throw new Error('JOBBER_NOTIFICATIONS_CONFIG is missing. Start Jobber through its normal runtime.');
   const settings = JSON.parse(value);
+  // Older installations withdrew terminal updates by removing this entry.
+  // Keep that choice independent of authenticated access to local chat.
   const terminal = !settings.connections || settings.connections.some(item => item.channel === 'terminal');
   return { ...notificationSettings(settings), connections: settings.connections,
     terminalOwner: terminal && process.env.JOBBER_CONNECTION_PASSWORD ? terminalOwner : null,

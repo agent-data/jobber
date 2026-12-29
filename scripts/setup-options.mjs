@@ -11,7 +11,7 @@ export const modelOptions = { provider: string, model: string, reasoning: string
 const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOptions,
   channel: repeated, feature: repeated, 'software-only': flag, remove: repeated, repair: repeated, 'remove-destination': repeated,
   'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
-  memory: string, 'memory-url': string, 'memory-provider': string, 'memory-login': flag, timezone: string,
+  memory: string, 'memory-url': string, 'memory-provider': string, 'memory-model': string, 'memory-login': flag, timezone: string,
   credential: string, stdin: flag, replace: flag, apply: flag, install: flag, start: flag, 'accept-endpoints': flag };
 
 const descriptions = {
@@ -33,6 +33,7 @@ const descriptions = {
   pair: 'After startup, pair one Telegram connection ID privately. Use this option alone.',
   memory: 'Required Hindsight service (managed or external).',
   'memory-url': 'Hindsight API URL without credentials.',
+  'memory-model': 'Exact generation model for the managed Hindsight provider.',
   'memory-provider': 'Managed generator (chatgpt, openai, anthropic or another installed Hindsight provider).',
   'memory-login': 'Check Hindsight ChatGPT sign-in and plan permission, then offer login. Use alone in a private terminal after preparation.',
   timezone: 'IANA time zone for scheduling.',

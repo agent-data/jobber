@@ -46,23 +46,23 @@ export async function pickSelection(current, io = {}) {
 
 // Authentication and discovery precede the searchable list, as in Eve's login
 // flow. Manual IDs still need no account request. See docs/model-controls.md.
-export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal, beforeList } = {}) {
+export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal, beforeList, memoryProvider, inventory: initialInventory } = {}) {
   const io = { input, output, signal };
   let signedIn = false;
   if (current) output.write(`Current choice: ${current.provider} / ${current.model} (${current.reasoning}).\n`);
   while (true) {
     const providers = [
-      ['openai', 'OpenAI (direct API)'], ['anthropic', 'Anthropic (direct API)'],
-      ['gateway', 'Vercel AI Gateway (credits)'], ['chatgpt', 'ChatGPT (eligible plan, separate from API billing)'],
+      ['openai', 'OpenAI · API key for account models'], ['anthropic', 'Anthropic · API key for account models'],
+      ['gateway', 'Vercel AI Gateway · browse public models, use credits'], ['chatgpt', 'ChatGPT · sign in with an eligible plan'],
     ];
-    const provider = current ? await select({ ...io, message: 'Provider connection', initialValue: current.provider,
+    const provider = memoryProvider ?? (current ? await select({ ...io, message: 'Provider connection', initialValue: current.provider,
       options: providers.map(([value, label]) => ({ value, label })) })
-      : await chooseProvider('Provider connection', providers, io);
+      : await chooseProvider(beforeList ? 'Choose a model provider' : 'Provider connection', providers, io));
     if (isCancel(provider)) return null;
     const plan = provider === 'chatgpt';
     const direct = !plan && provider !== 'gateway';
     const base = provider.toUpperCase() + '_BASE_URL';
-    const custom = direct && !publicBase(provider, privateInput(base));
+    const custom = direct && (!['openai', 'anthropic'].includes(provider) || !publicBase(provider, privateInput(base)));
     if (plan) output.write('Listing can renew your login. A completed sign-in survives cancellation. Hindsight signs in separately.\n');
     if (custom) output.write('Custom ' + base + ' configured. Use an exact model ID. Public discovery is disabled.\n');
     // The picker can open with a key already present. A list request must be
@@ -71,7 +71,7 @@ export async function pickModelChoice(current, { input = process.stdin, output =
       ? 'models with ' + provider.toUpperCase() + '_API_KEY' : 'models from the public Gateway catalog';
     let refresh = false;
     const sameProvider = provider === current?.provider;
-    let inventory;
+    let inventory = initialInventory?.provider === provider ? initialInventory : undefined;
     let model;
     while (true) {
       if (refresh) {
@@ -95,7 +95,7 @@ export async function pickModelChoice(current, { input = process.stdin, output =
       if (inventory?.provider === 'gateway')
         output.write('Gateway base rates in USD per million tokens (input / output). Rates may vary by provider or context length.\n');
       const rows = new Map(available.map(row => [row.id, row]));
-      if (sameProvider && !rows.has(current.model)) rows.set(current.model, { id: current.model, name: current.model });
+      if (!beforeList && sameProvider && !rows.has(current.model)) rows.set(current.model, { id: current.model, name: current.model });
       const choices = [...rows.values()].map(row => ({ value: { model: row.id }, label: row.id,
         hint: [sameProvider && row.id === current.model ? (available.includes(row) ? 'current' : 'saved, not in this list') : '', row.name !== row.id ? row.name : '', row.details].filter(Boolean).join(' · ') }));
       const currentChoice = choices.find(choice => choice.value.model === current?.model)?.value;
@@ -103,8 +103,10 @@ export async function pickModelChoice(current, { input = process.stdin, output =
         ...(plan ? [{ value: { action: 'login' }, label: 'Sign in to ChatGPT privately and list account models' }] : []),
         ...(custom ? [] : [{ value: { action: 'refresh' }, label: (inventory ? 'Refresh ' : 'List ') + listSource }]),
         { value: { action: 'exact' }, label: 'Enter exact model ID' },
-        { value: { action: 'back' }, label: 'Back to providers' }];
-      const picked = await autocomplete({ ...io, message: 'Model ID (type to search)',
+        { value: { action: 'back' }, label: memoryProvider ? 'Back to memory' : 'Back to providers' }];
+      const picked = beforeList && !choices.length
+        ? await select({ ...io, message: memoryProvider ? 'Choose a memory model' : 'Choose a model', options })
+        : await autocomplete({ ...io, message: 'Model ID (type to search)',
         initialValue: currentChoice, options,
         filter: (query, option) => `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase()),
       });
@@ -128,7 +130,7 @@ export async function pickModelChoice(current, { input = process.stdin, output =
         }
         continue;
       }
-      if (picked.action === 'back') break;
+      if (picked.action === 'back') { if (memoryProvider) return null; break; }
       if (picked.action === 'exact') {
         model = await text({ ...io, message: 'Exact model ID', validate: value => value?.trim() ? undefined : 'Enter the exact model ID.' });
         if (isCancel(model)) return null;
@@ -142,7 +144,7 @@ export async function pickModelChoice(current, { input = process.stdin, output =
     // A new model uses Eve's default. Keep overrides only for the same ID
     // and connection. https://eve.dev/docs/agent-config#reasoning-effort
     const choice = sameModel ? current : { provider, model, reasoning: 'provider-default' };
-    return { choice, metadata, signedIn };
+    return { choice, metadata, signedIn, inventory };
   }
 }
 

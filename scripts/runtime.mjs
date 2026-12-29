@@ -29,16 +29,17 @@ function saveReceipt(receipt) {
   renameSync(temporary, receiptPath);
 }
 const ownedProcess = identity => inspectOwnedProcess(identity, receiptPath);
-function credentials() {
-  if (!existsSync(credentialPath)) writeFileSync(credentialPath, JSON.stringify({ password: randomBytes(32).toString('base64url') }) + '\n', { flag: 'wx', mode: 0o600 });
+function credentials(create = false) {
+  if (create && !existsSync(credentialPath)) writeFileSync(credentialPath, JSON.stringify({ password: randomBytes(32).toString('base64url') }) + '\n', { flag: 'wx', mode: 0o600 });
+  if (!existsSync(credentialPath)) throw new Error('Restore the private connection.json used to launch Jobber.');
   const result = readJson(credentialPath);
   if (typeof result.password !== 'string' || !result.password.trim()) throw new Error(`The local connection credential at ${credentialPath} is missing or invalid.`);
   return result;
 }
-function authorization() { return `Basic ${Buffer.from(`jobber-local:${credentials().password}`).toString('base64')}`; }
-async function dailyWakeUp(url, method) {
+function authorization(password = credentials().password) { return `Basic ${Buffer.from(`jobber-local:${password}`).toString('base64')}`; }
+async function dailyWakeUp(url, method, auth) {
   const endpoint = new URL('/eve/v1/schedules/daily-wake-up', url);
-  const response = await fetch(endpoint, { method, redirect: 'error', headers: { Authorization: authorization() } });
+  const response = await fetch(endpoint, { method, redirect: 'error', headers: { Authorization: auth } });
   if (!response.ok) throw new Error(`Wake-up ${method === 'POST' ? 'initialization' : 'read'} failed: HTTP ${response.status}. Inspect the Eve log.`);
   const result = await response.json();
   if (result.outcome !== 'completed') throw new Error(`Wake-up operation ${result.outcome}: ${JSON.stringify(result.error ?? result.reason)}. Inspect the Eve log.`);
@@ -141,11 +142,11 @@ function launchAuthority(config) {
   return { ...config.notifications, connections: config.connections, linq: config.linq };
 }
 function connectionStatus(settings, runtime) {
-  const { connections, destinations } = connectionReview(settings, runtime);
+  const { connections, destinations, terminalUpdates } = connectionReview(settings, runtime);
   let listener;
   for (const line of connections)
     if (line.listenerMode === 'local') line.software = listener ??= linqSoftwareStatus();
-  return { connections, destinations };
+  return { connections, destinations, terminalUpdates };
 }
 
 // A PID can be reused. Only this launch's receipt can establish readiness
@@ -156,7 +157,7 @@ function schedulerLifecycle(scheduler) {
   return record.pid === scheduler.process.pid && record.at >= scheduler.startedAt ? record : null;
 }
 
-export async function status() {
+export async function status(auth) {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(readModelSettings())
     : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
@@ -179,8 +180,10 @@ export async function status() {
   // A first creation blocked on guidance has no identity for GET to match.
   let wakeUp = startupWakeUp?.code === 'missing_preferences' ? startupWakeUp : null;
   if (eve.healthy && startupWakeUp && !wakeUp) {
-    try {
-      wakeUp = await dailyWakeUp(receipt.eve.url, 'GET');
+    try { auth ??= authorization(); }
+    catch { wakeUp = { status: 'unverified', code: 'missing_credential', reason: 'Restore the private connection.json used to launch Jobber.' }; }
+    if (auth) try {
+      wakeUp = await dailyWakeUp(receipt.eve.url, 'GET', auth);
       const expectedId = startupWakeUp.schedule?.scheduleId ?? startupWakeUp.removedScheduleId;
       if (!expectedId || (wakeUp.schedule?.scheduleId ?? wakeUp.removedScheduleId) !== expectedId || wakeUp.name !== startupWakeUp.name)
         wakeUp = { status: 'unverified', reason: 'The live heartbeat could not be matched to the startup identity.' };
@@ -242,6 +245,12 @@ export function buildState(appRoot) {
 }
 function reportStart(current, alreadyRunning) {
   if (current.state !== 'ready') throw new Error(`Jobber is not ready. Run ${command('status')} and inspect the service logs it lists.`);
+  // The setup child returns this same final readiness check through a private
+  // pipe. Avoid a second full status process and three HTTP reads.
+  if (process.argv[3] === '--json') {
+    console.log(JSON.stringify({ ...current, alreadyRunning }));
+    return;
+  }
   if (alreadyRunning) showModelReadiness(current.modelReadiness);
   const conversation = conversationNext(current) ?? 'Check your selected connections in status.';
   console.log(`
@@ -295,7 +304,8 @@ async function start(appRoot) {
   const storage = storageSettings(config);
   const previous = databaseOperation(storage, 'info');
   if (previous.running) throw new Error(`The named jobber pg0 instance at ${storage.pg0Home} is already running outside this receipt. It was not adopted. Inspect that instance's owner first.`);
-  credentials();
+  const { password } = credentials(true);
+  const auth = authorization(password);
   saveReceipt(receipt);
   console.error('Starting managed PostgreSQL...');
   const started = databaseOperation({ ...storage, nativeBinary: previous.nativeBinary }, 'start');
@@ -318,19 +328,19 @@ async function start(appRoot) {
     [join(appRoot, 'node_modules/eve/bin/eve.js'), 'start', '--host', '127.0.0.1', '--port', String(port)],
     { ...eveEnv, JOBBER_HOME: home, JOBBER_SCHEDULER_DATABASE_URL: schedulerUri,
       JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications),
-      WORKFLOW_LOCAL_DATA_DIR: config.runtime.workflowData, JOBBER_CONNECTION_PASSWORD: credentials().password }, appRoot, join(logs, 'eve.log')) };
+      WORKFLOW_LOCAL_DATA_DIR: config.runtime.workflowData, JOBBER_CONNECTION_PASSWORD: password }, appRoot, join(logs, 'eve.log')) };
   saveReceipt(receipt);
   await waitReady(receipt.eve, '/eve/v1/health', {}, 'Starting Jobber...');
-  const admitted = await health(receipt.eve, '/eve/v1/info', { Authorization: authorization() });
+  const admitted = await health(receipt.eve, '/eve/v1/info', { Authorization: auth });
   if (!admitted.healthy) throw new Error(`Eve is live but native authenticated info failed (${admitted.httpStatus}). Inspect ${receipt.eve.log}.`);
-  const schedulesReady = await health(receipt.eve, '/eve/v1/schedules/health', { Authorization: authorization() });
+  const schedulesReady = await health(receipt.eve, '/eve/v1/schedules/health', { Authorization: auth });
   if (!schedulesReady.healthy) throw new Error(`Schedule delivery route is not ready (${schedulesReady.httpStatus}). Inspect ${receipt.eve.log}.`);
-  receipt.dailyWakeUp = await dailyWakeUp(receipt.eve.url, 'POST');
+  receipt.dailyWakeUp = await dailyWakeUp(receipt.eve.url, 'POST', auth);
   saveReceipt(receipt);
   const schedulerStartedAt = new Date().toISOString();
   const workerEnv = { ...schedulerEnvironment(receipt.notifications, eveEnv), ...telegram.senders, JOBBER_HOME: home,
     JOBBER_SCHEDULER_DATABASE_URL: schedulerUri, JOBBER_SCHEDULER_BASE_URL: receipt.eve.url,
-    JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications), JOBBER_CONNECTION_PASSWORD: credentials().password };
+    JOBBER_NOTIFICATIONS_CONFIG: JSON.stringify(receipt.notifications), JOBBER_CONNECTION_PASSWORD: password };
   receipt.scheduler = { ...scheduler, startedAt: schedulerStartedAt, ...await launch(process.execPath,
     [join(appRoot, 'scripts', 'scheduler-worker.mjs')], workerEnv, appRoot, join(logs, 'scheduler.log')) };
   receipt.receiverCredentials = receiverCredentials(receipt.notifications, eveEnv, workerEnv);
@@ -345,7 +355,7 @@ async function start(appRoot) {
   }
   await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
-  reportStart(await status(), false);
+  reportStart(await status(auth), false);
 }
 async function stopGroup(service, timeout) {
   if (!service?.process || !ownedProcess(service.process)) return;
@@ -461,8 +471,6 @@ function returnAdvice(current, appRoot, operation) {
     return operation === 'status'
       ? 'Inspect the listed logs before stopping the remaining services.\n' + command('stop')
       : 'Some services may still be running. Inspect their status before restarting.\n' + command('status');
-  if (operation === 'connect' && current.modelReadiness && !current.connections.some(item => item.channel === 'terminal'))
-    return 'Terminal is not selected. To enable it, reopen setup.\n' + command('setup');
   if (current.state === 'ready') return;
   if (current.modelReadiness?.build.inspection !== 'ready' || current.modelReadiness.main.status === 'blocked')
     return 'Finish setup before opening a conversation.\n' + command('setup');

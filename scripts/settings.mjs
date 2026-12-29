@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
@@ -13,7 +14,25 @@ export const configPath = join(home, 'config.json');
 export const envPath = join(home, '.env');
 const processKeys = new Set(Object.keys(process.env));
 export const fromShell = key => processKeys.has(key);
-if (existsSync(envPath)) process.loadEnvFile(envPath);
+// Resolve each selected account with its own endpoint before creating any
+// adapters. A saved standard key has an implicit standard URL. A later shell
+// must not redirect it. See docs/storage.md#private-input and node:util.parseEnv.
+export const connectionBases = {
+  OPENAI_API_KEY: 'OPENAI_BASE_URL', ANTHROPIC_API_KEY: 'ANTHROPIC_BASE_URL',
+  AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL', AI_GATEWAY_API_KEY: null,
+};
+if (existsSync(envPath)) {
+  const saved = parseEnv(readFileSync(envPath, 'utf8'));
+  for (const [key, base] of Object.entries(connectionBases)) {
+    if (!saved[key]?.trim()) continue;
+    processKeys.delete(key);
+    if (base) {
+      processKeys.delete(base);
+      delete process.env[base];
+    }
+  }
+  for (const [name, value] of Object.entries(saved)) if (!fromShell(name)) process.env[name] = value;
+}
 configureOpenAI();
 // Native Eve 1.27 and Linq clients use default fetch. Keep authenticated
 // supervisor calls and inherited child traffic to Jobber on the Mac.
@@ -254,7 +273,7 @@ export function setupCandidate(saved, selection, edits = {}) {
   const editingConnections = edits.apply || edits.channel || edits.repair || edits.remove || edits['remove-destination'];
   const candidate = { ...(editingConnections ? connectionChanges(saved, edits) : saved), models };
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
-  if (edits.memory || edits['memory-url'] || edits['memory-provider']) {
+  if (edits.memory || edits['memory-url'] || edits['memory-provider'] || edits['memory-model']) {
     const h = { ...saved.hindsight };
     if (edits.memory === 'managed' && h.mode === 'external' && !edits['memory-url']) h.url = defaults().hindsight.url;
     if (edits.memory) h.mode = edits.memory;
@@ -264,6 +283,7 @@ export function setupCandidate(saved, selection, edits = {}) {
       delete h.model;
       delete h.reasoning;
     }
+    if (edits['memory-model']) h.model = edits['memory-model'];
     candidate.hindsight = h;
   }
   return candidate;
@@ -316,7 +336,7 @@ export function setup(selection, edits, resolvedMemory, completed) {
   // can safely use the saved choices instead of replaying a removal.
   completed?.push('settings');
   const workspace = settings().values.workspace;
-  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Existing process variables take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
+  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
   // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
   try { mkdirSync(workspace, { recursive: true }); }
   catch (cause) {

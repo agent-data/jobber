@@ -1,3 +1,4 @@
+import { parseEnv } from 'node:util';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -77,9 +78,9 @@ async function checkCallers(current, expected) {
   }
 }
 
-async function start(t, timezone, expected) {
+async function start(t, timezone, expected, reuse = false) {
   const logPath = join(home, 'logs', 'hindsight.log');
-  const offset = existsSync(logPath) ? statSync(logPath).size : 0;
+  const offset = !reuse && existsSync(logPath) ? statSync(logPath).size : 0;
   assert.match(run('start'), /Memory authorization and generation are unverified/);
   const current = status();
   assert.equal(current.state, 'ready');
@@ -170,10 +171,11 @@ async function terminalSession(baseUrl, sessionId) {
 
 test('repeated start reuses managed services and a restart preserves the heartbeat and terminal session', async t => {
   const initial = status();
-  assert.equal(initial.state, 'stopped', 'Use a separate, stopped installation.');
+  const sessionId = installed && process.env.JOBBER_TEST_SESSION;
+  assert.equal(initial.state, sessionId ? 'ready' : 'stopped', 'Use only a separate test installation.');
   if (installed) {
     assert.equal(initial.home, home);
-    assert.match(initial.next, /jobber' start$/);
+    if (!sessionId) assert.match(initial.next, /jobber' start$/);
     assert.equal(JSON.parse(run('config')).project, process.cwd() + '/');
   }
   const { requested, built, pendingBuild, credentials } = JSON.parse(run('config'));
@@ -183,6 +185,15 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   assert.equal(built.hindsight.mode, 'managed');
   assert.ok(built.runtime.workflowData.startsWith(home + '/') && built.hindsight.pg0Home.startsWith(home + '/'));
   assert.deepEqual(built.connections.map(item => item.id).sort(), expected);
+  if (sessionId) {
+    // Only the two literal form entries in this isolated offline install.
+    const form = parseEnv(readFileSync(join(home, '.env'), 'utf8'));
+    assert.ok(Object.keys(form).length === 2 && form.OPENAI_API_KEY === 'local input' &&
+      form.AGENT_DATA_API_KEY === 'local input' && process.env.NODE_USE_ENV_PROXY === '1' &&
+      process.env.HTTPS_PROXY === 'http://127.0.0.1:1');
+    delete credentials.OPENAI_API_KEY;
+    delete credentials.AGENT_DATA_API_KEY;
+  }
   assert.ok(!built.linq && !built.notifications.destination && !built.notifications.destinations.length &&
     built.connections.every(item => ['terminal', 'mcp', 'a2a'].includes(item.channel) ||
       (['linq', 'telegram'].includes(item.channel) && !item.linq && !item.telegram && !item.registration)) &&
@@ -191,7 +202,7 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   const config = readFileSync(join(home, 'config.json'), 'utf8');
   let restarted;
   try {
-    const first = await start(t, built.scheduling.timezone, expected);
+    const first = await start(t, built.scheduling.timezone, expected, Boolean(sessionId));
     const denied = await fetch(`${first.eve.url}/eve/v1/info`);
     assert.equal(denied.status, 401, 'Native built routes must not admit anonymous callers.');
     const info = JSON.parse(run('remote-info'));
@@ -200,14 +211,20 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.ok(info.tools.static.some(tool => tool.name === 'review_deep'));
     assert.equal(info.sandbox.provider, 'host');
     assert.match(run('start'), /Memory authorization and generation are unverified/);
-    // Only the explicitly approved interactive wizard creates a destination.
+    // Live review never opens another chat. A standalone check uses the ordinary client.
     const original = await terminalDestinations(first);
     const wizard = spawnSync(process.env.JOBBER_HINDSIGHT_PYTHON ?? 'python3',
       ['tests/wizard-pty.py', 'running'], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' } });
     assert.equal(wizard.status, 0, wizard.stderr);
+    assert.deepEqual(await terminalDestinations(first), original);
+    if (!sessionId) {
+      const chat = spawnSync('python3', ['tests/wizard-pty.py', 'chat'], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm-256color' } });
+      assert.equal(chat.status, 0, chat.stderr);
+    }
     const [opened, ...retained] = await terminalDestinations(first);
-    assert.deepEqual(retained, original);
-    assert.equal(opened.last_observation.source, 'created');
+    assert.deepEqual(retained, sessionId ? [] : original);
+    if (sessionId) assert.equal(opened.conversation_ref, sessionId);
+    assert.equal(opened.last_observation.source, sessionId ? 'resumed' : 'created');
     const reused = status();
     assert.equal(reused.state, 'ready');
     assert.deepEqual(pids(reused), pids(first));

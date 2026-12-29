@@ -24,7 +24,7 @@ os.environ["PATH"] = os.pathsep.join(folder for folder in os.get_exec_path()
                                     if folder and not shutil.which("jobber", path=folder))
 candidate = Path(__file__).resolve().parents[1]
 cache = subprocess.check_output(["npm", "config", "get", "cache"], text=True).strip()
-wizard = ("Provider connection",)
+wizard = ("Choose a model provider",)
 
 
 def terminal(home, command, steps, *, code=1, **options):
@@ -35,6 +35,9 @@ def terminal(home, command, steps, *, code=1, **options):
                GIT_CONFIG_NOSYSTEM="1", npm_config_offline="true",
                npm_config_cache=cache)
     env.update(options)
+    # Refuse external provider connections. Preserve local HTTP and file mirrors.
+    env.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
+               HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
     pid, fd = pty.fork()
     if not pid:
         os.chdir(home)
@@ -61,7 +64,7 @@ def terminal(home, command, steps, *, code=1, **options):
                 break
             result += chunk
             if prompt and any(s.encode() in result[start:] for s in prompt[0]):
-                os.write(fd, prompt[1].encode())
+                os.write(fd, (prompt[1]() if callable(prompt[1]) else prompt[1]).encode())
                 step_end = time.monotonic() + 180
                 start = len(result)
                 prompt = next(responses, None)
@@ -72,6 +75,9 @@ def terminal(home, command, steps, *, code=1, **options):
         os.close(fd)
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     output = result.decode().replace("\r", "")
+    if os.environ.get("JOBBER_TEST_MANAGED") and "Choose a model provider" in output:
+        with (home.parent / "wizard.log").open("x") as stream:
+            stream.write(output)
     assert not prompt, (prompt[0], status)
     assert (status != 0 if code is None else status == code), status
     return output
@@ -247,7 +253,7 @@ def check_launcher(checkout):
                 checked = shell(fresh, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
                 assert json.loads(checked.stdout)["home"] == str(fresh / ".jobber")
                 print(f"Declined private Node, restored tools and followed the printed retry ({mode}).")
-        output = terminal(owner, manual, [(("Choose all connections",), "\x1b")], PATH=clean)
+        output = terminal(owner, manual, [(("OpenAI API key", "Save and start"), "\x1b")], PATH=clean)
         assert node in output
         assert str(owner / "private data") in output
         print("Returning without an override reuses the same private home.")
@@ -262,7 +268,7 @@ def check_launcher(checkout):
         retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
         terminal(owner, retry, [key("Choose a number:", "2\r")], PATH=fresh_path)
         assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
-        terminal(owner, retry, [*prepare, (("Choose all connections",), "\x1b")], PATH=fresh_path)
+        terminal(owner, retry, [*prepare, (("OpenAI API key", "Save and start"), "\x1b")], PATH=fresh_path)
         state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
         assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
@@ -342,7 +348,7 @@ def key(prompt, keys="\r"):
     return ((prompt,), keys)
 
 
-def managed_return(owner, app, resume, steps):
+def managed_return(owner, app, command, steps, options):
     # Explicit local run only. Retain the home for recovery if shutdown fails.
     # See CONTRIBUTING.md for isolated assets and scheduling requirements.
     private = owner / ".jobber"
@@ -352,67 +358,79 @@ def managed_return(owner, app, resume, steps):
     env = dict(PATH=os.environ["PATH"], HOME=str(owner), TMPDIR=str(owner.parent),
                EVE_TELEMETRY_DISABLED="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
                HF_HOME=os.environ["HF_HOME"], JOBBER_HINDSIGHT_PYTHON=os.environ["JOBBER_HINDSIGHT_PYTHON"],
-               JOBBER_TIMEZONE="UTC", JOBBER_PORT="0", HINDSIGHT_API_LLM_PROVIDER="none",
+               JOBBER_TIMEZONE="UTC", JOBBER_PORT="0",
                HINDSIGHT_API_URL=f"http://127.0.0.1:{port}", npm_config_offline="true", npm_config_cache=cache)
-    for name in ("PG0_INSTALLATION_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"):
+    for name in ("PG0_INSTALLATION_DIR",):
         if name in os.environ:
             env[name] = os.environ[name]
 
-    # Form inputs stay in this one stopped preparation command. The operation
-    # checks config again without them before either service launch.
-    deferred = terminal(owner, resume, [*steps, key("Memory service"), key("Review your choices"),
-                        key("Build and start Jobber")], code=0, OPENAI_API_KEY="local input",
-                        AGENT_DATA_API_KEY="local input", **env)
-    assert "Startup deferred" in deferred and "Prepared" in deferred and "local input" not in deferred
-    assert not (private / "runtime.json").exists()
-    print("Prepared managed memory and declined startup. No runtime receipt.")
-
-    if "JOBBER_TEST_CATALOG" in os.environ:
-        target = app / ".eve/cache/model-catalog.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(os.environ["JOBBER_TEST_CATALOG"], target)
+    env.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
+               HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
     launcher = owner / ".local/bin/jobber"
-    with (owner.parent / "build.log").open("xb") as log:
-        subprocess.run([launcher, "build"], cwd=owner, env=env, check=True,
-                       stdout=log, stderr=subprocess.STDOUT, timeout=300)
-    print("Built through the installed command.")
+
+    def accept():
+        if "JOBBER_TEST_CATALOG" in os.environ:
+            target = app / ".eve/cache/model-catalog.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(os.environ["JOBBER_TEST_CATALOG"], target)
+        return "\r"
+
     # The new test schedule is 00:00, 04:00, ... UTC. Avoid a live wake-up.
     if 4 * 3600 - time.time() % (4 * 3600) < 15 * 60:
         raise RuntimeError("Repeat with a new workspace after the next four-hour boundary in UTC.")
-    with (owner.parent / "operation.log").open("xb") as log:
-        subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
-                       env=dict(env, JOBBER_HOME=str(private), JOBBER_TEST_LAUNCHER="1",
-                                JOBBER_TEST_CONNECTIONS="terminal"), stdout=log, stderr=subprocess.STDOUT)
-    print("Repeated start, interactive handoff, idle resume, heartbeat and shutdown verified.")
+    try:
+        output = terminal(owner, command, [*prepare, *steps, key("Memory service"),
+                          key("Save and start Jobber", accept), key("end a message", "/exit\r")],
+                          code=0, **options, **env)
+        assert "local input" not in output and output.count("Checking agent-data access") == 1
+        assert output.count("Jobber session ") == 1 and "No model input recorded" in output
+        assert "This conversation can receive updates." in output and "Heartbeat  active" in output
+        assert "Build and start Jobber now?" not in output and "Open Terminal now?" not in output
+        session = output.split("Jobber session ", 1)[1].split()[0]
+        resume = next(line for line in reversed(output.splitlines()) if line.endswith("--session " + session))
+        assert shlex.split(resume) == [str(launcher), "--session", session]
+        resumed = terminal(owner, resume, [key("end a message", "/exit\r")], code=0,
+                           PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        assert "Jobber session " + session in resumed and "No model input recorded" in resumed
+        print("Reached an idle chat and resumed the same session through the printed command.")
+        with (owner.parent / "operation.log").open("xb") as log:
+            subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
+                           env=dict(env, JOBBER_HOME=str(private), JOBBER_TEST_LAUNCHER="1",
+                                    JOBBER_TEST_SESSION=session, JOBBER_TEST_CONNECTIONS="terminal"),
+                           stdout=log, stderr=subprocess.STDOUT)
+        print("Repeated start, idle resume, heartbeat and shutdown verified.")
+    finally:
+        if (private / "runtime.json").exists() and json.loads((private / "runtime.json").read_text())["state"] != "stopped":
+            subprocess.run([launcher, "stop"], cwd=owner, env=env, check=True)
 
 
 def review_and_return(owner, app, retry, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
-    choose = [key("Provider connection"), key("Choose a number", "1\r"),
-              key("Back to providers", "Enter exact\r"), key("Exact model ID", "gpt-4.1\r"),
-              key("Add a named account")]
-    details = [key("OPENAI_API_KEY", "local input\r"), key("AGENT_DATA_API_KEY", "local input\r")]
+    choose = [key("Choose a model provider"), key("Choose a number", "1\r"),
+              key("Back to providers", down + "\r"), key("Exact model ID", "gpt-4.1\r"),
+              key("OpenAI API key", "local input\r"), key("Select channels to set up"),
+              key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r")]
+    if "JOBBER_TEST_MANAGED" in os.environ:
+        return managed_return(owner, app, retry, choose, options)
     intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
-    memory = [key("Memory service"), key("Hindsight API URL")] if intel else []
-    change = key("Review your choices", down + "\r")
-    external = [*memory, *details] if intel else [
-        *details, change, key("Change memory service", down * 4 + "\r"),
-        key("Memory service", down + "\r"), key("Hindsight API URL")]
-    output = terminal(owner, retry, [*prepare, *choose, *memory, *details,
-                      change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 3 + " \r"),
-                      key("Review your choices", "\x1b")], **options)
+    memory = [key("Memory service")] + ([key("Hindsight API URL")] if intel else [])
+    change = key("Review or change settings", down + "\r")
+    external = [key("Memory service", "\r" if intel else down + "\r"), key("Hindsight API URL")]
+    output = terminal(owner, retry, [*prepare, *choose, *memory,
+                      change, key("Change connections", down * 2 + "\r"), key("Add a named account", down * 2 + " \r"),
+                      key("Review or change settings", "\x1b")], **options)
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr
     visible = subprocess.check_output(["node", "-p",
         "require('node:util').stripVTControlCharacters(require('node:fs').readFileSync(0,'utf8'))"],
         input=output, text=True)
-    for label in ["Base packages and Eve patch verified", "Provider connection", "◼ Terminal",
+    for label in ["Base packages and Eve patch verified", "Choose a model provider", "Select channels to set up",
                   "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
                   "External Hindsight" if intel else "Local Hindsight (CPU)"]:
         assert label in visible, label
-    first, _, edited = visible.partition("Review your choices")
-    assert "Connection     terminal" in first and "Connection     terminal" in edited
+    first, _, edited = visible.partition("Review or change settings")
+    assert "Chat built in" in first and "Chat built in" in edited
     assert "Connection     mcp" not in first and "Connection     mcp" in edited
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()
@@ -440,8 +458,6 @@ def review_and_return(owner, app, retry, **options):
     resume = output.strip().splitlines()[-1]
     assert shlex.split(resume) == [str(owner / ".local/bin/jobber"), "setup"]
     elsewhere = "cd 'another folder' && " + resume
-    if "JOBBER_TEST_MANAGED" in os.environ:
-        return managed_return(owner, app, elsewhere, choose)
     edit = [change, key("Heartbeat and notification", "\x1b[A" * 2 + "\r"),
             key("Tab then Enter", "Use Terminal for brief updates.\t\r")]
     records = [private / name for name in ("installation", "installation-tools")]
@@ -451,16 +467,15 @@ def review_and_return(owner, app, retry, **options):
     assert "Install Jobber" not in draft and "Update these shell settings?" not in draft
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
     saved = terminal(owner, elsewhere, [*choose, *external, *edit,
-                     key("Review your choices"), key("Install the listed software", "\x1b")])
+                     key("Save and finish later", down * 2 + "\r")], code=0)
     assert saved.strip().endswith(resume) and "local input" not in saved
-    assert all(label in saved for label in ["Settings saved", "Preparation unfinished", "External Hindsight"])
+    assert all(label in saved for label in ["Settings saved", "did not start", "External Hindsight"])
     files = [private / name for name in ("config.json", ".env", "workspace/notification-preferences.md")]
     assert files[-1].read_text() == (app / 'notifications/preferences-default.md').read_text() + 'Use Terminal for brief updates.'
     before = [file.read_bytes() for file in files]
-    resumed = terminal(owner, elsewhere, [key("Choose all connections"),
-                       key("Review your choices"), key("Install the listed software")], code=0)
+    resumed = terminal(owner, elsewhere, [key("Save and finish later", down * 2 + "\r")], code=0)
     assert resumed.strip().endswith(resume) and "local input" not in resumed
-    assert all(label in resumed for label in ["Keep your saved preferences", "External Hindsight", "Preparation unfinished"])
+    assert all(label in resumed for label in ["Settings saved", "External Hindsight", "did not start"])
     assert before == [file.read_bytes() for file in files]
     assert not (private / "runtime.json").exists() and not (private / "uv").exists()
     stopped = shell(owner, status, path="/usr/bin:/bin:/usr/sbin:/sbin", login=True)
@@ -662,7 +677,7 @@ def exercise(root, entry):
     output = terminal(old_owner, command, [key("Choose another folder")], **rewrite)
     assert "download the app" not in output and "existing" in output
     output = terminal(old_owner, command, [key("Choose another folder", str(legacy) + "\r"),
-                      *prepare, key("Choose all connections", "\x1b")], **rewrite)
+                      *prepare, (("OpenAI API key", "Save and start"), "\x1b")], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
 

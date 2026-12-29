@@ -269,7 +269,7 @@ test('stopped status separates memory authorization and generation from service 
 
 test('assisted review reports the next inputs without installing, writing or choosing a model', () => {
   const { home, inspect } = installation();
-  assert.deepEqual(inspect().missing, ['provider', 'model', 'channel']);
+  assert.deepEqual(inspect().missing, ['provider', 'model']);
   const review = inspect(...setupArgs.slice(1), '--channel', 'terminal');
   assert.deepEqual(review.models.main, main);
   assert.deepEqual(review.models.quick, main);
@@ -307,7 +307,7 @@ test('starting an unfinished setup reports the missing steps without launching a
   const { inspect, home } = installation();
   const report = inspect('--start');
   assert.equal(report.status, 'needs-input');
-  assert.deepEqual(report.missing, ['provider', 'model', 'channel']);
+  assert.deepEqual(report.missing, ['provider', 'model']);
   assert.equal(report.runtime, 'stopped');
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
@@ -439,7 +439,7 @@ test('stopping before setup leaves a new home usable for private setup', () => {
   const home = join(mkdtempSync(join(tmpdir(), 'jobber-stop-')), 'first-run');
   const { run, inspect } = installation({ JOBBER_HOME: home });
   assert.equal(run(['stop']).status, 0);
-  assert.deepEqual(inspect().missing, ['provider', 'model', 'channel']);
+  assert.deepEqual(inspect().missing, ['provider', 'model']);
 });
 
 test('an empty optional Linq line cannot trap enrollment in a correction loop', () => {

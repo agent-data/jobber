@@ -33,7 +33,7 @@ type TerminalDestination = import('../notifications/destination.mjs').TerminalDe
 export function terminalBindings(): Promise<{
   observeTerminal(destination: TerminalDestination, source: 'created' | 'resumed' | 'owner_message'): Promise<string>;
   endTerminal(sessionId: string): Promise<void>;
-  terminal(destination: TerminalDestination, authority: import('../notifications/destination.mjs').NotificationAuthority): Promise<{ended: boolean} | null>;
+  terminal(destination: TerminalDestination): Promise<{ended: boolean} | null>;
 }>;
 export function claimTerminal(id: string, attemptId: string, ownerId: string): Promise<{sessionId: string; message: string} | null>;
 export function terminalAdmission(id: string, attemptId: string, receipt: {sessionId: string; deliveryId: string}): Promise<void>;

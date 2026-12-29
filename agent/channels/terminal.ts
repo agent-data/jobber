@@ -8,10 +8,9 @@ import { localAuthentication } from '../lib/local-auth';
 import { runtimeNotifications } from '../../notifications/destination.mjs';
 import { requiredRuntime, terminalBindings, claimTerminal, terminalAdmission } from '../../scheduling/runtime.mjs';
 
-// Jobber's interactive transport can be disconnected independently of the
-// shared owner password. Keep Eve's routeAuth challenge before this check.
-// https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4
-const disconnected = () => Response.json({ error: 'Select terminal in setup and rebuild Jobber.' }, { status: 403 });
+// Notification authority only gates delivery. Local chat uses the launch
+// password and the authenticated owner's binding. See docs/terminal.md.
+const disconnected = () => Response.json({ error: 'Terminal updates are off.' }, { status: 403 });
 const unavailable = () => Response.json({ error: 'Session unavailable. Check the ID and use the same Jobber home.' }, { status: 404 });
 const ended = () => Response.json({ error: 'This session has ended. Run npm run connect to start a new one.' }, { status: 410 });
 
@@ -60,7 +59,6 @@ export default defineChannel({
     POST('/eve/v1/terminal/session', async request => {
       const auth = await routeAuth(request, localAuthentication);
       if (auth instanceof Response) return auth;
-      if (!runtimeNotifications().terminalOwner) return disconnected();
       const { sessionId, usage } = z.strictObject({ sessionId: z.string().min(1).optional(), usage: z.boolean().optional() }).parse(await request.json());
       if (usage && !sessionId) return unavailable();
       const bindings = await terminalBindings();
@@ -68,7 +66,7 @@ export default defineChannel({
       const target = sessionId ? client.sessions.attach(sessionId) : (await client.sessions.create()).session;
       const destination = { kind: 'terminal' as const, ownerId: auth.principalId, sessionId: target.id };
       if (sessionId) {
-        const saved = await bindings.terminal(destination, runtimeNotifications());
+        const saved = await bindings.terminal(destination);
         if (!saved) return unavailable();
         // Usage reads the authorized HTTP history directly and does not mark the terminal active.
         if (usage) return Response.json({ id: sessionId });
