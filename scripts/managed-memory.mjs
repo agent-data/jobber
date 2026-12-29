@@ -100,14 +100,14 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   }
   const embedding = 'HINDSIGHT_API_EMBEDDINGS_OPENAI_';
   const sides = ['QUERY', 'PASSAGE'];
-  if (hindsight.knowledgeEmbeddingsProvider === 'text') sides.push('KB_TEXT');
-  if (hindsight.embeddingsProvider === 'openai') retrieval(embedding);
+  if (hindsight.knowledgeEmbeddingsProvider?.toLowerCase() === 'text') sides.push('KB_TEXT');
+  if (hindsight.embeddingsProvider?.toLowerCase() === 'openai') retrieval(embedding);
   for (const side of sides) {
     const prefix = 'HINDSIGHT_API_' + side + '_EMBEDDINGS_';
-    if ((process.env[prefix + 'PROVIDER'] ?? hindsight.embeddingsProvider) === 'openai')
+    if ((process.env[prefix + 'PROVIDER'] ?? hindsight.embeddingsProvider)?.toLowerCase() === 'openai')
       retrieval(prefix + 'OPENAI_', embedding + 'BASE_URL');
   }
-  if (hindsight.rerankerProvider === 'openrouter') retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
+  if (hindsight.rerankerProvider?.toLowerCase() === 'openrouter') retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
   // Compare managed routes across builds without persisting private URLs or keys.
   const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, privateInput(name)]))) : undefined;
   return { digest, endpoints: [...endpoints], shellInputs };

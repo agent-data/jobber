@@ -23,15 +23,19 @@ export function memoryGrantOptions() {
 }
 
 export async function memoryPlanModels(python, signal, authorize) {
+  // Do not pass an outer AbortSignal or timer to execFile. SIGTERM could
+  // interrupt Hindsight after OAuth rotation but before the grant is saved.
+  signal?.throwIfAborted();
   let data;
   try {
     const result = await promisify(execFile)(python, ['-I', '-B', fileURLToPath(new URL('./hindsight-models.py', import.meta.url))], {
-      ...memoryGrantOptions(), signal, timeout: 45000, encoding: 'utf8',
+      ...memoryGrantOptions(), encoding: 'utf8',
     });
     data = JSON.parse(result.stdout);
   } catch {
-    signal?.throwIfAborted();
+    // Suppress raw child diagnostics. The account manager may include private data.
   }
+  signal?.throwIfAborted();
   if (data?.error === 'login' && authorize) {
     const pending = await authorize();
     if (pending) throw new ModelDiscoveryError('Sign-in deferred or incomplete. Retry, enter an exact ID or go back to memory.');
@@ -42,6 +46,7 @@ export async function memoryPlanModels(python, signal, authorize) {
   if (!Array.isArray(data?.models)) {
     const reason = { version: 'Check the installed Hindsight version. This lookup requires 1.3.1.',
       login: 'Sign in to Hindsight separately and enable plan usage.',
+      plan: 'The ChatGPT plan declined memory access.',
       401: 'Hindsight sign-in was rejected.', 403: 'The memory plan lacks permission.',
       429: 'A rate or plan limit prevented listing.' };
     throw new ModelDiscoveryError((reason[data?.error] ?? 'Could not list ChatGPT models for memory.') +

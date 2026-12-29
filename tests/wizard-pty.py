@@ -12,7 +12,7 @@ import termios
 import time
 
 
-def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=False):
+def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=False, step_timeout=10):
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
     master, slave = pty.openpty()
@@ -25,7 +25,7 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=Fal
     try:
         for prompt, keys in steps:
             output = b""
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + step_timeout
             while prompt not in output:
                 timeout = max(0, deadline - time.monotonic())
                 if not select.select([master], [], [], timeout)[0]:
@@ -201,17 +201,56 @@ if sys.argv[1:] == ["memory-back"]:
     assert prior in result.rpartition(b"Hindsight API URL")[2] and not root.exists()
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-draft"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    env = dict(os.environ, OPENAI_API_KEY="local input", OPENAI_BASE_URL="http://127.0.0.1:1/v1",
+               AGENT_DATA_BASE_URL="http://127.0.0.1:1")
+    setup = [*existing, skip, (b"agent-data API key", typed), (b"Memory service", b"\r"),
+             (b"HINDSIGHT_API_LLM_API_KEY", typed), change]
+    for route, steps in [
+        ("memory", [(b"Change memory service", down * 4 + b"\r"), (b"Memory service", down * 2 + b"\r"),
+                    (b"Provider for memory generation", down + b"\r")]),
+        ("chat", [(b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
+                  (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r")])]:
+        private = root / route
+        check = [(b"Approve these destinations", b"y")]
+        _, result = wizard(setup + steps + [(b"Anthropic API key", typed), later, *check],
+                           env=dict(env, JOBBER_HOME=str(private)), exit_code=0)
+        assert b"Checking agent-data access" not in result and b"Reading Anthropic" not in result
+        assert b"HINDSIGHT_API_LLM_API_KEY=" not in (private / ".env").read_bytes()
+        review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"],
+                            env=dict(os.environ, JOBBER_HOME=str(private))))
+        assert review["memory"]["credential"] == "ANTHROPIC_API_KEY"
+    sys.exit(0)
+
+if sys.argv[1:] == ["memory-install"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    command = ["node", "scripts/jobber.mjs", "setup"]
+    subprocess.run(command + ["--provider", "openai", "--model", "gpt-4.1"], check=True,
+                   env=dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="chatgpt"), stdout=subprocess.PIPE)
+    env = dict(os.environ, OPENAI_API_KEY="local input", AGENT_DATA_API_KEY="local input")
+    del env["JOBBER_HINDSIGHT_PYTHON"]
+    review = json.loads(subprocess.check_output(command + ["--json"], env=env))
+    assert review["memory"]["provider"] == "chatgpt" and review["memory"]["model"]
+    assert not review["services"]["hindsightInstalled"]
+    _, result = wizard([change, (b"Change memory service", b"\x1b")], env=env)
+    assert b"Install Hindsight before browsing memory models" in result
+    assert b"Change memory model" not in result and b"Checking ChatGPT" not in result
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-plan"]:
-    # Decline the native browser action. No installed model or saved account
-    # is needed to understand the separate memory authorization.
+    # Decline the browser action after both cold Python imports. The test
+    # uses an absent grant so no OAuth refresh or browser work can occur.
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()
     env = dict(os.environ, JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt",
                HINDSIGHT_API_LLM_CHATGPT_HOME="absent-grant")
     _, result = wizard(direct + [skip, *search_key, change,
         (b"Change memory model", down * 5 + b"\r"), (b"Hindsight account models", b"\r"),
-        (b"Continue with ChatGPT in your browser", b"n"),
-        (b"Back to memory", up + b"\r"), cancel], env=env)
+        (b"Checking local Hindsight sign-in", b""), (b"Continue with ChatGPT in your browser", b"n"),
+        (b"Back to memory", up + b"\r"), cancel], env=env, step_timeout=45)
     assert b"Sign-in deferred" in result and b"Settings saved" not in result
     assert not root.exists()
     sys.exit(0)

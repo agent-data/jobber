@@ -365,12 +365,26 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     }));
   }
   const independent = process.env.HINDSIGHT_API_LLM_API_KEY !== undefined || process.env.HINDSIGHT_API_LLM_BASE_URL;
+  const generationProvider = () => process.env.HINDSIGHT_API_LLM_PROVIDER ?? edits['memory-provider'] ??
+    saved.hindsight?.provider ?? (independent && main.provider === 'gateway' ? undefined : memoryProvider(main.provider));
+  let draftProvider;
+  function bindMemoryDraft() {
+    const mode = process.env.JOBBER_HINDSIGHT_MODE ?? edits.memory ?? saved.hindsight?.mode;
+    const provider = mode === 'external' ? undefined : generationProvider();
+    if (draftProvider === provider) return;
+    // A single private input name can represent different accounts. Drop
+    // only its unsaved value before inspecting or browsing the new route.
+    const key = 'HINDSIGHT_API_LLM_API_KEY';
+    inputs.discard([key]);
+    lists.invalidate(key);
+    draftProvider = provider;
+  }
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
   async function memory() {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
     const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
-    const current = edits['memory-provider'] ?? configured ?? (independent && main.provider === 'gateway' ? undefined : memoryProvider(main.provider));
+    const current = generationProvider();
     const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' :
       current && (providers[memoryConnection(current).route]?.name ?? current);
     // Inspect the host without applying local bind rules to an external URL.
@@ -461,6 +475,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         if (!process.env.JOBBER_HINDSIGHT_MODE) await memory();
         firstVisit = false;
       }
+      bindMemoryDraft();
       let view = afterInstall ?? await review(edits);
       afterInstall = undefined;
       // A blocked service or same-source requirement can be repaired before

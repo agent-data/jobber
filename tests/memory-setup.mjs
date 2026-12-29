@@ -207,6 +207,35 @@ test('Knowledge Bank Gemini uses its own key, a matching Gemini key or Vertex au
     { provider: 'google', model: 'gemini-2.5-flash-lite' }).includes(key));
 });
 
+test('mixed-case native providers retain their spelling and enforce the same effective retrieval addresses', () => {
+  const { run } = installation();
+  const embedding = 'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL';
+  const reranker = 'HINDSIGHT_API_RERANKER_OPENROUTER_BASE_URL';
+  const urls = { [embedding]: 'http://127.0.0.1:1/v1', [reranker]: 'http://127.0.0.1:1/rerank' };
+  const args = ['setup', '--provider', specialist.provider, '--model', specialist.model];
+  for (const [embeddingsProvider, rerankerProvider] of [['OpenAI', 'OpenRouter'], ['openai', 'openrouter']]) {
+    const source = { ...urls, HINDSIGHT_API_EMBEDDINGS_PROVIDER: embeddingsProvider, HINDSIGHT_API_RERANKER_PROVIDER: rerankerProvider };
+    const review = JSON.parse(run([...args, '--json'], source).stdout);
+    assert.ok(review.missing.includes('HINDSIGHT_API_RERANKER_OPENROUTER_API_KEY'));
+    assert.ok(review.missing.includes('HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY'));
+    assert.ok(review.endpoints.includes(embedding) && review.endpoints.includes(reranker));
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { generationRoute, generationEnvironment } from './scripts/managed-memory.mjs';
+      const settings = { provider: 'anthropic', embeddingsProvider: process.env.HINDSIGHT_API_EMBEDDINGS_PROVIDER,
+        rerankerProvider: process.env.HINDSIGHT_API_RERANKER_PROVIDER };
+      const effective = generationEnvironment(settings);
+      assert.equal(effective.HINDSIGHT_API_EMBEDDINGS_PROVIDER, settings.embeddingsProvider);
+      assert.equal(effective.HINDSIGHT_API_RERANKER_PROVIDER, settings.rerankerProvider);
+      const digest = () => generationRoute(settings.provider, new Set(Object.keys(process.env)), settings).digest;
+      const before = digest();
+      delete process.env.HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL;
+      assert.ok(before && digest() && digest() !== before);
+    `], { env: { PATH: process.env.PATH, ...source } });
+    assert.equal(child.status, 0, child.stderr.toString());
+  }
+});
+
 test('nonlocal retrieval cannot inherit a different provider’s generation key', () => {
   for (const [role, target, credential] of [['EMBEDDINGS', 'openai', 'OPENAI'], ['EMBEDDINGS', 'google', 'GEMINI'],
     ['EMBEDDINGS', 'openrouter', 'OPENROUTER'], ['RERANKER', 'openrouter', 'OPENROUTER']]) {

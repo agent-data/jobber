@@ -20,13 +20,32 @@ async def discover():
         return {"error": "version"}
     from hindsight_api.engine.providers.chatgpt_auth import ChatGPTAuth, ChatGPTLoginRequiredError, default_home
 
+    auth = None
     try:
-        token = await ChatGPTAuth.shared(default_home()).get_access_token()
+        auth = ChatGPTAuth.shared(default_home())
+        token = await auth.get_access_token()
+        async with httpx.AsyncClient(follow_redirects=False, timeout=15) as client:
+            async def listing(access_token):
+                return await client.get("https://api.openai.com/v1/models",
+                                        headers={"Authorization": "Bearer " + access_token})
+
+            response = await listing(token)
+            if response.status_code == 401:
+                # Match Hindsight's ChatGPTLLM. Plan refusals do not warrant
+                # rotating credentials. Otherwise replay once under its lock.
+                try:
+                    code = response.json()["error"]["code"]
+                except (ValueError, TypeError, KeyError):
+                    code = None
+                if isinstance(code, str) and code.startswith(("subscription_sharing_", "chatpass_")):
+                    return {"error": "plan"}
+                await auth.refresh(rejected_token=token)
+                response = await listing(await auth.get_access_token())
     except ChatGPTLoginRequiredError:
         return {"error": "login"}
-    async with httpx.AsyncClient(follow_redirects=False, timeout=15) as client:
-        response = await client.get("https://api.openai.com/v1/models",
-                                    headers={"Authorization": "Bearer " + token})
+    finally:
+        if auth is not None:
+            await auth.close()
     if response.status_code != 200:
         return {"error": response.status_code}
     models = response.json()["models"]
