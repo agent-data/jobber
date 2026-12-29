@@ -1,13 +1,29 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loginDefinition } from '../scripts/login.mjs';
 
-test('manager arguments preserve paths without shell expansion', () => {
+// Linux containers can have a real overlay mount but no stable filesystem
+// UUID. Verify the refusal separately from native unit formatting.
+function identifiable(home) {
+  if (process.platform !== 'linux') return true;
+  for (const path of [join(import.meta.dirname, '..'), home]) {
+    const result = spawnSync('/usr/bin/findmnt', ['-n', '-o', 'UUID', '--target', path], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    if (!result.stdout.trim()) {
+      assert.throws(() => loginDefinition('linux', home), /Cannot verify the mounted installation volume/);
+      return false;
+    }
+  }
+  return true;
+}
+
+test('manager arguments preserve paths without shell expansion or refuse an unidentified volume', t => {
   const home = mkdtempSync(join(tmpdir(), 'Jobber $USER & 100% '));
+  if (!identifiable(home)) return t.diagnostic('No filesystem UUID. Verified manual fallback.');
   const plist = loginDefinition('darwin', home);
   const unit = loginDefinition('linux', home);
   assert.ok(plist.contents.includes('&amp;'));
@@ -30,10 +46,21 @@ test('manager arguments preserve paths without shell expansion', () => {
 test('missing installation fails before creating a replacement home', () => {
   const parent = mkdtempSync(join(tmpdir(), 'jobber-login-'));
   const home = join(parent, 'missing');
-  const { argv } = loginDefinition(process.platform, parent);
-  const result = spawnSync(argv[0], argv.slice(1).map(arg => arg === parent ? home : arg),
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, '../scripts/service.mjs'), home],
     { env: { PATH: process.env.PATH, HOME: parent }, encoding: 'utf8' });
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /missing|mount/i);
-  assert.equal(process.getBuiltinModule('node:fs').existsSync(home), false);
+  assert.equal(existsSync(home), false);
+});
+
+test('invalid private settings stop the foreground startup without retries or exposing input', t => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-login-'));
+  if (!identifiable(home)) return t.skip('Valid installation identity requires a filesystem UUID.');
+  writeFileSync(join(home, 'config.json'), 'private unfinished edit', { mode: 0o600 });
+  const { argv } = loginDefinition(process.platform, home);
+  const result = spawnSync(argv[0], argv.slice(1), { env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /setup/i);
+  assert.doesNotMatch(result.stderr, /private unfinished edit/);
+  assert.equal(existsSync(join(home, 'runtime.json')), false);
 });

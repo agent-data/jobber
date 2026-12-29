@@ -770,12 +770,24 @@ async function registrationReady(appRoot) {
 
 async function managedOperation(operation, appRoot, current, manager) {
   if (operation === 'start') {
-    if (!manager.registered) await registrationReady(appRoot);
+    if (!manager.installed || !manager.loaded) await registrationReady(appRoot);
     manager.start();
+    const checkAfter = performance.now() + 5_000;
+    let checkedOwner = false;
     const started = await waitForService(record => {
-      if (!record?.foreground || record.startedAt === current?.startedAt) return false;
-      if (record.startupIssue) throw new Error('Login registration succeeded. ' + record.startupIssue);
-      if (record.state === 'stopped') throw new Error('Login registration succeeded but Jobber stopped. Check status.');
+      if (!record?.foreground || record.startedAt === current?.startedAt) {
+        // A rejected installation cannot safely write a startup receipt.
+        // Inspect the manager once if startup never reached that boundary.
+        if (!checkedOwner && performance.now() >= checkAfter) {
+          checkedOwner = true;
+          const owner = manager.inspect();
+          if (!owner.active && !owner.pending)
+            throw new Error('Login service exited before startup. Check the drive, selected installation and private settings.');
+        }
+        return false;
+      }
+      if (record.startupIssue) throw new Error('Login service launched. ' + record.startupIssue);
+      if (record.state === 'stopped') throw new Error('Login service launched but Jobber stopped. Check status.');
       return record.state === 'ready' && ownedProcess(record.foreground);
     }, 'startup', 450_000);
     if (!manager.matches(started.foreground.pid)) throw new Error('Cannot verify the user service. Check status.');

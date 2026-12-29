@@ -329,7 +329,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     try {
       if (!active && recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before saving.');
       setup(review.models.main, options, review.memory, completed, privateInputs, privateNames);
-      if (options.login === 'no' && review.login.registered) {
+      if (options.login === 'no' && review.login.installed) {
         loginManager(home).remove();
         completed.push('removed login registration');
       }
@@ -340,7 +340,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
   }
   if (active) {
     if (!restart) return { ...review, status: 'saved', next: review.modelReadiness.main.status === 'blocked'
-      ? 'Settings saved. Before starting a new turn, ' + review.modelReadiness.main.next
+      ? 'Settings saved. Check the main model before starting a new turn. ' + review.modelReadiness.main.next
       : 'Settings saved. Active work keeps its model. The next turn uses your saved choice.' };
     if (restart === 'jobber') {
       const { buildState } = await import('./runtime.mjs');

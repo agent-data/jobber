@@ -43,8 +43,8 @@ export function run(operation, coordinated = false, target) {
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
     const warning = operation === 'refresh-memory'
       ? 'Settings saved. Check memory status and the Hindsight log, then reopen setup to retry Hindsight.'
-      : /^Error: Login registration succeeded/im.test(result.stderr)
-        ? 'Login registration succeeded. Jobber did not start. Check status and the private service logs.'
+      : /^Error: Login service (launched|exited)/im.test(result.stderr)
+        ? 'The login service launched but Jobber did not start. Check status, the selected installation and private service logs.'
       : /^Error: .*?Login (service|registration)/im.test(result.stderr)
         ? 'Check login registration in your user service manager or turn off login startup in setup. Inspect status before retrying.'
       : /^Error: .*?Linq/im.test(result.stderr)

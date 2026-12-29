@@ -187,7 +187,9 @@ function showDecision(view, edits, lists, sharedProvider) {
       say('Memory creator ' + creator(memory.model) + ' · billed via Vercel AI Gateway');
   }
   if (view.login.supported) {
-    say('Start at login  ' + (view.login.selected ? 'Yes' : 'No') + (view.login.registered ? ' · registered' : ' · not registered'));
+    const registration = view.login.registered === null ? 'installed · future login permission unknown' :
+      view.login.registered ? 'registered' : 'not registered';
+    say('Start at login  ' + (view.login.selected ? 'Yes' : 'No') + ' · ' + registration);
     if (view.login.selected) say('Login can resume paid work. Save the required connections privately. Login may lack terminal environment variables.');
   } else say(view.login.reason + ' ' + view.login.next);
   if (nextAction === 'install') {
@@ -223,6 +225,8 @@ async function finishRunning(result, check, selected, firstStart = false) {
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   if (result.login?.registered) say('Login startup is registered. To turn it off, choose Change startup at login in setup.');
+  else if (result.login?.installed && result.login.loaded && result.login.active && result.login.registered === null)
+    say('The login service is running. Check future login permission in System Settings. To turn it off, choose Change startup at login in setup.');
   else if (result.login?.selected) say('Login startup is unverified. Check your user service manager and reopen setup.');
   const health = ok => ok ? 'ready' : 'unverified';
   if (result.runtime !== 'ready') say('Eve ' + health(live.eve) + ' · Hindsight ' + health(live.hindsight) +

@@ -21,15 +21,15 @@ function volume(path) {
   } else return call('/usr/bin/findmnt', ['--noheadings', '--raw', '--output', 'UUID', '--target', path]);
 }
 
-export function installationIdentity(home, launcher) {
+export function installationIdentity(home, mode) {
   const record = join(homedir(), '.jobber', 'installation');
   let selected = false;
-  if (launcher !== false && existsSync(record)) {
+  if (mode !== 'checkout' && existsSync(record)) {
     checkPrivate(record);
     const [selectedApp, selectedHome, state] = readFileSync(record, 'utf8').split('\n');
     selected = selectedApp === app && selectedHome === home && state === 'installed';
   }
-  if (launcher && !selected) throw new Error('This is no longer the selected Jobber installation. Reopen setup.');
+  if (mode === 'launcher' && !selected) throw new Error('This is no longer the selected Jobber installation. Reopen setup.');
   const volumes = new Map();
   const pair = [app, home].map(path => {
     const info = statSync(path, { bigint: true });
@@ -41,10 +41,10 @@ export function installationIdentity(home, launcher) {
   return [selected ? 'launcher' : 'checkout', hash('sha256', JSON.stringify(pair))];
 }
 
-export function loginDefinition(platform, home) {
+export function loginDefinition(platform, home, mode = 'checkout') {
   const label = 'dev.jobber.' + hash('sha256', home).slice(0, 20);
   const argv = [process.execPath, join(app, 'scripts', 'service.mjs'), home,
-    ...installationIdentity(home, process.env.JOBBER_ENTRY ? true : undefined)];
+    ...installationIdentity(home, mode)];
   if (argv.some(arg => /[\x00-\x1f]/.test(arg))) throw new Error('The login manager cannot use these installation paths.');
   if (platform === 'darwin') return { label, argv, contents: `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -106,8 +106,13 @@ export function loginManager(home) {
     const owner = statSync(parent);
     if (owner.uid !== user.uid || owner.mode & 0o022) return manual('Check ownership of the user service directory.');
   } catch { return manual('The user service directory is unavailable.'); }
-  if (!existsSync(home)) return { supported: true, registered: false, loaded: false };
-  const { label, contents } = loginDefinition(process.platform, home);
+  if (!existsSync(home)) {
+    let ancestor = dirname(home);
+    while (!existsSync(ancestor) && dirname(ancestor) !== ancestor) ancestor = dirname(ancestor);
+    installationIdentity(ancestor, 'checkout');
+    return { supported: true, installed: false, registered: false, loaded: false };
+  }
+  const { label, contents } = loginDefinition(process.platform, home, process.env.JOBBER_ENTRY ? 'launcher' : 'detect');
   const file = join(directory, mac ? label + '.plist' : label);
   const target = domain + '/' + label;
   const check = () => {
@@ -122,7 +127,8 @@ export function loginManager(home) {
     let loaded, registered, pid, pending = false;
     if (mac) {
       loaded = ctl('print', target) !== undefined;
-      registered = installed;
+      // Neither the file nor a loaded job proves permission at next login.
+      registered = installed ? null : false;
       if (loaded) {
         // launchctl print output is expressly unstable. The legacy list
         // command documents PID, last status and label as three columns.
@@ -148,19 +154,32 @@ export function loginManager(home) {
       pending = state.ActiveState === 'activating' || state.ActiveState === 'deactivating';
     }
     if (loaded && !installed) throw new Error('The login service belongs to another definition. Check your user service manager.');
-    return { supported: true, registered, loaded, active: Boolean(pid), pid, pending, file,
+    return { supported: true, installed, registered, loaded, active: Boolean(pid), pid, pending, file,
       manager: mac ? 'LaunchAgent' : 'systemd user service' };
   }
   const requireSuccess = (...args) => {
     if (ctl(...args) === undefined)
       throw new Error('Login service command failed. Inspect ' + file + ' and your user service manager before retrying.');
   };
+  function stop(pid) {
+    const current = inspect();
+    if ((current.pid || pid) && current.pid !== pid) throw new Error('Login process identity changed. Check status. No stop sent.');
+    if (current.loaded) {
+      if (mac) requireSuccess('bootout', target);
+      else requireSuccess('stop', label);
+    }
+    return current;
+  }
   return {
     ...inspect(),
+    inspect,
     matches(pid) { return pid > 1 && inspect().pid === pid; },
     start() {
       if (this.active || this.pending) return;
-      if (!check()) {
+      const installed = check();
+      if (installed && !mac && !this.registered)
+        throw new Error('The login unit is disabled or unverified. Check your user service manager before restarting.');
+      if (!installed) {
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         replacePrivate(file, contents, { create: true });
       }
@@ -175,22 +194,18 @@ export function loginManager(home) {
         requireSuccess('start', label);
       }
     },
-    stop(pid) {
-      const current = inspect();
-      if ((current.pid || pid) && current.pid !== pid) throw new Error('Login process identity changed. Check status. No stop sent.');
-      if (!current.loaded) return;
-      if (mac) requireSuccess('bootout', target);
-      else requireSuccess('stop', label);
-    },
+    stop,
     refresh(pid) {
       if (!this.matches(pid)) throw new Error('Cannot verify the foreground service. Check status.');
       if (mac) requireSuccess('kill', 'SIGHUP', target);
       else requireSuccess('kill', '--kill-whom=main', '--signal=HUP', label);
     },
     remove() {
-      if (!check()) return;
-      if (inspect().active) throw new Error('Stop the login service before removing its registration.');
-      if (!mac) requireSuccess('disable', label);
+      // Without a verified PID, stop refuses an active service. Cancel an
+      // inactive or pending job before removing its on-disk definition.
+      const current = stop();
+      if (!current.installed) return;
+      if (!mac && current.registered) requireSuccess('disable', label);
       if (check()) unlinkSync(file);
       if (!mac) requireSuccess('daemon-reload');
     },
@@ -199,7 +214,7 @@ export function loginManager(home) {
 
 export function loginStatus(home) {
   try {
-    const { supported, registered, loaded, active, manager, reason, next } = loginManager(home);
-    return { supported, registered, loaded, active, manager, reason, next };
+    const { supported, installed, registered, loaded, active, pending, manager, reason, next } = loginManager(home);
+    return { supported, installed, registered, loaded, active, pending, manager, reason, next };
   } catch (error) { return manual(error.message); }
 }
