@@ -47,24 +47,47 @@ test('one live model writer protects setup and credentials, and an abrupt exit p
   for (const name of ['config.json', '.env']) assert.equal(statSync(join(home, name)).mode & 0o777, 0o600);
 });
 
-test('an interrupted credential save leaves committed input and the old model available for retry', () => {
+for (const failure of ['exit', 'blocked rename']) test('combined save retries from committed input after ' + failure, () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-interrupted-'));
   const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external', EVE_TELEMETRY_DISABLED: '1' };
   const run = args => spawnSync(process.execPath, ['scripts/jobber.mjs', ...args], { env, encoding: 'utf8' });
   assert.equal(run(setupArgs).status, 0);
   const before = readFileSync(join(home, 'config.json'));
+  // Let the real credential rename complete. Then exit or obstruct the
+  // next real file operation, without creating an artificial service reply.
   const writer = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { privateInputs } from './scripts/setup-credentials.mjs';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to !== process.env.JOBBER_HOME + '/.env') return;
+      if (process.argv[1] === 'exit') process.exit(73);
+      rename(process.env.JOBBER_HOME + '/config.json', process.env.JOBBER_HOME + '/preserved');
+      fs.mkdirSync(process.env.JOBBER_HOME + '/config.json');
+    };
+    syncBuiltinESMExports();
+    const { privateInputs } = await import('./scripts/setup-credentials.mjs');
+    const { setup, home } = await import('./scripts/settings.mjs');
     const inputs = privateInputs();
+    const completed = [];
     await inputs.collect('OPENAI_API_KEY', { stdin: true });
-    inputs.save(['OPENAI_API_KEY'], () => process.exit(73));
-  `], { env, input: 'local input', encoding: 'utf8' });
-  assert.equal(writer.status, 73, writer.stderr);
+    try { setup(${JSON.stringify(switched)}, {}, undefined, completed, inputs, ['OPENAI_API_KEY']); }
+    catch (error) {
+      if (error.code !== 'EISDIR') throw error;
+      console.log(JSON.stringify(completed));
+      fs.rmdirSync(home + '/config.json');
+      rename(home + '/preserved', home + '/config.json');
+    }
+  `, failure], { env, input: 'local input', encoding: 'utf8' });
+  assert.equal(writer.status, failure === 'exit' ? 73 : 0, writer.stderr);
+  if (failure !== 'exit') assert.deepEqual(JSON.parse(writer.stdout), ['OPENAI_API_KEY']);
   assert.deepEqual(readFileSync(join(home, 'config.json')), before);
   const review = JSON.parse(run(['setup', '--json']).stdout);
   assert.equal(review.credentials.OPENAI_API_KEY, 'file');
   assert.equal(review.models.main.model, JSON.parse(before).models.main.model);
-  assert.equal(run(['models', 'set', '--role', 'main', '--provider', switched.provider, '--model', switched.model]).status, 0);
+  assert.equal(run(['setup', '--provider', switched.provider, '--model', switched.model]).status, 0);
+  assert.equal(JSON.parse(run(['setup', '--json']).stdout).models.main.model, switched.model);
 });
 
 test('a concurrent preference edit prevents both credential and model replacement', () => {

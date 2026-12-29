@@ -121,9 +121,9 @@ export function privateInputs() {
           throw new Error('Settings changed during setup. Reopen setup to review them.');
         validate?.();
         if (changed.length) replacePrivate(envPath, candidate);
-        publish?.(changed);
-        original = readEnvironment();
-        baseline = readSettingsFile();
+        const committed = publish?.(changed);
+        original = committed?.seed ?? candidate;
+        baseline = committed?.saved ?? baseline;
         for (const name of changed) pending.delete(name);
         return changed;
       });

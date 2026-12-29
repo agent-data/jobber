@@ -324,10 +324,11 @@ function preferenceEdit(workspace, draft) {
 }
 
 export function setup(selection, edits, resolvedMemory, completed, privateInputs, names = []) {
-  let message;
+  let message, workspace;
   function prepare(saved) {
     const candidate = setupCandidate(saved, selection, edits);
     const { values } = settings(candidate);
+    workspace = values.workspace;
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
     if (!resolvedMemory && memory.defaultModel)
       throw new Error('Choose a qualified gateway model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
@@ -340,20 +341,23 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
   const saved = readSettingsFile();
   const candidate = prepare(existsSync(configPath) ? saved : defaults());
   validateModelSettings(candidate);
-  const { workspace } = settings(candidate).values;
   const preferences = preferenceEdit(workspace, edits?.notificationPreferences);
   function publish(changed) {
     completed?.push(...changed);
-    if (!isDeepStrictEqual(saved, candidate))
-      replacePrivate(configPath, JSON.stringify(candidate, null, 2) + '\n');
+    // JSON omits undefined fields. Reuse exactly the published state for the
+    // next setup step rather than rereading files that are still locked.
+    const serialized = !isDeepStrictEqual(saved, candidate) ? JSON.stringify(candidate, null, 2) + '\n' : undefined;
+    if (serialized) replacePrivate(configPath, serialized);
     completed?.push('settings');
-    if (!existsSync(envPath)) replacePrivate(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# GOOGLE_GENERATIVE_AI_API_KEY=\n# OPENROUTER_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n');
+    const seed = existsSync(envPath) ? undefined : '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# GOOGLE_GENERATIVE_AI_API_KEY=\n# OPENROUTER_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n';
+    if (seed) replacePrivate(envPath, seed);
     // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
     try { mkdirSync(workspace, { recursive: true }); }
     catch (cause) {
       throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
     }
     preferences.publish();
+    return { saved: serialized ? JSON.parse(serialized) : saved, seed };
   }
   if (privateInputs) privateInputs.save(names, publish, preferences.check);
   else {

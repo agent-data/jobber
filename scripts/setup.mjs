@@ -12,7 +12,7 @@ import { command, featureFlags, reviewCommand } from './setup-commands.mjs';
 import { downloadConsent, installSoftware, softwareReview } from './setup-software.mjs';
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
-import { privateInputs as readPrivateInputs, providerKeys, requirePrivateHome } from './setup-credentials.mjs';
+import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
 import { configPath, defaults, directKeyIssue, envPath, home, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
@@ -257,7 +257,6 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     }
   }
   if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
-  requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   try {
     setup(review.models.main, options, review.memory, completed, privateInputs, [...privateNames]);
