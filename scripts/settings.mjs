@@ -304,16 +304,23 @@ export function defaultNotificationPreferences() {
   return readFileSync(new URL('../notifications/preferences-default.md', import.meta.url), 'utf8');
 }
 
-// Seed only on setup. Preserve existing files, including deliberate blanks.
-// Publish a reviewed edit as a complete file so a reader never sees a partial draft.
-// https://nodejs.org/api/fs.html#file-system-flags
-function savePreferences(workspace, draft) {
+// Preserve untouched preferences, including blanks. A first publication
+// must not overwrite an owner's concurrent creation. See docs/storage.md.
+function preferenceEdit(workspace, draft) {
   const path = join(workspace, 'notification-preferences.md');
-  const current = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
-  if (!draft && current !== undefined) return;
-  if (draft && current !== draft.original)
-    throw new Error('Notification preferences changed during setup. Reopen setup to review them.');
-  replacePrivate(path, draft?.content ?? defaultNotificationPreferences());
+  return {
+    check() {
+      if (!draft) return;
+      const current = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+      if (current !== draft.original)
+        throw new Error('Notification preferences changed during setup. Reopen setup to review them.');
+    },
+    publish() {
+      if (!draft && existsSync(path)) return;
+      try { replacePrivate(path, draft?.content ?? defaultNotificationPreferences(), { create: draft?.original === undefined }); }
+      catch (error) { if (draft || error.code !== 'EEXIST') throw error; }
+    },
+  };
 }
 
 export function setup(selection, edits, resolvedMemory, completed, privateInputs, names = []) {
@@ -334,6 +341,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
   const candidate = prepare(existsSync(configPath) ? saved : defaults());
   validateModelSettings(candidate);
   const { workspace } = settings(candidate).values;
+  const preferences = preferenceEdit(workspace, edits?.notificationPreferences);
   function publish(changed) {
     completed?.push(...changed);
     if (!isDeepStrictEqual(saved, candidate))
@@ -345,14 +353,15 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     catch (cause) {
       throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
     }
-    savePreferences(workspace, edits?.notificationPreferences);
+    preferences.publish();
   }
-  if (privateInputs) privateInputs.save(names, publish);
+  if (privateInputs) privateInputs.save(names, publish, preferences.check);
   else {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     withSave(home, () => {
       if (!isDeepStrictEqual(readSettingsFile(), saved)) throw new Error('Settings changed. Repeat setup.');
       checkPrivate(configPath);
+      preferences.check();
       publish([]);
     });
   }

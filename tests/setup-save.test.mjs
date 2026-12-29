@@ -66,3 +66,27 @@ test('an interrupted credential save leaves committed input and the old model av
   assert.equal(review.models.main.model, JSON.parse(before).models.main.model);
   assert.equal(run(['models', 'set', '--role', 'main', '--provider', switched.provider, '--model', switched.model]).status, 0);
 });
+
+test('a concurrent preference edit prevents both credential and model replacement', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-preferences-'));
+  const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external', EVE_TELEMETRY_DISABLED: '1' };
+  const initial = spawnSync(process.execPath, ['scripts/jobber.mjs', ...setupArgs], { env });
+  assert.equal(initial.status, 0);
+  const config = readFileSync(join(home, 'config.json'));
+  const credentials = readFileSync(join(home, '.env'));
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    import { setup, home } from './scripts/settings.mjs';
+    import { privateInputs } from './scripts/setup-credentials.mjs';
+    const inputs = privateInputs();
+    const path = home + '/workspace/notification-preferences.md';
+    const original = readFileSync(path, 'utf8');
+    await inputs.collect('OPENAI_API_KEY', { stdin: true });
+    writeFileSync(path, 'Tell me here.');
+    setup(${JSON.stringify(switched)}, { notificationPreferences: { original, content: 'Use my phone.' } },
+      undefined, [], inputs, ['OPENAI_API_KEY']);
+  `], { env, input: 'local input', encoding: 'utf8' });
+  assert.match(result.stderr, /preferences changed/);
+  assert.ok(readFileSync(join(home, '.env')).equals(credentials));
+  assert.deepEqual(readFileSync(join(home, 'config.json')), config);
+});

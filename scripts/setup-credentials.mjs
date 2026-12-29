@@ -104,7 +104,7 @@ export function privateInputs() {
         pending.delete(name);
       }
     },
-    save(names, publish) {
+    save(names, publish, validate) {
       requirePrivateHome();
       const changed = names.filter(name => pending.has(name));
       const candidate = changed.reduce((source, name) => {
@@ -119,6 +119,7 @@ export function privateInputs() {
           throw new Error('The private environment changed. Review it and repeat setup.');
         if (!isDeepStrictEqual(readSettingsFile(), baseline))
           throw new Error('Settings changed during setup. Reopen setup to review them.');
+        validate?.();
         if (changed.length) replacePrivate(envPath, candidate);
         publish?.(changed);
         original = readEnvironment();

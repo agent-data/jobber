@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -83,13 +83,17 @@ export function buildSettings(values) {
   return { ...values, models: {} };
 }
 
-export function updateModelSettings(role, selection) {
+export function updateModelSettings(role, selection, reviewed) {
   if (!['main', 'deep'].includes(role)) throw new Error('Model role must be main or deep.');
   return updateSettings(saved => {
     const models = { ...modelDefaults(), ...saved.models };
     // Resolve omitted CLI options against the value protected by this write lock.
     const current = models[role];
     const next = typeof selection === 'function' ? selection(current) : selection;
+    const usesMain = role === 'deep' && (current?.followMain || next.followMain);
+    if (reviewed && (!isDeepStrictEqual(reviewed[role], current) ||
+        (usesMain && !isDeepStrictEqual(reviewed.main, models.main))))
+      throw new Error('The selection changed while the picker was open. Reopen it to review the saved choice.');
     models[role] = next.provider && current?.provider === next.provider && current.model === next.model
       ? { ...current, ...next } : next;
     return { ...saved, models };
@@ -103,6 +107,8 @@ export function validateModelSettings(candidate) {
 }
 export function updateSettings(prepare) {
   const path = modelSettingsPath();
+  // Keep missing-installation diagnostics on config.json before attempting a lock.
+  lstatSync(path);
   return withSave(dirname(path), () => {
     checkPrivate(path);
     const saved = JSON.parse(readFileSync(path, 'utf8'));

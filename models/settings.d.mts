@@ -22,5 +22,5 @@ export function modelSettingsReport(models: ModelSettings): {
   execution: string;
 };
 type SavedRole = ModelSettings[ModelRole];
-export function updateModelSettings(role: ModelRole, selection: SavedRole | ((current: SavedRole | undefined) => SavedRole)): ReturnType<typeof modelSettingsReport> & { status: 'saved' | 'unchanged' };
+export function updateModelSettings(role: ModelRole, selection: SavedRole | ((current: SavedRole | undefined) => SavedRole), reviewed?: ModelSettings): ReturnType<typeof modelSettingsReport> & { status: 'saved' | 'unchanged' };
 export const reasoningLevels: readonly ['provider-default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'];

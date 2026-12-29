@@ -252,3 +252,18 @@ test('a plan review gives the private sign-in and account list actions before mo
   assert.match(result.notices.join(' '), /npm run models -- list --provider chatgpt/);
   assert.equal('OPENAI_API_KEY' in result.credentials, false);
 });
+
+test('a concurrent main edit survives Keep and a deep picker following main', async t => {
+  const home = installation(t);
+  const { modelPicker } = await import('../scripts/model-picker.mjs');
+  for (const [role, change] of [['main', switched], ['deep', main]]) {
+    const ui = await pickerInputs(t, role === 'main' ? [
+      ['Model role', '\r'], ['Provider connection', '\r'], ['Reasoning', '\r'],
+    ] : [['Model role', '\x1b[B\r'], ['Deep review selection', '\r']]);
+    const pending = modelPicker(ui);
+    execFileSync(process.execPath, [join(appRoot, 'scripts/jobber.mjs'), 'models', 'set', '--role', 'main',
+      '--provider', change.provider, '--model', change.model, '--reasoning', change.reasoning], { env: process.env });
+    await assert.rejects(pending, /changed.*picker/i);
+    assert.deepEqual(show(home).effective.main, change);
+  }
+});

@@ -25,10 +25,10 @@ export async function modelPicker({ input = process.stdin, output = process.stde
         { value: 'explicit', label: 'Choose an explicit model' },
       ] });
     if (isCancel(mode)) return cancelled();
-    if (mode === 'follow') return updateModelSettings('deep', { followMain: true });
+    if (mode === 'follow') return updateModelSettings('deep', { followMain: true }, report.saved);
   }
   const choice = await pickSelection(report.effective[role], io);
-  return choice ? updateModelSettings(role, choice) : cancelled();
+  return choice ? updateModelSettings(role, choice, report.saved) : cancelled();
 }
 
 // Clack's select highlights the first row. A provider without a saved

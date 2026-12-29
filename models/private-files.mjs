@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, lstatSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, linkSync, lstatSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Locks belong to open descriptors, never to replaceable drafts. See
@@ -46,15 +46,17 @@ export function withSave(home, publish) {
   finally { release(); }
 }
 
-export function replacePrivate(path, content) {
+export function replacePrivate(path, content, { create = false } = {}) {
   const draft = path + '.' + randomUUID() + '.tmp';
   const fd = openSync(draft, 'wx', 0o600);
   try {
-    try { writeFileSync(fd, content, { flush: true }); }
+    try { writeFileSync(fd, content); fsyncSync(fd); }
     finally { closeSync(fd); }
-    renameSync(draft, path);
+    if (create) linkSync(draft, path);
+    else renameSync(draft, path);
   } catch (error) {
     unlinkSync(draft);
     throw error;
   }
+  if (create) unlinkSync(draft);
 }
