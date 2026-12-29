@@ -85,14 +85,16 @@ export async function startPrepared(review, completed, inputs, { interactive = f
     console.error('Building Jobber…');
     run('build', true);
     completed.push('build');
+    // A model-only writer can publish during the build without activation.
+    inputs.verify();
     console.error('Starting Jobber and checking the services…');
     const current = JSON.parse(run('start', true));
     completed.push('start');
     return runningSetup(review, { interactive, current });
   } catch (error) {
-    // The successful build can differ from the review. Child output is
-    // private, so preserve the new model check even if a service failed.
-    error.modelReadiness = await modelReadiness(modelSettingsReport(values.models));
+    // A child failure can leave a different build. Only report its model
+    // check for the reviewed settings, never for a stale approval.
+    if (error.ownerAction) error.modelReadiness = await modelReadiness(modelSettingsReport(values.models));
     throw error;
   } finally { release(); }
 }

@@ -325,11 +325,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       return { ...checked, status: 'needs-confirmation', next: 'The verified connection changed the action. ' + checked.next };
     review = checked;
   } else if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
-  const privateNames = Object.keys(review.credentials);
-  if (restart === 'jobber') {
-    // The model writer can publish while the owner reviews this restart.
-    // Save checks again for a change during shutdown.
-    privateInputs.verify(privateNames, review.memory);
+  function stopForRestart() {
     run('stop', true);
     if (recordedState() !== 'stopped') throw new Error('Cannot verify shutdown. Check status. Credentials remain unchanged.');
     completed.push('stopped Jobber');
@@ -338,7 +334,9 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     const release = !active && existsSync(home) ? lockActivation() : undefined;
     try {
       if (!active && recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before saving.');
-      setup(review.models.main, options, review.memory, completed, privateInputs, privateNames);
+      setup(review.models.main, options, review.memory, completed, privateInputs, {
+        names: Object.keys(review.credentials), beforeSave: restart === 'jobber' ? stopForRestart : undefined,
+      });
       if (options.login === 'no' && review.login.installed) {
         loginManager(home).remove();
         completed.push('removed login registration');
@@ -356,7 +354,11 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       const { buildState } = await import('./runtime.mjs');
       let build = true;
       try { build = buildState(import.meta.dirname + '/..').pendingBuild; } catch { /* A changed route requires a build. */ }
-      if (build) { run('build', true); completed.push('build'); }
+      if (build) {
+        run('build', true);
+        completed.push('build');
+        privateInputs.verify();
+      }
     }
     const target = review[activationTarget];
     const current = JSON.parse(restart === 'jobber' ? run('start', true) :

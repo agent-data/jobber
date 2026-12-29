@@ -367,7 +367,7 @@ function preferenceEdit(workspace, draft) {
   };
 }
 
-export function setup(selection, edits, resolvedMemory, completed, privateInputs, names = []) {
+export function setup(selection, edits, resolvedMemory, completed, privateInputs, { names = [], beforeSave } = {}) {
   let message, workspace, address;
   function prepare(saved) {
     const candidate = setupCandidate(saved, selection, edits);
@@ -404,7 +404,9 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     preferences.publish();
     return { saved: serialized ? JSON.parse(serialized) : saved, seed };
   }
-  if (privateInputs) privateInputs.save(names, publish, preferences.check, address, candidate.hindsight);
+  if (privateInputs) privateInputs.save(names, {
+    publish, validate: preferences.check, address, hindsight: candidate.hindsight, beforeSave,
+  });
   else {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     withSave(home, () => {

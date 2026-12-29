@@ -345,7 +345,7 @@ if sys.argv[1:] == ["running-account"]:
     assert b"Jobber is running" in result and b"Save and restart Jobber" not in result
     sys.exit(0)
 
-if sys.argv[1:] == ["running-conflict"]:
+if sys.argv[1:] in (["running-conflict"], ["running-preferences"]):
     # Same disconnected launch after switching both roles to Anthropic.
     assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
     assert os.environ["HF_HUB_OFFLINE"] == "1" and os.environ["EVE_TELEMETRY_DISABLED"] == "1"
@@ -353,19 +353,34 @@ if sys.argv[1:] == ["running-conflict"]:
     before = json.loads(subprocess.check_output(command + ["status"]))
     assert before["state"] == "ready" and [c["id"] for c in before["connections"]] == ["terminal"]
 
+    preferences = sys.argv[1] == "running-preferences"
+    path = Path(os.environ["JOBBER_HOME"]) / "workspace" / "notification-preferences.md"
+    edit = [(b"Use OpenAI for memory too", down * 2 + b"\r"),
+            (b"Heartbeat and notification preferences", up * 2 + b"\r"),
+            (b"Tab then Enter to return to review", b"Use Terminal.\t\r")] if preferences else []
+    if preferences:
+        revised = path.read_text() + "\nPlease send updates to Terminal.\n"
+
     def concurrent_edit():
-        subprocess.run(command + ["models", "set", "--role", "main", "--provider", "anthropic",
-                                  "--model", "claude-haiku-5-5", "--reasoning", "low"], check=True, capture_output=True)
+        if preferences:
+            path.write_text(revised)
+        else:
+            subprocess.run(command + ["models", "set", "--role", "main", "--provider", "anthropic",
+                                      "--model", "claude-haiku-5-5", "--reasoning", "low"], check=True, capture_output=True)
         return b"\r"
 
     _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
                         (b"Provider connection", up + b"\r"), (b"Provider for exact ID", up + b"\r"),
                         (b"Exact model ID", b"gpt-4.1\r"), (b"Use your existing OpenAI API key?", b"\r"),
-                        (b"Save and restart Jobber", concurrent_edit)],
+                        *edit, (b"Save and restart Jobber", concurrent_edit)],
                        env=dict(os.environ, OPENAI_API_KEY="local input replacement"), step_timeout=130)
-    assert b"Settings changed" in result
+    assert (b"Notification preferences changed" if preferences else b"Settings changed") in result
     after = json.loads(subprocess.check_output(command + ["status"]))
-    assert after["state"] == "ready" and after["modelSettings"]["saved"]["main"]["reasoning"] == "low"
+    assert after["state"] == "ready"
+    if preferences:
+        assert path.read_text() == revised
+    else:
+        assert after["modelSettings"]["saved"]["main"]["reasoning"] == "low"
     for name in ("eve", "scheduler", "hindsight", "postgres"):
         assert before[name]["process"]["pid"] == after[name]["process"]["pid"]
     sys.exit(0)

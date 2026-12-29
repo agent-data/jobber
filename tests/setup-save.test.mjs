@@ -72,7 +72,7 @@ for (const failure of ['exit', 'blocked rename']) test('combined save retries fr
     const inputs = privateInputs();
     const completed = [];
     await inputs.collect('OPENAI_API_KEY', { stdin: true });
-    try { setup(${JSON.stringify(switched)}, {}, undefined, completed, inputs, ['OPENAI_API_KEY']); }
+    try { setup(${JSON.stringify(switched)}, {}, undefined, completed, inputs, { names: ['OPENAI_API_KEY'] }); }
     catch (error) {
       if (error.code !== 'EISDIR') throw error;
       console.log(JSON.stringify(completed));
@@ -130,6 +130,7 @@ test('startup rejects another terminal’s committed edit before the build', t =
     assert.match(report.next, setting === 'model' ? /Settings changed/ : /environment changed/);
     assert.deepEqual(report.completed, []);
     assert.doesNotMatch(result.stderr, /Building Jobber/);
+    assert.equal(report.modelReadiness, undefined);
   }
 });
 
@@ -150,7 +151,7 @@ test('a concurrent preference edit prevents both credential and model replacemen
     await inputs.collect('OPENAI_API_KEY', { stdin: true });
     writeFileSync(path, 'Tell me here.');
     setup(${JSON.stringify(switched)}, { notificationPreferences: { original, content: 'Use my phone.' } },
-      undefined, [], inputs, ['OPENAI_API_KEY']);
+      undefined, [], inputs, { names: ['OPENAI_API_KEY'] });
   `], { env, input: 'local input', encoding: 'utf8' });
   assert.match(result.stderr, /preferences changed/);
   assert.ok(readFileSync(join(home, '.env')).equals(credentials));

@@ -102,10 +102,7 @@ export function privateInputs() {
     // Resolve sign-in against this writer's committed configuration. Check
     // again after any prompt, without holding a lock across owner input.
     committed: () => settings(baseline).values,
-    verify(names, hindsight) {
-      withSave(home, checkCurrent);
-      if (names) edits(names, hindsight);
-    },
+    verify: () => withSave(home, checkCurrent),
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
@@ -141,7 +138,7 @@ export function privateInputs() {
         pending.delete(name);
       }
     },
-    save(names, publish, validate, address, hindsight) {
+    save(names, { publish, validate, address, hindsight, beforeSave } = {}) {
       const { changed, fields } = edits(names, hindsight);
       requirePrivateHome();
       const key = 'HINDSIGHT_API_KEY';
@@ -154,9 +151,18 @@ export function privateInputs() {
       const bind = changed.includes(key) || (different && prior[key] && !prior.JOBBER_HINDSIGHT_KEY_URL);
       const source = bind ? assign(original, 'JOBBER_HINDSIGHT_KEY_URL', memoryBinding.address) : original;
       const candidate = Object.entries(fields).reduce((text, [name, value]) => assign(text, name, value), source);
-      return withSave(home, () => {
+      function check() {
         checkCurrent();
         validate?.();
+      }
+      // A second writer can publish during the review or shutdown. Prepare
+      // the same candidate once. Never hold the writer lock across shutdown.
+      if (beforeSave) {
+        withSave(home, check);
+        beforeSave();
+      }
+      return withSave(home, () => {
+        check();
         if (candidate !== original) replacePrivate(envPath, candidate);
         const committed = publish?.(changed);
         original = committed?.seed ?? candidate;
