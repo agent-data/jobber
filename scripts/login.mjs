@@ -146,12 +146,14 @@ export function loginManager(home) {
         const index = line.indexOf('=');
         return [line.slice(0, index), line.slice(index + 1)];
       }));
-      loaded = Boolean(state.FragmentPath);
-      if (loaded && state.FragmentPath !== file)
-        throw new Error('Another systemd definition owns this label.');
+      // A rejected reload can leave the previous service running.
+      // LoadState and FragmentPath have separate contracts in docs/storage.md.
+      loaded = state.LoadState === 'loaded';
       registered = installed && state.UnitFileState === 'enabled';
       pid = Number(state.MainPID || 0);
       pending = state.ActiveState === 'activating' || state.ActiveState === 'deactivating';
+      if ((state.FragmentPath || loaded || pid || pending) && (!installed || state.FragmentPath !== file))
+        throw new Error('Cannot verify ownership of this systemd definition. Check the user manager.');
     }
     if (loaded && !installed) throw new Error('The login service belongs to another definition. Check your user service manager.');
     return { supported: true, installed, registered, loaded, active: Boolean(pid), pid, pending, file,
@@ -164,7 +166,7 @@ export function loginManager(home) {
   function stop(pid) {
     const current = inspect();
     if ((current.pid || pid) && current.pid !== pid) throw new Error('Login process identity changed. Check status. No stop sent.');
-    if (current.loaded) {
+    if (current.loaded || current.active || current.pending) {
       if (mac) requireSuccess('bootout', target);
       else requireSuccess('stop', label);
     }
