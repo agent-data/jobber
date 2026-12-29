@@ -9,6 +9,34 @@ import { nativeSelection } from '../models/native.mjs';
 const output = new URL('../.output/', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, output), 'utf8'));
 
+async function builtCatalog() {
+  const eve = import.meta.resolve('eve/package.json');
+  const { parseModelMetadata } = await import(new URL('dist/src/compiler/model-catalog.js', eve));
+  const { resolveRuntimeModelSelection, InvalidRuntimeModelSelectionError } =
+    await import(new URL('dist/src/models/resolve-model.js', eve));
+  const metadata = parseModelMetadata(read('.eve/compile/model-metadata.json'));
+  return { metadata, InvalidRuntimeModelSelectionError, resolve: selection => resolveRuntimeModelSelection({
+    durability: 'live', selection, modelMetadata: async () => metadata,
+  }) };
+}
+
+// An override bypasses Eve's max-output metadata too. Prefer a resolved
+// native catalog entry. Only a provider's actual context limit can fill a
+// missing entry, never its input or output limit. See docs/model-controls.md.
+export async function withListedCapacity(choice, contextWindow) {
+  if (choice.modelContextWindowTokens || !Number.isInteger(contextWindow) || contextWindow <= 0) return choice;
+  if (existsSync(new URL('.eve/compile/model-metadata.json', output))) {
+    try {
+      const catalog = await builtCatalog();
+      await catalog.resolve(nativeSelection(choice));
+      return choice;
+    } catch {
+      // A missing or unreadable sidecar supplies no usable capacity.
+    }
+  }
+  return { ...choice, modelContextWindowTokens: contextWindow };
+}
+
 const setupChoice = `Check --provider and --model in the same setup review or choose a compatible model with ${command('setup')}.`;
 
 function checkQuick(choice, issue, proposed) {
@@ -38,11 +66,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
     build.next = 'Build diagnostics are incomplete. ' + rebuild;
   }
   try {
-    const eve = import.meta.resolve('eve/package.json');
-    const { parseModelMetadata } = await import(new URL('dist/src/compiler/model-catalog.js', eve));
-    const { resolveRuntimeModelSelection, InvalidRuntimeModelSelectionError } =
-      await import(new URL('dist/src/models/resolve-model.js', eve));
-    const metadata = parseModelMetadata(read('.eve/compile/model-metadata.json'));
+    const { metadata, InvalidRuntimeModelSelectionError, resolve: resolveSelection } = await builtCatalog();
     build.fetchedAt = metadata.fetchedAt;
     build.catalogEntries = metadata.models.length;
     async function resolve(role) {
@@ -52,9 +76,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
       let selection;
       try {
         selection = nativeSelection(choice);
-        const { reference } = await resolveRuntimeModelSelection({
-          durability: 'live', selection, modelMetadata: async () => metadata,
-        });
+        const { reference } = await resolveSelection(selection);
         return { status: 'resolved', windowSource: choice.modelContextWindowTokens ? 'explicit' : 'catalog',
           contextWindowTokens: reference.contextWindowTokens, maxOutputTokens: reference.maxOutputTokens };
       } catch (error) {

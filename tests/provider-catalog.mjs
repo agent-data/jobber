@@ -2,11 +2,70 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { discoverModels, languageModels } from '../models/discovery.mjs';
 
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { PassThrough, Writable } from 'node:stream';
+import { modelLists, pickModelChoice, modelPicker } from '../scripts/model-picker.mjs';
+
+function picker(entries) {
+  const input = new PassThrough();
+  let position = 0;
+  const output = new Writable({ write(chunk, _, done) {
+    if (chunk.toString().includes(entries[position]?.[0])) {
+      const [, keys] = entries[position++];
+      setImmediate(() => input.write(keys));
+    }
+    done();
+  } });
+  return { input, output, signal: AbortSignal.timeout(15000) };
+}
+
+test('a newly listed Gateway model retains verified capacity in setup and models pick', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-catalog-'));
+  const prior = process.env.JOBBER_HOME;
+  process.env.JOBBER_HOME = home;
+  t.after(() => { if (prior === undefined) delete process.env.JOBBER_HOME; else process.env.JOBBER_HOME = prior; });
+  const config = (...args) => JSON.parse(execFileSync(process.execPath, ['scripts/jobber.mjs', ...args], {
+    env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' }, encoding: 'utf8',
+  }));
+  const selected = await pickModelChoice(undefined, { ...picker([
+    ['Choose a model provider', '3\r'], ['type to search', 'vercel/auto\r'],
+  ]), beforeList: () => assert.fail('Gateway public browsing must not request credentials') });
+  assert.equal(selected.choice.model, 'vercel/auto');
+  const baseline = config('setup', '--json', '--provider', 'gateway', '--model', selected.choice.model);
+  if (baseline.modelReadiness.main.status === 'resolved') {
+    assert.equal(selected.choice.modelContextWindowTokens, undefined);
+    return;
+  }
+  assert.equal(selected.choice.modelContextWindowTokens, selected.metadata.contextWindow);
+  execFileSync(process.execPath, ['scripts/jobber.mjs', 'setup', '--provider', 'google', '--model', 'gemini-2.5-flash-lite'],
+    { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' } });
+  const result = await modelPicker(picker([
+    ['Model role', '\r'], ['Provider connection', '\x1b[B'.repeat(3) + '\r'],
+    ['type to search', 'vercel/auto\r'], ['Reasoning (Eve setting)', '\r'],
+  ]));
+  assert.equal(result.status, 'saved');
+  assert.deepEqual(result.saved.main, selected.choice);
+  const report = config('config').modelReadiness.main;
+  if (report.status !== 'pending-build') {
+    assert.equal(report.status, 'resolved');
+    assert.equal(report.contextWindowTokens, selected.metadata.contextWindow);
+  }
+});
+
 // Separate opt-in public reads. Names, limits and prices come from live rows.
 // No owner key or private account should be available in this test shell.
 for (const provider of ['gateway', 'openrouter']) {
   test(provider + ' publishes searchable text choices and separates tool support from memory output', async () => {
-    const inventory = await discoverModels(provider, { scope: 'public' });
+    const lists = modelLists();
+    const credential = provider === 'gateway' ? 'AI_GATEWAY_API_KEY' : 'HINDSIGHT_API_LLM_API_KEY';
+    const target = { provider, credential, scope: 'public' };
+    const { inventory } = await lists.refresh(target, () => discoverModels(provider, { scope: 'public' }));
+    assert.equal(lists.get(target).inventory, inventory);
+    lists.invalidate(credential);
+    assert.equal(lists.get(target), undefined);
     const chat = languageModels(inventory);
     const image = 'google/gemini-2.5-flash-image';
     const lite = chat.find(row => row.id === 'google/gemini-2.5-flash-lite');

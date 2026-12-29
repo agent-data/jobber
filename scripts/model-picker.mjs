@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
+import catalog from '../models/public-catalog.json' with { type: 'json' };
+import { withListedCapacity } from './model-readiness.mjs';
 import { providers } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { accountProgress, login } from './chatgpt-login.mjs';
-import { ModelDiscoveryError, describe, discoverModels, languageModels } from '../models/discovery.mjs';
+import { ModelDiscoveryError, describe, discoverModels, gatewayDefault, languageModels } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
 
 // Clack owns rendering, search and cancellation. Load inventory once per refresh,
@@ -53,6 +54,11 @@ export function modelLists() {
   const id = ({ provider, credential, scope }) => [provider, credential, scope].join(':');
   return {
     get: target => entries.get(id(target)),
+    matching(provider, credential) {
+      const route = { provider, credential };
+      const entry = this.get({ ...route, scope: 'account' }) ?? this.get({ ...route, scope: 'public' });
+      return entry?.inventory;
+    },
     invalidate(credential) {
       for (const [key, entry] of entries) if (entry.credential === credential) entries.delete(key);
     },
@@ -75,8 +81,26 @@ export function modelLists() {
   };
 }
 
+// One public inventory and one provider-ID map. A successful empty list,
+// denied account or stale list cannot supply an automatic default.
+export async function findGatewayDefault(lists, memory) {
+  const target = { provider: 'gateway', credential: providers.gateway.key, scope: 'public' };
+  const account = lists.get({ ...target, scope: 'account' });
+  if (account?.error || (account && !account.inventory.models.length)) return;
+  const entry = lists.get(target) ?? await lists.refresh(target, () => discoverModels('gateway'));
+  if (entry.error) return;
+  try {
+    const match = await gatewayDefault(memory.defaultModel, entry.inventory);
+    if (!match || (match.maxOutput && match.maxOutput < memory.maxCompletion)) return;
+    if (account && !languageModels(account.inventory, 'memory').some(row => row.id === match.id)) return;
+    return match.id;
+  } catch {
+    return;
+  }
+}
+
 function backup(provider) {
-  const { observedAt, providers } = JSON.parse(readFileSync(new URL('../models/public-catalog.json', import.meta.url)));
+  const { observedAt, providers } = catalog;
   return { provider, observedAt, source: 'Models.dev', models: providers[provider].map(describe) };
 }
 
@@ -137,6 +161,7 @@ async function browse(io, provider, options, current) {
   const plan = provider === 'chatgpt';
   const credential = plan ? (memory ? 'Hindsight' : 'Eve') : memory?.credential ?? route.key;
   const target = { provider, credential, scope: provider === 'gateway' ? 'public' : 'account' };
+  if (route.publicList && lists.get({ ...target, scope: 'account' })) target.scope = 'account';
   const say = line => io.output.write(line + '\n');
   const title = memory ? 'Choose a memory model' : 'Choose a model';
   if (plan) say('Listing can renew a login. Sign-in survives cancellation. Eve and Hindsight have separate grants.');
@@ -226,9 +251,8 @@ export async function pickModelChoice(current, { input = process.stdin, output =
     const model = row.id;
     const choice = current?.provider === provider && current.model === model ? current : {
       provider, model, reasoning: 'provider-default',
-      ...(provider === 'openrouter' && row.contextWindow > 0 ? { modelContextWindowTokens: row.contextWindow } : {}),
     };
-    return { choice, metadata: row };
+    return { choice: memory ? choice : await withListedCapacity(choice, row.contextWindow), metadata: row };
   }
 }
 

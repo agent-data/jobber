@@ -1,3 +1,4 @@
+import catalog from './public-catalog.json' with { type: 'json' };
 import { privateInput, publicBase } from './direct-endpoints.mjs';
 import { providers } from './native.mjs';
 import { chatGptRecovery } from './chatgpt.mjs';
@@ -11,7 +12,43 @@ export class ModelDiscoveryError extends Error {
   }
 }
 
-async function page(url, headers, signal) {
+// Whitelist only provider-documented codes. In particular, Anthropic advises
+// against matching human-readable messages. See docs/model-controls.md.
+function listingFailure(provider, status, error, retry) {
+  const wait = /^\d{1,9}$/.test(retry) ? ' Retry after ' + Number(retry) + ' seconds.' : '';
+  if (status === 429 && provider === 'openai') {
+    switch (error?.code) {
+      case 'credit_balance_exhausted': return 'Credit balance exhausted. Check the billing account.';
+      case 'organization_spend_limit_exceeded': return 'Organization spend limit reached.';
+      case 'project_spend_limit_exceeded': return 'Project spend limit reached.';
+      case 'api_key_spend_limit_exceeded': return 'API key spend limit reached.';
+      case 'organization_usage_limit_exceeded': return 'Organization usage limit reached.';
+      case 'insufficient_quota': return 'Quota exhausted. Check the billing account and limits.';
+    }
+    if (error?.type === 'insufficient_quota') return 'Quota exhausted. Check the billing account and limits.';
+    if (error?.type === 'rate_limit_error' || error?.code === 'rate_limit_exceeded' || wait)
+      return 'Rate limit reached.' + wait;
+  }
+  if (status === 429 && provider === 'anthropic') {
+    if (error?.details?.error_code === 'enforced_spend_limit_reached') return 'Spend limit reached. Check workspace limits.';
+    return wait ? 'Rate limit reached.' + wait : 'Check rate and workspace spending limits.';
+  }
+  if (provider === 'openrouter') {
+    if (status === 402) return error?.metadata?.limit_source === 'openrouter_in_flight_budget'
+      ? 'In-flight spending limit reached. Check pending requests.' + wait
+      : 'Insufficient credits. Check the account or API key balance.';
+    if (status === 403) return 'Access restricted. Check permissions, privacy settings and guardrails.';
+  }
+  return status === 401 ? 'Credentials rejected.'
+    : status === 403 ? 'Access denied. Check account permissions.'
+    : status === 402 ? 'Check account credit or spending limits.'
+    : status === 429 ? 'Rate or usage limit reached.' + wait
+    : status === 400 ? 'Request rejected. Check the key and account, or restart the listing.'
+    : status >= 300 && status < 400 ? 'Refused a redirect.'
+    : 'Model listing unavailable.' + wait;
+}
+
+async function page(url, headers, signal, provider) {
   let response;
   try {
     response = await fetch(url, { headers, signal, redirect: 'manual' });
@@ -22,17 +59,12 @@ async function page(url, headers, signal) {
     throw new ModelDiscoveryError('Could not reach ' + url.origin + '. Check the connection and retry.', true);
   }
   const status = response.status;
-  const retry = response.headers.get('retry-after');
-  const wait = /^\d+$/.test(retry) ? ' Retry after ' + retry + ' seconds.' : '';
-  const reason = status === 401 ? 'Credentials rejected.'
-    : status === 403 ? 'Access denied. Check account permissions.'
-    : status === 402 ? 'Check account credit or spending limits.'
-    : status === 429 ? 'Rate or usage limit reached.' + wait
-    : status === 400 ? 'Request rejected. Check the key and account, or restart the listing.'
-    : status >= 300 && status < 400 ? 'Refused a redirect.'
-    : 'Model listing unavailable.';
-  await response.body?.cancel();
-  throw new ModelDiscoveryError(reason + ' (HTTP ' + status + ')', status >= 500 || status === 408);
+  const error = status === 429 || status === 402 ? (await response.json().catch(() => null))?.error : undefined;
+  if (!response.bodyUsed) await response.body?.cancel();
+  const reason = listingFailure(provider, status, error, response.headers.get('retry-after'));
+  const id = response.headers.get('request-id') ?? response.headers.get('x-request-id');
+  const request = id && /^[\w.-]{1,128}$/.test(id) ? ', request ' + id : '';
+  throw new ModelDiscoveryError(reason + ' (HTTP ' + status + request + ')', status >= 500 || status === 408);
 }
 
 function rate(value) {
@@ -58,6 +90,19 @@ export function describe(row) {
 const safe = value => typeof value === 'string' && value.trim() && !/[\p{Cc}\p{Cf}]/u.test(value);
 const malformed = () => new ModelDiscoveryError('Incomplete model list. Retry the lookup.');
 
+// Fill capability gaps on the same public service and exact ID only.
+// A release snapshot never determines membership in a live list.
+const indexes = new Map();
+export function withCapabilities(provider, fields) {
+  if (!catalog.providers[provider]) return fields;
+  if (!indexes.has(provider))
+    indexes.set(provider, new Map(catalog.providers[provider].map(row => [row.id, row])));
+  const known = indexes.get(provider).get(fields.id);
+  if (!known) return fields;
+  return { ...fields, text: fields.text ?? known.text, tools: fields.tools ?? known.tools,
+    structured: fields.structured ?? known.structured };
+}
+
 function model(provider, row) {
   const google = provider === 'google';
   const gateway = provider === 'gateway';
@@ -67,7 +112,8 @@ function model(provider, row) {
   const name = row.displayName ?? row.display_name ?? row.name;
   const fields = { id, name: safe(name) ? name : id };
   if (google) {
-    fields.text = row.supportedGenerationMethods?.includes('generateContent');
+    if (row.supportedGenerationMethods && !row.supportedGenerationMethods.includes('generateContent'))
+      fields.text = false;
     fields.maxOutput = row.outputTokenLimit;
   } else if (gateway || router) {
     const params = row.supported_parameters;
@@ -82,6 +128,7 @@ function model(provider, row) {
     fields.maxOutput = router ? row.top_provider?.max_completion_tokens : row.max_tokens;
     if (gateway) {
       fields.type = row.type;
+      if (safe(row.owned_by) && !row.kind) fields.creator = row.owned_by;
       if (row.model_eligibility?.status === 'ineligible') fields.unavailable = true;
       if (Object.hasOwn(row.pricing?.service_tiers ?? {}, 'priority')) fields.priority = true;
       fields.effort = row.reasoning_options?.find(option => option.type === 'effort')?.values;
@@ -92,7 +139,7 @@ function model(provider, row) {
     if (row.capabilities?.effort)
       fields.effort = Object.entries(row.capabilities.effort).filter(([, option]) => option?.supported).map(([level]) => level);
   }
-  return describe(fields);
+  return describe(withCapabilities(provider, fields));
 }
 
 const endpoints = {
@@ -112,7 +159,7 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
     const { availableHelperModels } = await import(new URL('dist/src/models/auth/available-models.js', import.meta.resolve('eve/package.json')));
     try {
       const ids = await availableHelperModels('chatgpt', signal);
-      return { provider, source: 'Eve ChatGPT account', observedAt: new Date().toISOString(),
+      return { provider, scope: 'account', source: 'Eve ChatGPT account', observedAt: new Date().toISOString(),
         models: ids.filter(safe).map(id => ({ id, name: id })) };
     } catch (error) {
       signal?.throwIfAborted();
@@ -144,7 +191,7 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
   const request = signal ? AbortSignal.any([timeout, signal]) : timeout;
   try {
     for (;;) {
-      const result = await page(url, headers, request);
+      const result = await page(url, headers, request, provider);
       const google = provider === 'google';
       const rows = google ? result.models : result.data;
       if (!Array.isArray(rows)) throw malformed();
@@ -185,7 +232,8 @@ export async function listModels(provider, search, signal) {
     const inventory = await discoverModels(provider, { signal });
     const query = search?.toLowerCase();
     const models = languageModels(inventory).filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
-    return { ...inventory, models, access: 'Listing only. Account access and inference are unverified.' };
+    const priced = models.some(row => row.input != null || row.output != null);
+    return { ...inventory, models, ...(priced ? { pricing: 'Base USD per million tokens (input / output). Rates may vary.' } : {}), access: 'Listing only. Account access and inference are unverified.' };
   } catch (error) {
     if (!(error instanceof ModelDiscoveryError)) throw error;
     return { provider, status: 'unavailable', next: error.message };

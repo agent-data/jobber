@@ -7,6 +7,20 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { first, main, setupArgs, switched, specialist } from './model-catalog.mjs';
 
+import { withCapabilities, languageModels } from '../models/discovery.mjs';
+import catalog from '../models/public-catalog.json' with { type: 'json' };
+
+test('a matching Google ID supplies missing tool metadata without adding catalog rows', () => {
+  const image = 'gemini-2.5-flash-image';
+  const lite = 'gemini-2.5-flash-lite';
+  const rows = [image, lite].map(id => withCapabilities('google', { id }));
+  assert.deepEqual(rows.map(row => row.id), [image, lite]);
+  assert.deepEqual(languageModels({ models: rows }).map(row => row.id), [lite]);
+  assert.equal(withCapabilities('openrouter', { id: image }).tools, undefined);
+  const live = catalog.providers.google.find(row => row.id === lite);
+  assert.equal(withCapabilities('google', live).tools, live.tools);
+});
+
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 function installation(t) {
   const home = mkdtempSync(join(tmpdir(), 'jobber-model-control-'));
