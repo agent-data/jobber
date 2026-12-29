@@ -135,29 +135,38 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   say('Providers can charge for use, including quiet checks.');
 }
 
-function showSummary(view, edits) {
-  const { memory, services, models, downloads } = view;
+// Keep the full summary behind Review. Installation can be approved before
+// the installed Hindsight package can tell us which model would run.
+function showDecision(view, edits) {
+  const { memory, services, models, downloads, nextAction } = view;
   say('');
   if (downloads.length) say('Software to install  ' + downloads.join(', '));
   if (services.issue) say(services.issue);
   if (services.torchBackend) say('Allow several GB for CPU memory. See technical details for estimates.');
-  for (const line of services.guidance.filter(line => /First start|pg0 package alone/.test(line))) say(line);
-  say('Terminal       Chat built in · updates ' + (view.terminalUpdates ? 'on' : 'off'));
-  say('Chat           ' + models.main.provider + ' / ' + models.main.model);
-  say('Memory         ' + (services.managed
-    ? 'Local Hindsight (CPU) · ' + memory.provider + ' / ' + (memory.model ?? 'default shown after installation')
-    : 'External Hindsight · ' + memory.origin));
-  say('Time zone      ' + view.timezone);
-  say('Heartbeat      Every four hours on first start. Existing schedules stay as set.');
-  say('Edit notifications in settings. Ask Jobber to pause or change the heartbeat.');
+  else if (downloads.length) for (const line of services.guidance) if (line.startsWith('The pg0 package alone')) say(line);
+  if (Object.values(view.credentials).includes('entered')) say('Jobber saves keys in plaintext in your private .env.');
   if (edits.notificationPreferences) say('Save edited instructions');
+  if (!view.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of view.connections) if (item.channel !== 'terminal') say('Connection     ' + item.id + ' · ' + item.conversation);
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   if (memory.chatgpt) say('Hindsight requires separate ChatGPT sign-in and plan permission.');
-  say('Keys are stored in plaintext in your private .env.');
-  say('Models receive prompts and tool context. Search criteria go to agent-data.');
-  say('Startup resumes background work and deliveries. Even quiet checks can cost money.');
+  if (nextAction !== 'memory-model') say('Chat           ' + models.main.provider + ' / ' + models.main.model);
+  say('Memory         ' + (services.managed
+    ? 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memory.model : '')
+    : 'External Hindsight · ' + memory.origin));
+  if (nextAction === 'install') {
+    say('After installation, choose the memory model and whether to start Jobber.');
+    return 'Install software';
+  }
+  if (nextAction === 'input' || nextAction === 'review') return 'Setup';
+  for (const line of services.guidance) if (line.startsWith('First start')) say(line);
+  say('New heartbeat every four hours in ' + view.timezone + '. Existing schedules stay as set.');
+  say('Ask Jobber to pause or change it. Edit notifications in settings.');
+  say('Models receive prompts, tool context and job evidence.');
+  say('Search criteria go to agent-data.');
+  say('Startup resumes work and deliveries. Even quiet checks can cost money.');
+  return nextAction === 'memory-model' ? 'Memory model' : 'Save and start';
 }
 
 function unfinished(result) {
@@ -235,7 +244,6 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       say(privateEntry);
       explainedKeys = true;
     }
-
     if (name.startsWith('JOBBER_TELEGRAM_') && name.endsWith('_BOT_TOKEN'))
       say('Open https://t.me/BotFather in Telegram. Send /newbot to create a bot or /token for an existing bot. Paste the token here privately.');
     if (name.startsWith('JOBBER_LINQ_OWNER_PHONE')) say('Enter your own phone number with + and country code.');
@@ -480,7 +488,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         view = await review(edits);
       }
       const canSave = !view.services.issue && !view.missing.length;
-      showSummary(view, edits);
+      const heading = showDecision(view, edits);
       if (view.missing.length && view.next !== view.services.issue) say(view.next);
       const memoryStep = view.nextAction === 'memory-model';
       // A post-install pause is read-only until an answer changes. Saving the
@@ -489,7 +497,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         || edits.channel.length || Object.values(view.credentials).includes('entered');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
-      let action = await choose(memoryStep ? 'Memory model' : 'Save and start', [
+      let action = await choose(heading, [
         ...(canSave && label ? [['apply', label]] : []),
         ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
@@ -610,7 +618,6 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       }
       if (result.status !== 'prepared') return unfinished(result);
       prepared = true;
-      say('Settings saved. Required software is ready.');
       for (const item of result.connections) if (item.conversation === 'unavailable') say(item.id + '  ' + item.next);
       if (usesEvePlan(result.models) && !signedIn) {
         const accepted = await approve('Check Eve’s ChatGPT sign-in and sign in if needed? This may renew your session.');

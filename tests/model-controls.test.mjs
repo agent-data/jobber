@@ -200,7 +200,7 @@ test('conversational model search reports a missing direct key and preserves the
 test('setup can enter a ChatGPT ID without opening the credential store or listing the account', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [
-    ['Provider connection', '4\r'], ['Model ID', 'Enter exact\r'],
+    ['Choose a model provider', '4\r'], ['Choose a model', '\x1b[B\x1b[B\r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   const selection = await pickSelection(undefined, { ...ui, beforeList() {

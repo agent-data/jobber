@@ -81,7 +81,8 @@ if sys.argv[1:] == ["first"]:
               (b"Continue unchecked", down + b"\r"), (b"Memory service", b"\r")]
     _, result = wizard(opened + [(b"Save and finish later", down * 2 + b"\r")], exit_code=0)
     assert result.count(b"Checking agent-data access") == 1
-    assert b"settings/account#api-key" in result and b"four hours" in result
+    assert b"settings/account#api-key" in result and b"Install software" in result
+    assert b"Save and start" not in result and b"Press Enter to check" not in result
     assert b"Settings saved" in result and b"Building Jobber" not in result
     assert b"Review your choices" not in result and checked + b"Terminal" not in result
     _, resumed = wizard([(b"Save and install", b"\x1b")])
@@ -213,7 +214,7 @@ if sys.argv[1:] == ["deferred-linq"]:
     for visit in [first, []]:
         _, result = wizard(visit + [later], exit_code=0)
         assert b"Settings saved" in result and b"did not start" in result
-        assert b"Chat built in" in result and "Connection     linq · ".encode() in result
+        assert "Connection     linq · ".encode() in result
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
     review = cancel_at([change, (b"Back to review", down * 5 + b"\r"),
                         (b"Which connections need setup again?", b" \r"),
@@ -256,9 +257,19 @@ if sys.argv[1:] == ["resume"]:
     assert b"Checking agent-data access" not in resumed and resumed.strip().endswith(retry.encode())
     sys.exit(0)
 
+if sys.argv[1:] == ["withdraw"]:
+    _, result = wizard([change, (b"Terminal updates", down * 5 + b"\r"),
+                        (b"Allow updates in authenticated terminal chats?", b"n"), later], exit_code=0)
+    assert b"updates off" in result and b"Remove on save  terminal" in result
+    assert b"Checking agent-data access" not in result
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory"]:
     _, unchanged = wizard([(b"Finish later", down * 2 + b"\r")], exit_code=0)
     assert b"Use this model and start Jobber" in unchanged and b"Save and finish later" not in unchanged
+    for evidence in [b"four hours", b"Existing schedules", b"quiet checks", b"prompts", b"agent-data"]:
+        assert evidence in unchanged, evidence
+    assert b"plaintext" not in unchanged and b"Chat           " not in unchanged
     _, result = wizard([(b"Change memory model", down + b"\r"), (b"Back to memory", down + b"\r"),
         (b"Exact model ID", b"gpt-4.1-mini\r"), later], exit_code=0)
     assert b"Checking agent-data access" not in result
@@ -295,14 +306,13 @@ service = direct + [skip, *search_key]
 memory = external if intel else [(b"Memory service", b"\r")]
 common = service + memory
 review = cancel_at(common + [cancel])
-assert b"openai / gpt-4.1" in review and b"Chat built in" in review
+assert b"openai / gpt-4.1" in review and b"plaintext" in review
 if intel:
     assert b"External Hindsight" in review and b"pg0-embedded==" in review
     assert b"hindsight-api==" not in review
 else:
     assert b"Local Hindsight" in review and b"CPU" in review
-for evidence in [b"Time zone", b"four hours", b"Existing schedules", b"quiet checks", b"prompts",
-                 b"agent-data", b"Software to install", b"Review or change settings", b"View technical details"]:
+for evidence in [b"Software to install", b"Review or change settings", b"View technical details"]:
     assert evidence in review, evidence
 for detail in [b"Linq", b"adapter constructed", b"catalog entries", b"shared owner password", b"context tokens"]:
     assert detail not in review, detail
@@ -351,7 +361,7 @@ mode = cancel_at(bot_only + [(b"Set up later", b"\x1b")])
 assert "● Poll locally".encode() in mode
 bot = [(b"Receive messages on telegram", b"\r"), (b"JOBBER_TELEGRAM_BOT_TOKEN", typed)]
 phone = cancel_at(bot_only + bot + search_key + [cancel])
-assert b"Connection     telegram" in phone and b"Chat built in" in phone
+assert b"Connection     telegram" in phone
 line = direct + [(optional, b" \r"), (b"Enter private details for linq", b"n"), *search_key, change,
                  (b"Choose additional software for Linq", down * 4 + b"\r"), (b"Which features", b" " + down + b" \r")]
 software = cancel_at(line + [cancel])
@@ -372,4 +382,4 @@ assert b"Connection     telegram" in review and b"JOBBER_TELEGRAM_WEBHOOK" not i
 for mode, extra in [(down, webhook), (b"", [])]:
     review = cancel_at(bot_only + [(b"Receive messages on telegram", mode + b"\r"), bot[1],
         *extra, *search_key, *channels, (optional, down + b" \r"), cancel])
-    assert b"Chat built in" in review and b"Connection     telegram" not in review
+    assert b"Connection     telegram" not in review

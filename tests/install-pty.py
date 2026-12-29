@@ -430,7 +430,7 @@ def review_and_return(owner, app, retry, **options):
                   "External Hindsight" if intel else "Local Hindsight (CPU)"]:
         assert label in visible, label
     first, _, edited = visible.partition("Review or change settings")
-    assert "Chat built in" in first and "Chat built in" in edited
+    assert "Terminal chat is built in" in first and "Terminal chat is built in" in edited
     assert "Connection     mcp" not in first and "Connection     mcp" in edited
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()

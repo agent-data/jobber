@@ -386,6 +386,12 @@ test('fresh setup can skip all extras, check search access once and return befor
   assert.equal(review.terminalUpdates, true);
   assert.equal(review.nextAction, 'install');
   for (const name of ['runtime.json', 'connection.json', 'hindsight']) assert.equal(existsSync(join(home, name)), false);
+  walkthrough(t, env, 'withdraw');
+  const withdrawn = JSON.parse(setup('--json').stdout);
+  assert.equal(withdrawn.terminalUpdates, false);
+  assert.deepEqual(withdrawn.connections, []);
+  assert.deepEqual(withdrawn.destinations, []);
+  assert.equal(withdrawn.nextAction, 'install');
 });
 
 test('custom model and search endpoints get private guidance without a public lookup', t => {
