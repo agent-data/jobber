@@ -259,9 +259,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
   requirePrivateHome();
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
-  completed.push(...privateInputs.save([...privateNames]));
   try {
-    setup(review.models.main, options, review.memory, completed);
+    setup(review.models.main, options, review.memory, completed, privateInputs, [...privateNames]);
   } catch (error) {
     if (completed.includes('settings')) error.resume = reviewCommand + featureFlags(options.feature ?? []);
     throw error;
@@ -301,11 +300,10 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     installSoftware(review.software, completed, resume);
     review = accountStatus(await inspect(remaining, privateInputs));
     // Hindsight's installed provider decides whether it needs an API key.
-    // Start a fresh edit against the .env just saved. Never replay receivers.
+    // Continue from this writer’s committed values. Never replay receivers.
     const { credential } = review.memory;
     if (askMemory && credential && review.missing.includes(credential) &&
         !review.manualInputs.includes(credential) && !review.services.issue) {
-      privateInputs = readPrivateInputs();
       if (!await askMemory(review.memory, privateInputs)) return { status: 'memory-paused' };
       completed.push(...privateInputs.save([credential]));
       review = accountStatus(await inspect(remaining, privateInputs));
@@ -314,7 +312,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
       return { ...review, status: 'memory-model' };
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
-    if (services.install.length && options.json) setup(undefined, {}, review.memory);
+    if (services.install.length && options.json) setup(undefined, {}, review.memory, undefined, privateInputs);
   }
   if (options.json && review.memory.chatgpt) {
     const pending = await checkMemorySignIn(review, settings().values.hindsight);
@@ -351,7 +349,7 @@ export async function runSetup(operation, values, completed) {
   }
   if (operation === 'configure') {
     const main = selection(values, readSettingsFile().models?.main);
-    const memory = setup(main, undefined, undefined, completed);
+    const memory = setup(main, undefined, undefined, completed, privateInputs);
     const { models, workspace } = settings().values;
     const { quickIssue } = modelSettingsReport(models);
     if (quickIssue) console.error('Quick review unavailable. ' + quickIssue);

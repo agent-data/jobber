@@ -1,26 +1,20 @@
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { configPath, environmentSource, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
 import { linqCredential } from './linq-settings.mjs';
 
+import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
 import { providerKeys } from '../models/native.mjs';
 export { providerKeys };
 const fields = new Set([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
   'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']);
 
 // Prompt, path and replacement guarantees and limits: ../docs/storage.md#private-input
-function checkPrivate(path, directory = false) {
-  const file = lstatSync(path, { throwIfNoEntry: false });
-  if (!file) return;
-  if (!(directory ? file.isDirectory() : file.isFile()) || file.uid !== process.getuid() || (file.mode & 0o077))
-    throw new Error(`Check ownership and permissions on ${path}. Use a private ${directory ? 'directory (700)' : 'file (600)'} owned by your account.`);
-}
-
 export function checkHome() {
   const project = resolve(import.meta.dirname, '..');
   if (home === project || home.startsWith(project + sep))
@@ -71,7 +65,9 @@ function assign(source, name, value) {
 
 export function privateInputs() {
   checkHome();
-  let original = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+  const readEnvironment = () => existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+  let original = environmentSource;
+  let baseline = readSettingsFile();
   // The wizard makes drafts visible to local configuration checks. Dropping
   // a draft must also restore the value those checks used before editing.
   const pending = new Map();
@@ -108,41 +104,28 @@ export function privateInputs() {
         pending.delete(name);
       }
     },
-    save(names) {
-      if (!pending.size) return [];
+    save(names, publish) {
       requirePrivateHome();
       const changed = names.filter(name => pending.has(name));
-      if (!changed.length) return [];
       const candidate = changed.reduce((source, name) => {
         const base = connectionBases[name];
         if (base && fromShell(base) && privateInput(base)) source = assign(source, base, privateInput(base));
         return assign(source, name, pending.get(name).value);
       }, original);
-      // Exclusive sibling creation serializes Jobber writers. A competing edit
-      // or interrupted write remains available for the owner to inspect.
-      const lock = envPath + '.update';
-      let fd;
-      try { fd = openSync(lock, 'wx', 0o600); }
-      catch (error) {
-        if (error.code === 'EEXIST')
-          throw new Error(`Another credential update is active or interrupted. Wait for it to finish or inspect ${lock} privately before retrying.`);
-        throw error;
-      }
-      let renamed = false;
-      try {
-        if ((existsSync(envPath) ? readFileSync(envPath, 'utf8') : '') !== original)
+      return withSave(home, () => {
+        checkHome();
+        checkPrivate(configPath);
+        if (readEnvironment() !== original)
           throw new Error('The private environment changed. Review it and repeat setup.');
-        writeFileSync(fd, candidate, { flush: true });
-        checkPrivate(lock);
-        renameSync(lock, envPath);
-        renamed = true;
-        original = candidate;
+        if (!isDeepStrictEqual(readSettingsFile(), baseline))
+          throw new Error('Settings changed during setup. Reopen setup to review them.');
+        if (changed.length) replacePrivate(envPath, candidate);
+        publish?.(changed);
+        original = readEnvironment();
+        baseline = readSettingsFile();
         for (const name of changed) pending.delete(name);
         return changed;
-      } finally {
-        closeSync(fd);
-        if (!renamed) unlinkSync(lock);
-      }
+      });
     },
   };
 }

@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { isDeepStrictEqual, parseEnv } from 'node:util';
+import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
@@ -7,7 +8,7 @@ import { generationRoute, managedPort, memoryProvider, memorySetup } from './man
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
 import { providers } from '../models/native.mjs';
-import { modelDefaults, modelsFromSettings, updateSettings, validateModelSettings } from '../models/settings.mjs';
+import { modelDefaults, modelsFromSettings, validateModelSettings } from '../models/settings.mjs';
 
 if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
 export const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
@@ -22,8 +23,9 @@ export const connectionBases = {
   ...Object.fromEntries(Object.values(providers).filter(route => route.key).map(route => [route.key, route.base])),
   AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL',
 };
-if (existsSync(envPath)) {
-  const saved = parseEnv(readFileSync(envPath, 'utf8'));
+export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+if (environmentSource) {
+  const saved = parseEnv(environmentSource);
   for (const [key, base] of Object.entries(connectionBases)) {
     if (!saved[key]?.trim()) continue;
     processKeys.delete(key);
@@ -307,21 +309,14 @@ export function defaultNotificationPreferences() {
 // https://nodejs.org/api/fs.html#file-system-flags
 function savePreferences(workspace, draft) {
   const path = join(workspace, 'notification-preferences.md');
-  const create = { flag: 'wx', mode: 0o600 };
-  if (!draft) {
-    try { writeFileSync(path, defaultNotificationPreferences(), create); }
-    catch (error) { if (error.code !== 'EEXIST') throw error; }
-    return;
-  }
-  if (draft.original === undefined) return writeFileSync(path, draft.content, create);
-  if (readFileSync(path, 'utf8') !== draft.original)
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+  if (!draft && current !== undefined) return;
+  if (draft && current !== draft.original)
     throw new Error('Notification preferences changed during setup. Reopen setup to review them.');
-  const temporary = path + '.' + process.pid + '.tmp';
-  writeFileSync(temporary, draft.content, create);
-  renameSync(temporary, path);
+  replacePrivate(path, draft?.content ?? defaultNotificationPreferences());
 }
 
-export function setup(selection, edits, resolvedMemory, completed) {
+export function setup(selection, edits, resolvedMemory, completed, privateInputs, names = []) {
   let message;
   function prepare(saved) {
     const candidate = setupCandidate(saved, selection, edits);
@@ -335,24 +330,31 @@ export function setup(selection, edits, resolvedMemory, completed) {
     }
     return candidate;
   }
-  if (existsSync(configPath)) {
-    updateSettings(prepare);
-  } else {
-    const initial = prepare(defaults());
-    validateModelSettings(initial);
+  const saved = readSettingsFile();
+  const candidate = prepare(existsSync(configPath) ? saved : defaults());
+  validateModelSettings(candidate);
+  const { workspace } = settings(candidate).values;
+  function publish(changed) {
+    completed?.push(...changed);
+    if (!isDeepStrictEqual(saved, candidate))
+      replacePrivate(configPath, JSON.stringify(candidate, null, 2) + '\n');
+    completed?.push('settings');
+    if (!existsSync(envPath)) replacePrivate(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# GOOGLE_GENERATIVE_AI_API_KEY=\n# OPENROUTER_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n');
+    // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
+    try { mkdirSync(workspace, { recursive: true }); }
+    catch (cause) {
+      throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
+    }
+    savePreferences(workspace, edits?.notificationPreferences);
+  }
+  if (privateInputs) privateInputs.save(names, publish);
+  else {
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    writeFileSync(configPath, `${JSON.stringify(initial, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    withSave(home, () => {
+      if (!isDeepStrictEqual(readSettingsFile(), saved)) throw new Error('Settings changed. Repeat setup.');
+      checkPrivate(configPath);
+      publish([]);
+    });
   }
-  // The settings write has finished if a later workspace step fails. Recovery
-  // can safely use the saved choices instead of replaying a removal.
-  completed?.push('settings');
-  const workspace = settings().values.workspace;
-  if (!existsSync(envPath)) writeFileSync(envPath, '# Provider secrets only. Saved model and agent-data keys take precedence.\n# OPENAI_API_KEY=\n# ANTHROPIC_API_KEY=\n# AI_GATEWAY_API_KEY=\n# GOOGLE_GENERATIVE_AI_API_KEY=\n# OPENROUTER_API_KEY=\n# AGENT_DATA_API_KEY=\n# HINDSIGHT_API_LLM_API_KEY=\n# HINDSIGHT_API_KEY=\n', { flag: 'wx', mode: 0o600 });
-  // https://nodejs.org/api/fs.html#fsmkdirsyncpath-options
-  try { mkdirSync(workspace, { recursive: true }); }
-  catch (cause) {
-    throw new Error(`Cannot create the workspace (${cause.code}). Check JOBBER_WORKDIR and directory permissions, then apply the saved choices.`, { cause });
-  }
-  savePreferences(workspace, edits?.notificationPreferences);
   return message;
 }

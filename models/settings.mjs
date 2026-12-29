@@ -1,7 +1,8 @@
-import { closeSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { checkPrivate, replacePrivate, withSave } from './private-files.mjs';
 import { nativeSelection } from './native.mjs';
 
 // Eve 1.27's portable syntax; availability/mapping remains provider-owned.
@@ -82,9 +83,6 @@ export function buildSettings(values) {
   return { ...values, models: {} };
 }
 
-// Exclusive create serializes Jobber's CLI/tool writers; same-directory rename
-// publishes complete JSON to readers. No daemon, polling, or session store.
-// https://nodejs.org/api/fs.html#file-system-flags ; https://nodejs.org/api/fs.html#fsrenamesyncoldpath-newpath
 export function updateModelSettings(role, selection) {
   if (!['main', 'deep'].includes(role)) throw new Error('Model role must be main or deep.');
   return updateSettings(saved => {
@@ -105,15 +103,8 @@ export function validateModelSettings(candidate) {
 }
 export function updateSettings(prepare) {
   const path = modelSettingsPath();
-  const lock = `${path}.model-update`;
-  let fd;
-  try { fd = openSync(lock, 'wx', statSync(path).mode & 0o777); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error(`Another model update owns ${lock}, or its process was interrupted. Let it finish; inspect that file before retrying an interrupted update.`, { cause: error });
-    throw error;
-  }
-  let renamed = false;
-  try {
+  return withSave(dirname(path), () => {
+    checkPrivate(path);
     const saved = JSON.parse(readFileSync(path, 'utf8'));
     // Validate the replacement, not the broken choice the user is correcting.
     // Isolate nested edits (including Telegram registration) from the comparison baseline.
@@ -122,15 +113,8 @@ export function updateSettings(prepare) {
     // Compare saved values, not JSON member order or resolved follow-main values.
     // Contract and Node comparison semantics: ../docs/model-controls.md.
     const changed = !isDeepStrictEqual(saved, candidate);
-    if (changed) {
-      writeFileSync(fd, JSON.stringify(candidate, null, 2) + '\n', { flush: true });
-      closeSync(fd); fd = undefined;
-      renameSync(lock, path); renamed = true;
-    }
+    if (changed) replacePrivate(path, JSON.stringify(candidate, null, 2) + '\n');
     return { status: changed ? 'saved' : 'unchanged', ...report,
       ...(candidate.models.importedFrom ? { importedFrom: candidate.models.importedFrom } : {}) };
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-    if (!renamed) unlinkSync(lock);
-  }
+  });
 }
