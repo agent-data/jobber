@@ -4,7 +4,7 @@ import { checkPrivate, replacePrivate, withSave } from '../models/private-files.
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { generationRoute, managedPort, memoryProvider, memorySetup } from './managed-memory.mjs';
+import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
 import { providers } from '../models/native.mjs';
@@ -14,7 +14,10 @@ if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a dir
 export const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
 export const configPath = join(home, 'config.json');
 export const envPath = join(home, '.env');
-const processKeys = new Set(Object.keys(process.env));
+// Child operations must resolve the committed file again, with each
+// original shell value still distinguishable from a private assignment.
+export const launchShell = { ...process.env };
+const processKeys = new Set(Object.keys(launchShell));
 export const fromShell = key => processKeys.has(key);
 // Resolve each selected account with its own endpoint before creating any
 // adapters. A saved standard key has an implicit standard URL. A later shell
@@ -23,9 +26,23 @@ export const connectionBases = {
   ...Object.fromEntries(Object.values(providers).filter(route => route.key).map(route => [route.key, route.base])),
   AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL',
 };
+// Hindsight receives an API key only for its approved full service URL.
+// Native file overrides keep their meaning. A wizard binding is private
+// credential metadata, never an override of the owner's editable address.
+export const memoryBinding = {};
+export function memoryKey(url) {
+  return memoryBinding.address === url ? process.env.HINDSIGHT_API_KEY ?? '' : '';
+}
 export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
-if (environmentSource) {
+if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
   const saved = parseEnv(environmentSource);
+  if (saved.HINDSIGHT_API_KEY?.trim()) {
+    processKeys.delete('HINDSIGHT_API_KEY');
+    processKeys.delete('HINDSIGHT_API_URL');
+    delete process.env.HINDSIGHT_API_URL;
+    memoryBinding.address = saved.JOBBER_HINDSIGHT_KEY_URL ?? saved.HINDSIGHT_API_URL ??
+      readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
+  }
   for (const [key, base] of Object.entries(connectionBases)) {
     if (!saved[key]?.trim()) continue;
     processKeys.delete(key);
@@ -34,8 +51,27 @@ if (environmentSource) {
       delete process.env[base];
     }
   }
+  // Only a conflicting shell requires looking up the saved generator
+  // here. Pin the whole selected connection before Hindsight can substitute
+  // its generic key or redirect the shared account. Leave independent
+  // operation overrides and environment-only installations untouched.
+  const generation = ['PROVIDER', 'MODEL', 'REASONING_EFFORT', 'API_KEY', 'BASE_URL']
+    .map(field => 'HINDSIGHT_API_LLM_' + field);
+  if (generation.some(fromShell)) {
+    const provider = saved.HINDSIGHT_API_LLM_PROVIDER ?? readSettingsFile().hindsight?.provider;
+    const { credential } = memoryConnection(provider, name => saved[name]);
+    if (provider === 'chatgpt' || saved[credential ?? 'HINDSIGHT_API_LLM_API_KEY']?.trim()) {
+      for (const name of generation) {
+        processKeys.delete(name);
+        delete process.env[name];
+      }
+    }
+  }
   for (const [name, value] of Object.entries(saved)) if (!fromShell(name)) process.env[name] = value;
 }
+delete process.env.JOBBER_HINDSIGHT_KEY_URL;
+if (fromShell('HINDSIGHT_API_KEY')) memoryBinding.address = process.env.HINDSIGHT_API_URL ??
+  readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
 configureOpenAI();
 // Native Eve 1.27 and Linq clients use default fetch. Keep authenticated
 // supervisor calls and inherited child traffic to Jobber on the Mac.
@@ -76,7 +112,7 @@ export function memoryInputIssue(name, shellInputs) {
 // Eve loads project files after Jobber has resolved the process and private
 // environment. Protect the absence of a quick override and each direct key’s
 // destination during start and dev. See docs/model-controls.md.
-export function eveEnvironment() {
+export function eveEnvironment(hindsight = settings().values.hindsight) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
   // Eve protects even an empty inherited value from project files. The Find
@@ -84,6 +120,8 @@ export function eveEnvironment() {
   // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117
   if (env.AGENT_DATA_API_KEY && directKeyIssue('AGENT_DATA_API_KEY')) throw new Error(directKeyIssue('AGENT_DATA_API_KEY'));
   env.AGENT_DATA_BASE_URL ??= '';
+  env.HINDSIGHT_API_KEY = memoryKey(hindsight.url);
+  env.HINDSIGHT_API_URL = hindsight.url;
   Object.assign(env, openAIEnvironment());
   for (const [provider, standard] of Object.entries(directBases)) {
     const key = provider.toUpperCase() + '_API_KEY';
@@ -324,11 +362,12 @@ function preferenceEdit(workspace, draft) {
 }
 
 export function setup(selection, edits, resolvedMemory, completed, privateInputs, names = []) {
-  let message, workspace;
+  let message, workspace, address;
   function prepare(saved) {
     const candidate = setupCandidate(saved, selection, edits);
     const { values } = settings(candidate);
     workspace = values.workspace;
+    address = values.hindsight.url;
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
     if (!resolvedMemory && memory.defaultModel)
       throw new Error('Choose a qualified gateway model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
@@ -359,7 +398,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     preferences.publish();
     return { saved: serialized ? JSON.parse(serialized) : saved, seed };
   }
-  if (privateInputs) privateInputs.save(names, publish, preferences.check);
+  if (privateInputs) privateInputs.save(names, publish, preferences.check, address);
   else {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     withSave(home, () => {

@@ -1,13 +1,13 @@
+import { lockActivation } from './activation.mjs';
 import { command } from './setup-commands.mjs';
 import { modelSettingsReport } from '../models/settings.mjs';
 import { conversationNext, modelReadiness } from './model-readiness.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { openAIEnvironment } from '../models/direct-endpoints.mjs';
 import { softwareAdvice } from './optional-software.mjs';
 import { checkMemorySignIn } from './setup-memory.mjs';
-import { fromShell, home, settings } from './settings.mjs';
+import { launchShell, home, settings } from './settings.mjs';
 
 export const scheduleWarning = 'Couldn’t confirm the heartbeat schedule. It may still run.';
 const app = resolve(import.meta.dirname, '..');
@@ -15,9 +15,10 @@ const app = resolve(import.meta.dirname, '..');
 // Let each ordinary command load the saved private file afresh. Forwarding its
 // values as shell variables would change endpoint and credential precedence.
 // Capture native banners separately from the machine-readable setup result.
-function launch(operation, stdio) {
-  const env = Object.fromEntries(Object.entries({ ...process.env, ...openAIEnvironment() }).filter(([key]) => fromShell(key)));
-  return spawnSync(process.execPath, ['scripts/jobber.mjs', operation, ...(operation === 'start' ? ['--json'] : [])], { cwd: app, env, stdio, encoding: 'utf8' });
+function launch(operation, stdio, coordinated = false) {
+  const entry = !coordinated ? 'scripts/jobber.mjs' : operation === 'build' ? 'scripts/build.mjs' : 'scripts/runtime.mjs';
+  return spawnSync(process.execPath, [entry, operation, ...(operation === 'start' ? ['--json'] : [])],
+    { cwd: app, env: launchShell, stdio, encoding: 'utf8' });
 }
 
 // The ordinary client needs actual terminal streams. Wait for /exit without
@@ -26,8 +27,8 @@ export function openTerminal() {
   return launch('connect', 'inherit').status === 0;
 }
 
-function run(operation) {
-  const result = launch(operation, 'pipe');
+export function run(operation, coordinated = false) {
+  const result = launch(operation, 'pipe', coordinated);
   if (result.status !== 0) {
     // A failed external health check happens before there's a local service
     // log. Return its public category without forwarding native diagnostics.
@@ -39,7 +40,11 @@ function run(operation) {
       throw new Error(`${conflict[1]} cannot use port ${conflict[2]} (EADDRINUSE). Check which process owns the port. Choose a free port with ${setting} and rerun setup.`);
     }
     const failed = `Jobber ${operation} failed (${result.error?.code ?? result.signal ?? result.status}). `;
-    const warning = result.stderr?.includes('managed PostgreSQL') || result.stderr?.includes('Managed PostgreSQL')
+    const warning = operation === 'refresh-memory'
+      ? 'Settings saved. Check memory status and the Hindsight log, then reopen setup to retry Hindsight.'
+      : /^Error: .*?Linq/im.test(result.stderr)
+        ? 'Check Linq status and compare any existing subscriptions before retrying.'
+      : /^Error: .*?(PostgreSQL|pg0|database)/im.test(result.stderr)
       ? 'Check the managed PostgreSQL installation, private storage and logs before retrying.'
       : 'Check live status and the private service logs before retrying.';
     const building = operation === 'build';
@@ -66,12 +71,13 @@ export async function startPrepared(review, completed, { interactive = false } =
   const entry = lstatSync(native, { throwIfNoEntry: false });
   if (entry && native !== values.runtime.workflowData && (!entry.isSymbolicLink() || resolve(dirname(native), readlinkSync(native)) !== values.runtime.workflowData))
     throw new Error('This checkout is bound to different Workflow data. Check JOBBER_HOME and the selected checkout before building.');
-  console.error('Building Jobber…');
-  run('build');
-  completed.push('build');
-  console.error('Starting Jobber and checking the services…');
+  const release = lockActivation();
   try {
-    const current = JSON.parse(run('start'));
+    console.error('Building Jobber…');
+    run('build', true);
+    completed.push('build');
+    console.error('Starting Jobber and checking the services…');
+    const current = JSON.parse(run('start', true));
     completed.push('start');
     return runningSetup(review, { interactive, current });
   } catch (error) {
@@ -79,7 +85,7 @@ export async function startPrepared(review, completed, { interactive = false } =
     // private, so preserve the new model check even if a service failed.
     error.modelReadiness = await modelReadiness(modelSettingsReport(values.models));
     throw error;
-  }
+  } finally { release(); }
 }
 
 // Only an approved live check or startup reaches this path. Keep the raw

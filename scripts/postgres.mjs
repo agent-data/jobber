@@ -1,4 +1,5 @@
 // Native pg0 lifecycle; legacy setting aliases and ownership contracts: ../docs/storage.md.
+import { processIdentity } from './process-identity.mjs';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -72,6 +73,18 @@ export function storageSettings(config) {
   return { pg0Home: config.hindsight.pg0Home, pg0Installation: config.hindsight.pg0Installation,
     discoveryPython: config.hindsight.python };
 }
+// pg0's running flag includes a successful psql SELECT 1. A failed
+// health query does not prove that the postmaster has exited.
+export function postmaster(dataDirectory) {
+  if (!dataDirectory) return;
+  const path = join(dataDirectory, 'postmaster.pid');
+  let pid;
+  try { pid = Number(readFileSync(path, 'utf8').split('\n')[0]); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error('Cannot verify the PostgreSQL process. Inspect postmaster.pid.');
+  return processIdentity(pid);
+}
+
 export function databaseOperation(config, operation, { beforeStart, connection } = {}) {
   const env = { ...platformEnvironment(), PG0_EXECUTABLE: process.env.PG0_EXECUTABLE,
     PG0_HOME: config.pg0Home, PG0_INSTALLATION_DIR: config.pg0Installation };
@@ -80,7 +93,7 @@ export function databaseOperation(config, operation, { beforeStart, connection }
   const info = () => JSON.parse(native('info', '--output', 'json'));
   if (operation === 'start') {
     const previous = info();
-    if (previous.running) throw new Error('The named jobber pg0 instance is already running outside this receipt. Inspect its owner before starting.');
+    if (previous.running || postmaster(previous.data_dir)) throw new Error('The named jobber pg0 instance is already running outside this receipt. Inspect its owner before starting.');
     beforeStart?.();
     const directory = join(config.pg0Home, 'instances', 'jobber');
     const password = bootstrapPassword(directory, previous);

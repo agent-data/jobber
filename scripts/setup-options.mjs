@@ -12,7 +12,7 @@ const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOption
   channel: repeated, feature: repeated, 'software-only': flag, remove: repeated, repair: repeated, 'remove-destination': repeated,
   'telegram-poll': repeated, 'telegram-webhook': repeated, pair: string,
   memory: string, 'memory-url': string, 'memory-provider': string, 'memory-model': string, 'memory-login': flag, timezone: string,
-  credential: string, stdin: flag, replace: flag, apply: flag, install: flag, start: flag, 'accept-endpoints': flag };
+  credential: string, stdin: flag, replace: flag, apply: flag, restart: string, install: flag, start: flag, 'accept-endpoints': flag };
 
 const descriptions = {
   help: 'Show help (-h) before opening private settings.',
@@ -41,6 +41,7 @@ const descriptions = {
   stdin: 'Read --credential from private single-line redirected input.',
   replace: 'Approve replacing the named --credential.',
   apply: 'Save reviewed settings and credentials. May check Telegram or Linq accounts.',
+  restart: 'With --apply, approve the exact reviewed restart of hindsight or jobber. Running work can be interrupted.',
   install: 'With --apply or --software-only, approve required software downloads and installation.',
   start: 'Build and start saved settings separately. Listeners, scheduled work and deliveries can resume and cost money.',
   'accept-endpoints': 'Approve reviewed custom destinations for this apply or start only.',
@@ -103,6 +104,8 @@ function action(values) {
   }
   if (values.start && !only('start', 'json', 'accept-endpoints'))
     throw new Error('Use --json --start separately after reviewing and applying your setup.');
+  if (values.restart !== undefined && (!values.apply || !['jobber', 'hindsight'].includes(values.restart)))
+    throw new Error('Approve only the reviewed action with --apply --restart hindsight or --apply --restart jobber.');
   if (values.install && !values.apply) throw new Error('Review downloads before approving them with --apply --install.');
   if (values['accept-endpoints'] && !values.start && !values.apply)
     throw new Error('Approve custom destinations only with --apply or --start.');
@@ -154,6 +157,7 @@ export async function setupCommand(args) {
       if (error.modelReadiness) (await import('./model-readiness.mjs')).showModelReadiness(error.modelReadiness);
       if (completed.length) console.error('Completed steps  ' + completed.join(', '));
       if (wizardHome && completed.includes('settings')) console.error('Settings saved. Setup is incomplete.');
+      else if (wizardHome && completed.includes('stopped Jobber')) console.error('Jobber stopped. Check the completed steps before restarting.');
       else if (wizardHome && completed.length) console.error('Private inputs saved. Settings were not saved.');
       console.error(next);
     }

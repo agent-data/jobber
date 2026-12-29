@@ -1,3 +1,4 @@
+import { activation, activationTarget, lockActivation, runtimeRecord, sameApproval } from './activation.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { modelReadiness } from './model-readiness.mjs';
 import { verifyTelegram } from './telegram-setup.mjs';
@@ -13,11 +14,11 @@ import { downloadConsent, installSoftware, softwareReview } from './setup-softwa
 import { setupGuidance } from './setup-guidance.mjs';
 import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
-import { configPath, defaults, directKeyIssue, envPath, home, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
+import { configPath, defaults, directKeyIssue, envPath, home, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
-import { runningSetup, startPrepared } from './setup-start.mjs';
+import { run, runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges, connectionImpact, selectedConnections } from './connections.mjs';
@@ -29,8 +30,7 @@ function resumeInstallation(endpoints, feature = []) {
 }
 
 function recordedState() {
-  const path = join(home, 'runtime.json');
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).state : 'stopped';
+  return runtimeRecord()?.state ?? 'stopped';
 }
 
 async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
@@ -58,7 +58,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (!options.provider) missing.push('provider');
     if (!options.model) missing.push('model');
   }
-  const runtime = recordedState();
+  const record = runtimeRecord();
+  const runtime = record?.state ?? 'stopped';
   const removing = [...(options.remove ?? []), ...(options['remove-destination'] ?? [])];
   const candidate = setupCandidate(saved, main, options);
   const { values, sources, generationEndpoints, generationShellInputs } = previewSettings(candidate);
@@ -142,7 +143,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (quickSource === 'JOBBER_QUICK_MODEL' && models.quick)
     notices.push('JOBBER_QUICK_MODEL overrides quick review and uses the direct OpenAI connection. Check billing with that provider.');
   keys.add('AGENT_DATA_API_KEY');
-  if (process.env.HINDSIGHT_API_KEY) keys.add('HINDSIGHT_API_KEY');
+  const accessKey = memoryKey(values.hindsight.url);
+  if (accessKey) keys.add('HINDSIGHT_API_KEY');
+  else if (process.env.HINDSIGHT_API_KEY) notices.push('The saved Hindsight key belongs to another address. Jobber will leave it out. Enter a matching key here if the new service requires one.');
   if (memory.credential) keys.add(memory.credential);
   const required = [...keys];
   for (const item of overview.connections) if (item.channel === 'telegram')
@@ -150,7 +153,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const { id } of phones) {
     for (const name of Object.values(linqInputs(id))) keys.add(name);
   }
-  for (const key of required) if (!privateInput(key)?.trim()) missing.push(key);
+  for (const key of required) if (!(key === 'HINDSIGHT_API_KEY' ? accessKey : privateInput(key))?.trim()) missing.push(key);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
   const searchIssue = directKeyIssue('AGENT_DATA_API_KEY');
@@ -166,7 +169,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const name of generationEndpoints) if (!endpoints.includes(name)) endpoints.push(name);
   // An external server receives conversation data even without an API key.
   // https://eve.dev/docs/memory#hindsight
-  if (!services.managed && (process.env.HINDSIGHT_API_KEY || address.href !== new URL(defaults().hindsight.url).href))
+  if (!services.managed && (accessKey || address.href !== new URL(defaults().hindsight.url).href))
     endpoints.push('HINDSIGHT_API_URL');
   if (services.managed && process.env.HINDSIGHT_API_LLM_API_KEY && saved.hindsight?.provider && provider !== saved.hindsight.provider)
     endpoints.push('the new Hindsight provider');
@@ -202,6 +205,18 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       : plan.downloads.length ? (services.managed && !memory.model ? 'install' : 'install-start')
       : services.managed && saved.models?.main && !saved.hindsight?.model ? 'memory-model' : 'start';
   }
+  if (result.nextAction === 'review') {
+    const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
+    Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
+    if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';
+    else if (result.nextAction.startsWith('restart-')) {
+      result.restart = result.nextAction.slice('restart-'.length);
+      notices.push(result.restart === 'hindsight'
+        ? 'Jobber may miss details from messages during the restart.'
+        : 'Restarting Jobber interrupts active work and listeners. Startup can resume scheduled work and deliveries.');
+      next = 'Repeat the reviewed choices with --apply --restart ' + result.restart + (endpoints.length ? ' --accept-endpoints' : '') + '.';
+    }
+  }
   return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
@@ -212,11 +227,24 @@ function confirmation(review, approved) {
 
 async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
-  const { phones } = review;
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
-  if (review.runtime !== 'stopped') return { ...review, status: 'stop-required',
-    next: `Check live status privately before stopping this installation to prepare a new build.\n${command('status')}` };
+  const active = review.runtime !== 'stopped';
+  if (review.nextAction === 'review' || options.restart !== review.restart ||
+      options.approved && !sameApproval(options.approved, review))
+    return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
+  if (active && review.downloads.length)
+    return { ...review, status: 'needs-install', next: 'Stop Jobber and review the required software before applying this change.' };
+  const release = active ? lockActivation() : undefined;
+  try {
+    if (active && runtimeRecord()?.startedAt !== review[activationTarget].startedAt)
+      throw new Error('Jobber restarted during setup. Review it again before saving.');
+    return await applyReview(review, options, privateInputs, completed, approveInstall, askMemory);
+  } finally { release?.(); }
+}
+
+async function applyReview(review, options, privateInputs, completed, approveInstall, askMemory) {
+  const { phones, restart } = review;
   const issues = new Map();
   const lines = new Map();
   if (options.json) {
@@ -257,12 +285,34 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     }
   }
   if (options.checked?.size) selectedConnections(connectionChanges(readSettingsFile(), options));
+  const active = review.runtime !== 'stopped';
+  if (restart === 'jobber') {
+    run('stop', true);
+    if (recordedState() !== 'stopped') throw new Error('Cannot verify shutdown. Check status. Credentials remain unchanged.');
+    completed.push('stopped Jobber');
+  }
   const privateNames = new Set([...Object.keys(review.credentials), ...review.destinations.flatMap(item => item.credentials)]);
   try {
-    setup(review.models.main, options, review.memory, completed, privateInputs, [...privateNames]);
+    const release = !active && existsSync(home) ? lockActivation() : undefined;
+    try {
+      if (!active && recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before saving.');
+      setup(review.models.main, options, review.memory, completed, privateInputs, [...privateNames]);
+    } finally { release?.(); }
   } catch (error) {
     if (completed.includes('settings')) error.resume = reviewCommand + featureFlags(options.feature ?? []);
     throw error;
+  }
+  if (active) {
+    if (!restart) return { ...review, status: 'saved', next: 'Settings saved. Active work keeps its model. The next turn uses your saved choice.' };
+    if (restart === 'jobber') {
+      const { buildState } = await import('./runtime.mjs');
+      let build = true;
+      try { build = buildState(import.meta.dirname + '/..').pendingBuild; } catch { /* A changed route requires a build. */ }
+      if (build) { run('build', true); completed.push('build'); }
+    }
+    const current = JSON.parse(run(restart === 'jobber' ? 'start' : 'refresh-memory', true));
+    completed.push('restarted ' + restart);
+    return runningSetup(review, { current, interactive: !options.json });
   }
   if (options.defer) return { ...review, status: 'deferred' };
   if (!options.json) console.error('Settings saved. Checking selected services and software…');
@@ -374,7 +424,11 @@ export async function runSetup(operation, values, completed) {
   if (operation === 'credential') {
     if (!values.stdin) console.error('Use your own terminal. Jobber masks input and stores it as plaintext in your private .env file. Saved model and agent-data keys take precedence.');
     if (!await privateInputs.collect(values.credential, values)) throw new Error('Cancelled. No credentials changed.');
-    console.log(JSON.stringify({ saved: privateInputs.save([values.credential]), next: 'Repeat the review with your previous choices. To review saved settings, run\n' + reviewCommand }));
+    const release = existsSync(home) ? lockActivation() : undefined;
+    try {
+      if (recordedState() !== 'stopped') throw new Error('Use guided setup to review the restart before replacing a running credential, or stop Jobber first.');
+      console.log(JSON.stringify({ saved: privateInputs.save([values.credential]), next: 'Repeat the review with your previous choices. To review saved settings, run\n' + reviewCommand }));
+    } finally { release?.(); }
     return;
   }
   if (operation === 'wizard') {

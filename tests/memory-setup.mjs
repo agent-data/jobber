@@ -483,3 +483,28 @@ test('only active indexed routes need the ChatGPT grant', () => {
     assert.equal(memory.chatgptRequired, provider === 'chatgpt');
   }
 });
+
+test('a saved managed shared or dedicated connection survives conflicting shell inputs', () => {
+  const { home, run, saved } = installation();
+  assert.equal(run(setupArgs).status, 0);
+  const key = randomBytes(16).toString('hex');
+  const overrides = { HINDSIGHT_API_LLM_PROVIDER: specialist.provider, HINDSIGHT_API_LLM_MODEL: specialist.model,
+    HINDSIGHT_API_LLM_API_KEY: randomBytes(16).toString('hex'), HINDSIGHT_API_LLM_BASE_URL: 'http://127.0.0.1:1' };
+  for (const name of ['OPENAI_API_KEY', 'HINDSIGHT_API_LLM_API_KEY']) {
+    const base = name === 'OPENAI_API_KEY' ? 'HINDSIGHT_API_LLM_BASE_URL=https://api.openai.com/v1\n' : '';
+    writeFileSync(join(home, '.env'), name + '=' + key + '\n' + base, { mode: 0o600 });
+    const report = run(['config'], overrides);
+    assert.equal(report.status, 0, report.stderr);
+    const { hindsight } = JSON.parse(report.stdout).requested;
+    assert.equal(hindsight.provider, saved().hindsight.provider);
+    assert.equal(hindsight.model, saved().hindsight.model);
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { settings } from './scripts/settings.mjs';
+      import { generationEnvironment } from './scripts/managed-memory.mjs';
+      const env = generationEnvironment(settings().values.hindsight);
+      if (env.HINDSIGHT_API_LLM_API_KEY !== process.env[${JSON.stringify(name)}] ||
+          env.HINDSIGHT_API_LLM_BASE_URL === 'http://127.0.0.1:1') process.exitCode = 1;
+    `], { env: { ...overrides, PATH: process.env.PATH, HOME: home, JOBBER_HOME: home }, encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr);
+  }
+});

@@ -82,7 +82,7 @@ To resume, use the last command printed in your private terminal. It keeps your 
 | Memory software installed | Check the actual [Hindsight generation model](managed-memory.md#choosing-a-connection). Choose **Change memory model** to edit it, **Finish later** to leave the choice open or **Save and finish later** to save edits. |
 | Prepared | Check remaining account permissions. Choose the action labeled **start Jobber** to build and launch, or defer to leave services stopped. |
 | Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |
-| Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to review locally. Stop Jobber before changing settings. |
+| Jobber is running | Reopen setup and approve the live check to inspect services and connections without restarting. Decline to [review a change locally](#changing-a-running-installation). |
 
 Starting can [resume interrupted work](https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world), register listeners and resume scheduled checks and deliveries. Providers can charge for them. The [supervisor](../scripts/runtime.mjs) checks Eve, Hindsight, PostgreSQL and the scheduler. Its live [heartbeat check](../scheduling/DAILY-WAKE-UP.md) matches the saved identity and reports timing. A paused or removed heartbeat can coexist with running services. The next scheduled time is an estimate. [Test a conversation](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) and [verify an update in its destination](channels.md#check-each-connection) separately.
 
@@ -101,11 +101,29 @@ npm run --silent setup -- --json
 
 [npm forwards flags after `--`](https://docs.npmjs.com/cli/v11/commands/npm-run/#description). The [setup command](../scripts/setup-options.mjs) handles help before [loading settings](https://nodejs.org/api/esm.html#import-expressions). It opens the wizard only when input and the [prompt stream](https://nodejs.org/api/tty.html) are terminals. This keeps [redirected commands](https://clig.dev/#interactivity) from waiting for invisible prompts. Use [the wizard](../README.md#get-started) for interactive setup.
 
-A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services`, `software`, `downloads` and `next` before acting. Review reads the local runtime record. A live status check can contact your external memory service using its configured access.
+A successful review exits zero even when `status` is `needs-input`. Check `missing`, `services`, `software`, `downloads` and `next` before acting. Review reads the private runtime record and checks process identities locally. A live status check can contact your external memory service using its configured access.
 
 For ordinary `--json` setup, repeat reviewed choices with `--apply` to save while stopped. This can check accounts. Declining downloads afterward keeps completed work. Approve the listed downloads with `--apply --install` and launch separately with `--start`. You can [prepare optional software alone](channels.md#prepare-optional-software) while Jobber runs. Approve custom destinations for each action because even a keyless [Hindsight server](https://eve.dev/docs/memory#hindsight) receives private content. The [contributor command](../CONTRIBUTING.md#run-the-local-checks) with only model flags writes settings directly.
 
 If interrupted, review again. `completed` covers the current command. The next review reads saved settings and installed software. Repeat unsaved choices, including any explicit `--feature` requests. Avoid repeating completed removals. Check [uncertain Linq registrations](linq.md#listener-ownership) before retrying.
+
+### Changing a running installation
+
+Open `jobber setup` and choose local review. Check the proposed action before you save. Choose **Back to settings** to edit it or **Cancel without saving** to keep your existing choices.
+
+| Action | What happens |
+| --- | --- |
+| Save settings | [Eve resolves the next turn’s model](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/agent-config.md#L154-L174). Current work keeps its selection. |
+| Save and restart Hindsight | Jobber may miss details from messages during the restart. Eve, listeners, schedules, the memory bank, address and database stay in place. |
+| Save and restart Jobber | Active work and listeners can be interrupted. Jobber checks ownership, stops the instance, saves the approved settings, rebuilds if needed and starts once. If shutdown cannot be verified, keep the original credentials and check `jobber status`. |
+
+In structured review, check `nextAction`. For `save`, repeat with `--apply`. For `restart-hindsight` or `restart-jobber`, include `--apply --restart hindsight` or `--apply --restart jobber` respectively. A different approval leaves the services and settings alone. A stopped installation saves for its next start. Jobber never restarts an external Hindsight server. If activation fails after saving, check `completed`, `next` and `jobber status` before retrying. For an interrupted Hindsight restart, reopen setup to retry only memory.
+
+[Setup and service controls](../scripts/activation.mjs) serialize commands for one installation and home with a private reservation. The separate runtime lock protects actual build, startup, shutdown and memory replacement. Only the [brief publication](#interrupted-saves) takes the settings writer lock. A fresh process resolves the saved file again with the original [launch environment](https://nodejs.org/download/release/v24.24.0/docs/api/child_process.html#child_processspawnsynccommand-args-options). The [managed generation check](../tests/memory-setup.mjs) exercises both conflicting shell values and environment-only input.
+
+To decide whether a restart is needed, the private launch record compares actual inputs to each service. Jobber derives a per-launch key with [Node HKDF](https://nodejs.org/download/release/v24.24.0/docs/api/crypto.html#cryptohkdfsyncdigest-ikm-salt-info-keylen), a fresh salt and a [purpose-specific context](https://www.rfc-editor.org/rfc/rfc5869#section-3.2). [HMAC](https://nodejs.org/download/release/v24.24.0/docs/api/crypto.html#cryptocreatehmacalgorithm-key-options) covers the consumer, route and effective credentials. Those comparisons stay out of public status. Equality cannot establish authorization, account identity or a successful model call. A missing comparison requires restarting Jobber for an edit.
+
+An entered Hindsight API key carries its full service URL privately in the same file. A [URL change](../tests/setup-save.test.mjs) leaves a previous key attached to its original address, including a previous prefix on the same host. Enter a key for the new address if needed. Explicit environment URL pairs retain their original source. Jobber checks the actual [compiled address](../agent/memory/hindsight.ts) and suppresses mismatched keys before Eve loads [project files](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117). A successful readiness check does not prove [memory access](https://eve.dev/docs/memory#hindsight).
 
 ### Installation size
 
@@ -199,6 +217,10 @@ A stopped launcher can leave its server running. [Node 24 detached processes](ht
 If Eve’s launcher dies, Jobber checks the private receipt, app, home and sole surviving server against its original PID, group, creation time, executable, account and prior parent. Jobber follows [Eve 1.27’s termination sequence](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/nitro/host/start-production-server.ts#L144-L160). It sends TERM, waits 25 seconds plus [Workflow grace](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/shared/postgres-chart.ts#L47-L57), rechecks ownership and sends KILL only to the same server if necessary. It verifies that the group and port are clear. If the grace or identity is unknown, check the owner and logs before restarting. A process check can still race [PID reuse](https://nodejs.org/download/release/v24.24.0/docs/api/child_process.html#subprocesskillsignal). Other groups receive only TERM.
 
 A new start recovers from a missing worker by cleaning up verified survivors first. An unhealthy response alone leaves the instance in place. The runtime reuses the two [pg0 info reads](https://github.com/hindsightai/pg0/blob/b9a5e3ad46b8beb8c66f8a30cd3e5bff78b4a96b/src/main.rs#L1244-L1295) that establish ownership before start and the actual URI and port after start. Only the consumers receive the private URI. See [database checks](../tests/postgres.mjs).
+
+On startup, the launcher checks the [child exit code and signal](https://nodejs.org/download/release/v24.24.0/docs/api/child_process.html#subprocessexitcode) during readiness waits. It still verifies live process identities on admission and before signaling. An abandoned startup is cleaned up under the runtime lock, without contacting unfinished services to ask if they are ready.
+
+[pg0 health](https://github.com/hindsightai/pg0/blob/b9a5e3ad46b8beb8c66f8a30cd3e5bff78b4a96b/src/main.rs#L1362-L1386) requires psql and a successful query. In a disposable installation, withholding psql reported a stopped database while the recorded postmaster remained alive. Jobber checks the actual postmaster and preserves storage if a dependent can still be running. [node-postgres timeouts](https://node-postgres.com/apis/client) bound the close check to five seconds per connection or query. A failed verification can still allow independent cleanup of services with known ownership.
 
 ### Shutdown verification failures
 

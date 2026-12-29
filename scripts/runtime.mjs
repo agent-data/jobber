@@ -1,4 +1,6 @@
 import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
+import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, receiptPath, runtimeRecord } from './activation.mjs';
+import { verifyEvePatch } from './check-eve-patch.mjs';
 import { command } from './setup-commands.mjs';
 import { conversationNext, modelReadiness, showModelReadiness } from './model-readiness.mjs';
 import { telegramRuntime, telegramStatus } from './telegram-runtime.mjs';
@@ -10,9 +12,9 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
-import { eveEnvironment, home, settings } from './settings.mjs';
+import { eveEnvironment, home, memoryKey, settings } from './settings.mjs';
 import { buildSettings, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
-import { databaseOperation, storageSettings } from './postgres.mjs';
+import { databaseOperation, postmaster, storageSettings } from './postgres.mjs';
 import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
@@ -20,7 +22,6 @@ import { connectionReview, receiverCredentials, selectedConnections } from './co
 import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 
-const receiptPath = join(home, 'runtime.json');
 const credentialPath = join(home, 'connection.json');
 const lockPath = join(home, 'runtime-operation.json');
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -28,14 +29,13 @@ function saveReceipt(receipt) {
   replacePrivate(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
 }
 const ownedProcess = identity => inspectOwnedProcess(identity, receiptPath);
-function credentials(create = false) {
-  if (create && !existsSync(credentialPath)) writeFileSync(credentialPath, JSON.stringify({ password: randomBytes(32).toString('base64url') }) + '\n', { flag: 'wx', mode: 0o600 });
-  if (!existsSync(credentialPath)) throw new Error('Restore the private connection.json used to launch Jobber.');
-  const result = readJson(credentialPath);
-  if (typeof result.password !== 'string' || !result.password.trim()) throw new Error(`The local connection credential at ${credentialPath} is missing or invalid.`);
-  return result;
+function createPassword() {
+  if (existsSync(credentialPath)) return connectionPassword();
+  const password = randomBytes(32).toString('base64url');
+  writeFileSync(credentialPath, JSON.stringify({ password }) + '\n', { flag: 'wx', mode: 0o600 });
+  return password;
 }
-function authorization(password = credentials().password) { return `Basic ${Buffer.from(`jobber-local:${password}`).toString('base64')}`; }
+function authorization(password = connectionPassword()) { return `Basic ${Buffer.from(`jobber-local:${password}`).toString('base64')}`; }
 async function dailyWakeUp(url, method, auth) {
   const endpoint = new URL('/eve/v1/schedules/daily-wake-up', url);
   const response = await fetch(endpoint, { method, redirect: 'error', headers: { Authorization: auth } });
@@ -49,11 +49,15 @@ async function dailyWakeUp(url, method, auth) {
   if (result.outcome !== 'completed') throw new Error(`Wake-up operation ${result.outcome}: ${JSON.stringify(result.error ?? result.reason)}. Inspect the Eve log.`);
   return result.output;
 }
+function memoryHeaders(hindsight) {
+  const key = memoryKey(hindsight.url);
+  return key ? { Authorization: `Bearer ${key}` } : {};
+}
 async function health(service, path, headers) {
   // Match @vectorize-io/hindsight-eve 0.3.1 for external prefixes and older receipts.
   const url = service.url.trim().replace(/\/$/, '') + path;
   try {
-    const response = await fetch(url, { headers, redirect: 'error' });
+    const response = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) });
     await response.arrayBuffer();
     return { healthy: response.ok, httpStatus: response.status };
   } catch (error) {
@@ -76,7 +80,7 @@ async function availablePort(port, service) {
 }
 function hindsightEnvironment(config) {
   const h = config.hindsight;
-  return { ...generationEnvironment(h),
+  return { ...generationEnvironment(h), HINDSIGHT_API_KEY: memoryKey(h.url),
     HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: h.embeddingsModel,
     HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: String(h.embeddingsForceCpu),
     HINDSIGHT_API_RERANKER_LOCAL_MODEL: h.rerankerModel,
@@ -108,17 +112,24 @@ export async function startManagedMemory(appRoot, receipt, databaseUri) {
   const env = { ...hindsightEnvironment(config), HINDSIGHT_API_DATABASE_URL: databaseUri };
   Object.assign(receipt.hindsight, await launch(uvExecutable(), [...pythonArgs(config), join(appRoot, 'scripts', 'hindsight.py'), '--host', '127.0.0.1', '--port', endpoint.port], env, home, join(home, 'logs', 'hindsight.log')));
   saveReceipt(receipt);
-  await waitReady(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}, 'Starting memory...');
+  await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Starting memory...');
   receipt.hindsight.members = groupMembers(receipt.hindsight.process);
+  delete receipt.memoryIssue;
   saveReceipt(receipt);
 }
 export async function stopManagedMemory(receipt) { await stopGroup(receipt.hindsight); }
 function databaseProcess(info) {
+  const identity = postmaster(info.dataDirectory);
+  if (!info.running && identity)
+    throw new Error('PostgreSQL still has a process but its health query failed. Check psql and the private database log before retrying.');
   if (!info.running) return { ...info, process: null };
-  const pid = Number(readFileSync(join(info.dataDirectory, 'postmaster.pid'), 'utf8').split('\n')[0]);
-  const identity = processIdentity(pid);
   if (!identity) throw new Error('The named pg0 instance reports running but its PostgreSQL process is absent.');
   return { ...info, process: identity };
+}
+const children = new WeakMap();
+function stillStarting(service) {
+  const child = children.get(service.process);
+  return child ? child.exitCode === null && child.signalCode === null : Boolean(ownedProcess(service.process));
 }
 async function launch(file, args, env, cwd, log) {
   const fd = openSync(log, 'a', 0o600);
@@ -128,12 +139,15 @@ async function launch(file, args, env, cwd, log) {
   child.unref();
   const identity = processIdentity(child.pid);
   if (!identity) throw new Error(`Service exited immediately. Inspect ${log}.`);
+  children.set(identity, child);
   return { process: identity, launcher: file, log };
 }
 async function waitReady(service, path, headers, message) {
   console.error(message);
+  const deadline = performance.now() + 300_000;
   for (;;) {
-    if (service.process && !ownedProcess(service.process)) throw new Error(`Service exited before readiness. Inspect ${service.log}. Run ${command('stop')} to clean up owned resources.`);
+    if (performance.now() >= deadline) throw new Error(`Readiness timed out. Inspect ${service.log} and check status.`);
+    if (service.process && !stillStarting(service)) throw new Error(`Service exited before readiness. Inspect ${service.log}. Run ${command('stop')} to clean up owned resources.`);
     const result = await health(service, path, headers);
     if (result.healthy) return;
     if (!service.process) throw new Error(`External Hindsight is not ready (${result.httpStatus ?? result.error}); start or repair that service first.`);
@@ -161,7 +175,7 @@ function schedulerLifecycle(scheduler) {
   return record.pid === scheduler.process.pid && record.at >= scheduler.startedAt ? record : null;
 }
 
-export async function status(auth, recorded) {
+export async function status(password, recorded = runtimeRecord()) {
   const saved = existsSync(modelSettingsPath()) ? readJson(modelSettingsPath()) : null;
   const modelSettings = saved?.models?.main ? modelSettingsReport(modelsFromSettings(saved))
     : { state: 'not-configured', next: `Run ${command('setup')} to prepare shared model settings.` };
@@ -169,11 +183,9 @@ export async function status(auth, recorded) {
   const stopped = () => ({ modelSettings, modelReadiness: readiness,
     ...connectionStatus({ ...saved, connections: selectedConnections(saved ?? {}) }),
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
-  if (!recorded && !existsSync(receiptPath)) return { state: 'stopped', home, ...stopped() };
+  if (!recorded) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, notifications, receiverCredentials: launched, ...receipt } = recorded ?? readJson(receiptPath);
-  if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(import.meta.dirname, '..'))
-    throw new Error('Use the application and home recorded for this installation.');
+  const { dailyWakeUp: startupWakeUp, notifications, inputs, chatgptSelected, receiverCredentials: launched, ...receipt } = recorded;
   publicLinqStatus(receipt);
   if (receipt.state === 'stopped') return { ...receipt, ...stopped() };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
@@ -181,19 +193,20 @@ export async function status(auth, recorded) {
   const eve = eveRunning ? await health(receipt.eve, '/eve/v1/health') : { healthy: false };
   // Never send today's key to a previous installation's address.
   const requested = saved && settings(saved).values.hindsight;
-  const paired = requested?.mode === receipt.hindsight.mode && requested.url === receipt.hindsight.url;
-  const hindsight = !paired ? { healthy: false, error: 'Memory address changed. Check the saved connection before restarting.' }
-    : hindsightRunning ? await health(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}) : { healthy: false };
+  try { password ??= connectionPassword(); } catch { /* Report missing access below, never mint a replacement. */ }
+  const paired = requested?.mode === receipt.hindsight.mode && requested.url === receipt.hindsight.url &&
+    (!memoryKey(requested.url) || inputs && password && inputs.access === memoryAccess(requested, password, inputs.salt));
+  const hindsight = !paired ? { healthy: false, error: 'Memory access changed. Check the saved connection before restarting.' }
+    : hindsightRunning ? await health(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight)) : { healthy: false };
   const postgresRunning = receipt.postgres?.process ? Boolean(ownedProcess(receipt.postgres.process)) : null;
   const schedulerRunning = receipt.scheduler ? Boolean(ownedProcess(receipt.scheduler.process)) : null;
   const schedulerState = schedulerLifecycle(receipt.scheduler);
   // A first creation blocked on guidance has no identity for GET to match.
   let wakeUp = startupWakeUp?.code === 'missing_preferences' ? startupWakeUp : null;
   if (eve.healthy && startupWakeUp && !wakeUp) {
-    try { auth ??= authorization(); }
-    catch { wakeUp = { status: 'unverified', code: 'missing_credential', reason: 'Restore the private connection.json used to launch Jobber.' }; }
-    if (auth) try {
-      wakeUp = await dailyWakeUp(receipt.eve.url, 'GET', auth);
+    if (!password) { wakeUp = { status: 'unverified', code: 'missing_credential', reason: 'Restore the private connection.json used to launch Jobber.' }; }
+    else try {
+      wakeUp = await dailyWakeUp(receipt.eve.url, 'GET', authorization(password));
       const expectedId = startupWakeUp.schedule?.scheduleId ?? startupWakeUp.removedScheduleId;
       if (!expectedId || (wakeUp.schedule?.scheduleId ?? wakeUp.removedScheduleId) !== expectedId || wakeUp.name !== startupWakeUp.name)
         wakeUp = { status: 'unverified', reason: 'The live heartbeat could not be matched to the startup identity.' };
@@ -287,16 +300,22 @@ Diagnostics:    ${command('status')}`);
   }
 }
 async function start(appRoot) {
-  const previous = existsSync(receiptPath) ? readJson(receiptPath) : null;
+  verifyEvePatch(appRoot);
+  const previous = runtimeRecord();
   if (previous && previous.state !== 'stopped') {
     if (previous.home !== home || resolve(previous.appRoot) !== resolve(appRoot))
       throw new Error('Use the recorded application and home for this installation.');
-    const existing = await status(undefined, previous);
-    if (existing.state === 'ready') { reportStart(existing, true); return; }
-    const lost = previous.eve && !existing.eve.running || previous.scheduler && !existing.scheduler.running ||
-      previous.postgres && !existing.postgres.running || previous.hindsight.process && !existing.hindsight.running;
-    if (!lost || previous.foreground && ownedProcess(previous.foreground))
-      throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} before restarting. No replacement services were started.`);
+    const abandoned = previous.foreground && !ownedProcess(previous.foreground);
+    if (previous.state !== 'starting' && !abandoned) {
+      const existing = await status(undefined, previous);
+      if (existing.state === 'ready') { reportStart(existing, true); return; }
+      const lost = previous.eve && !existing.eve.running || previous.scheduler && !existing.scheduler.running ||
+        previous.postgres && !existing.postgres.running || previous.hindsight.process && !existing.hindsight.running;
+      if (!lost || previous.foreground)
+        throw new Error(`The recorded runtime is incomplete. Inspect ${command('status')} before restarting. No replacement services were started.`);
+    } else if (previous.foreground && !abandoned) {
+      throw new Error('The foreground service is already starting. Check status before retrying.');
+    }
     await stop(appRoot, { recovering: true });
   }
   if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
@@ -306,7 +325,7 @@ async function start(appRoot) {
   }
   const { config, models, nativeModels, pendingBuild } = buildState(appRoot);
   showModelReadiness(await modelReadiness(modelSettingsReport(models)));
-  const eveEnv = eveEnvironment();
+  const eveEnv = eveEnvironment(config.hindsight);
   const linqListeners = previous ? ownedListeners(previous.state === 'stopped' ? previous : readJson(receiptPath)).filter(item => !item.removal) : [];
   if (pendingBuild) console.error('Settings have pending changes. Starting the recorded build; rebuild and restart to apply requested settings.');
   const managedMemory = config.hindsight.mode === 'managed';
@@ -320,10 +339,12 @@ async function start(appRoot) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
     await availablePort(managedPort(new URL(config.hindsight.url)), 'Managed Hindsight');
   } else {
-    await waitReady(receipt.hindsight, '/health/ready', process.env.HINDSIGHT_API_KEY ? { Authorization: `Bearer ${process.env.HINDSIGHT_API_KEY}` } : {}, 'Connecting to memory...');
+    await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Connecting to memory...');
   }
   const storage = storageSettings(config);
-  const { password } = credentials(true);
+  const password = createPassword();
+  receipt.inputs = launchInputs(config, eveEnv, password);
+  receipt.chatgptSelected = Object.values(models).some(model => model?.provider === 'chatgpt');
   const auth = authorization(password);
   console.error('Starting managed PostgreSQL...');
   let uri;
@@ -376,8 +397,10 @@ async function start(appRoot) {
   receipt.receiverCredentials = receiverCredentials(receipt.notifications, eveEnv, workerEnv);
   receipt.scheduler.receipt = join(home, `scheduler-worker.${receipt.scheduler.process.pid}.json`);
   saveReceipt(receipt);
+  const schedulerDeadline = performance.now() + 90_000;
   for (;;) {
-    if (!ownedProcess(receipt.scheduler.process)) throw new Error(`Scheduler exited before readiness. Inspect ${receipt.scheduler.log}.`);
+    if (performance.now() >= schedulerDeadline) throw new Error('Scheduler readiness timed out. Check its log and stop the incomplete instance.');
+    if (!stillStarting(receipt.scheduler)) throw new Error(`Scheduler exited before readiness. Inspect ${receipt.scheduler.log}.`);
     const current = schedulerLifecycle(receipt.scheduler);
     if (current?.state === 'ready') break;
     if (current?.state === 'failed') throw new Error(`Scheduler failed: ${current.error}`);
@@ -385,7 +408,7 @@ async function start(appRoot) {
   }
   await telegram.start(launch, saveReceipt);
   receipt.state = 'ready'; saveReceipt(receipt);
-  reportStart(await status(auth, receipt), false);
+  reportStart(await status(password, receipt), false);
 }
 // Children are reparented when the launcher exits. Preserve every other
 // identity field. See docs/storage.md#surviving-workers.
@@ -452,7 +475,7 @@ async function stopEve(receipt) {
 
 async function stop(appRoot, { recovering = false } = {}) {
   if (!existsSync(receiptPath)) { console.log('Jobber is stopped.'); return; }
-  const receipt = readJson(receiptPath);
+  const receipt = runtimeRecord();
   if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(appRoot))
     throw new Error('This runtime belongs to another installation. Check the recorded home and application. No signal sent.');
   const retryCleanup = receipt.state === 'stopped';
@@ -491,9 +514,11 @@ async function stop(appRoot, { recovering = false } = {}) {
     try {
       const { Client } = await import('pg');
       const { uri } = databaseOperation(receipt.postgres.configuration, 'connection');
-      client = new Client({ connectionString: schedulerDatabaseUri(uri), application_name: 'jobber-schedules-close-check' });
+      client = new Client({ connectionString: schedulerDatabaseUri(uri), connectionTimeoutMillis: 5000, query_timeout: 5000, application_name: 'jobber-schedules-close-check' });
       await client.connect();
+      const deadline = performance.now() + 90_000;
       for (;;) {
+        if (performance.now() >= deadline) throw new Error('Checking scheduler connections timed out. Inspect the PostgreSQL log.');
         const { rows: [{ remaining }] } = await client.query(`SELECT count(*)::integer AS remaining FROM pg_stat_activity
           WHERE datname=current_database() AND application_name IN ('jobber-schedules-http','jobber-schedules-worker')`);
         if (remaining === 0) { receipt.scheduler.connectionsRemaining = remaining; break; }
@@ -507,20 +532,28 @@ async function stop(appRoot, { recovering = false } = {}) {
       }
     }
   }
+  let memoryClosed = true;
   try { await stopManagedMemory(receipt); }
-  catch (error) { cleanupComplete = false; recordError('memory shutdown', error); }
-  try {
+  catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
+  if (memoryClosed) try {
     const recorded = receipt.postgres ?? receipt.hindsight.database;
     if (recorded || receipt.hindsight.mode === 'managed') {
       // Older receipts stored storage under memory; use them without rewriting history.
       const storage = recorded?.configuration ?? { ...storageSettings({ hindsight: receipt.hindsight.configuration }),
         ...(recorded?.nativeBinary ? { nativeBinary: recorded.nativeBinary } : {}) };
       const database = databaseProcess(databaseOperation(storage, 'info'));
+      if (!database.running && recorded?.process && ownedProcess(recorded.process))
+        throw new Error('The recorded PostgreSQL process is still running. Restore healthy storage before stopping it.');
       if (database.running) {
         if (!recorded?.process) throw new Error(`Owned consumers exited but pg0 remains running at ${database.dataDirectory}. Its start was not fully recorded; inspect the runtime receipt before stopping this instance manually.`);
         if (database.process.pid !== recorded.process.pid || !ownedProcess(recorded.process)) throw new Error('The named database has changed process ownership; no stop was sent.');
         databaseOperation(storage, 'stop');
-        while (ownedProcess(database.process)) await delay(250);
+        const deadline = performance.now() + 90_000;
+        while (ownedProcess(database.process)) {
+          if (performance.now() >= deadline) throw new Error('PostgreSQL did not stop. Check the data directory and repeat stop.');
+          await delay(250);
+        }
+        if (postmaster(database.dataDirectory)) throw new Error('PostgreSQL restarted during shutdown. Check the owner before retrying.');
       }
     }
     if (receipt.postgres) receipt.postgres.running = false;
@@ -547,6 +580,9 @@ export function lockRuntime() {
 // can still need a build. Check the supervisor's actual inputs before
 // recommending a restart, without launching anything or acquiring its lock.
 function returnAdvice(current, appRoot, operation) {
+  if (current.memoryIssue && current.eve?.healthy && current.postgres?.running && current.scheduler?.running &&
+      current.scheduler.lifecycle?.state === 'ready')
+    return operation === 'status' ? current.memoryIssue : undefined;
   if (current.state === 'incomplete')
     return operation === 'status'
       ? 'Inspect the listed logs before stopping the remaining services.\n' + command('stop')
@@ -562,6 +598,36 @@ function returnAdvice(current, appRoot, operation) {
     return 'Cannot verify this build against the current settings. Reopen setup.\n' + command('setup');
   }
   return 'Jobber is stopped. Starting can resume scheduled work and incur charges.\n' + command('start');
+}
+
+// A fresh process resolves the committed environment. Only generation can
+// change here. Eve, the bank, the scheduler and the database stay in place.
+async function refreshMemory(appRoot) {
+  const record = runtimeRecord();
+  if (!record || record.state !== 'ready' || record.hindsight.mode !== 'managed')
+    throw new Error('Check the running managed memory service and retry setup.');
+  const { values } = settings();
+  const plan = activation(record, values, modelSettingsReport(values.models).effective);
+  if (plan.nextAction === 'save') return record;
+  if (plan.nextAction !== 'restart-hindsight')
+    throw new Error('The running Jobber connection changed. Review the saved settings before restarting.');
+  const chatgpt = checkManagedLaunch(values.hindsight);
+  const { uri } = databaseOperation(record.postgres.configuration, 'connection');
+  record.memoryIssue = 'Memory is restarting. If it remains unavailable, reopen setup to retry Hindsight.';
+  saveReceipt(record);
+  try {
+    await stopManagedMemory(record);
+    await availablePort(managedPort(new URL(record.hindsight.url)), 'Managed Hindsight');
+    Object.assign(record.hindsight, { configuration: values.hindsight, chatgpt });
+    delete record.hindsight.members;
+    record.inputs.generation = plan[activationTarget].inputs.generation;
+    await startManagedMemory(appRoot, record, uri);
+    return record;
+  } catch (error) {
+    record.memoryIssue = 'Saved memory settings are inactive. Check the Hindsight log, then reopen setup to retry Hindsight.';
+    saveReceipt(record);
+    throw error;
+  }
 }
 
 export async function operate(operation, appRoot) {
@@ -584,9 +650,18 @@ export async function operate(operation, appRoot) {
     await operateTerminal(operation, options, current.eve.url, authorization(), current.modelSettings.effective.main);
     return;
   }
-  if (!['start', 'stop'].includes(operation)) throw new Error('Unsupported operation. Check the installed Jobber version.');
+  if (!['start', 'stop', 'refresh-memory'].includes(operation)) throw new Error('Unsupported operation. Check the installed Jobber version.');
   if (!existsSync(home) && operation === 'stop') { console.log('Jobber is stopped.'); return; }
   const release = lockRuntime();
-  try { if (operation === 'start') await start(appRoot); else await stop(appRoot); }
+  try {
+    if (operation === 'start') await start(appRoot);
+    else if (operation === 'refresh-memory') console.log(JSON.stringify(await status(undefined, await refreshMemory(appRoot))));
+    else await stop(appRoot);
+  }
   finally { release(); }
 }
+
+// Setup holds the public command reservation across stop, save and start.
+// Each child still takes the service lock and loads the saved file afresh.
+if (process.argv[1] === join(import.meta.dirname, 'runtime.mjs'))
+  await operate(process.argv[2], resolve(import.meta.dirname, '..'));

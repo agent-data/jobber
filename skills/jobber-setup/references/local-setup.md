@@ -99,12 +99,14 @@ If interrupted, repeat only that command. It checks existing permission first, s
 
 If resuming a pending memory sign-in, follow the [private sign-in step](#choose-memory) directly. To save changes when `status` is `review`, confirm the choices, downloads and any [Linq line and chat lookup](linq.md) or [Telegram account check](../../../docs/telegram.md). With Jobber stopped, repeat the review command with the same options and `--apply`. Before download approval, setup can save settings and credentials, create a missing `notification-preferences.md` file in the workspace and check Telegram. Declining downloads leaves completed changes in place. Linq lookup can follow installation. Preserve edits and deliberate empty files.
 
+For a [running installation](../../../docs/storage.md#changing-a-running-installation), inspect `nextAction` and get approval for the affected service. Repeat `save` with `--apply`. For `restart-hindsight` include `--apply --restart hindsight`. Jobber can miss details from messages during the restart. For `restart-jobber` include `--apply --restart jobber`. Active work and listeners can be interrupted. Never increase the approved scope automatically.
+
 If setup identifies custom destinations, check them privately. Include `--accept-endpoints` with both preparation and startup only after explicit approval.
 
 | Result | Next action |
 | --- | --- |
 | `needs-input` | Resolve the named inputs. Repeat the review with the intended choices. |
-| `needs-confirmation` | Check the reported destinations before allowing access. |
+| `needs-confirmation` | Check the reported destinations and the scope of any restart before allowing access. |
 | `stop-required` | Identify the running instance. Stop it with `npm run stop` after approval. |
 | `needs-install` | After approval for all `downloads`, follow the reported `--apply --install` command. Keep any `--repair`, `--feature` and approved endpoint flags. Setup reuses compatible software. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |

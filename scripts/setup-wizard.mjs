@@ -23,7 +23,7 @@ import { openTerminal, scheduleWarning } from './setup-start.mjs';
 import { guideConnections } from './setup-connections.mjs';
 import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
-import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, settings } from './settings.mjs';
+import { defaultNotificationPreferences, defaults, directKeyIssue, home, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate, settings } from './settings.mjs';
 
 // Keep the approval screen about what will happen. Credentials, build
 // metadata and installation estimates stay available in technical details.
@@ -183,6 +183,7 @@ function showDecision(view, edits, lists, sharedProvider) {
     return 'Install software';
   }
   if (nextAction === 'input' || nextAction === 'review') return 'Setup';
+  if (view.runtime !== 'stopped') return 'Change settings';
   for (const line of services.guidance) if (line.startsWith('First start')) say(line);
   say('New heartbeat every four hours in ' + view.timezone + '. Existing schedules stay as set.');
   say('Ask Jobber to pause or change it. Edit notifications in settings.');
@@ -264,7 +265,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       say(privateEntry);
       explainedKeys = true;
     }
-    if (!await inputs.collect(name, { replace })) throw cancel;
+    const address = name === 'HINDSIGHT_API_KEY' ? previewSettings(setupCandidate(saved, main, edits)).values.hindsight.url : undefined;
+    if (!await inputs.collect(name, { replace, address })) throw cancel;
     return true;
   }
   async function confirmEndpoints(view) {
@@ -526,6 +528,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       const changed = Object.keys(edits).some(name => !['connectionSource', 'channel', 'deferredPhones'].includes(name))
         || edits.channel.length || Object.values(view.credentials).includes('entered');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
+        save: 'Save settings', 'restart-jobber': 'Save and restart Jobber', 'restart-hindsight': 'Save and restart Hindsight',
         start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
       let action = await choose(heading, [
         ...(canSave && label ? [['apply', label]] : []),
@@ -534,8 +537,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
         ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
         ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
-        ['change', 'Review or change settings'],
-        ...(canSave && label && !memoryStep ? [['defer', 'Save and finish later']] : []),
+        ['change', view.runtime === 'stopped' ? 'Review or change settings' : 'Back to settings'],
+        ...(canSave && label && !memoryStep && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
       if (action === 'lookup') resolveGateway = true;
@@ -635,12 +638,14 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       // A changed requirement is a new decision. Reuse the displayed approval
       // for any remaining subset. prepareEnvironment checks again after uv/Python.
       const allowed = current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current);
-      const result = await prepare({ ...edits, defer: action === 'defer', 'accept-endpoints': true }, allowed, async (memory, credentials) => {
+      const result = await prepare({ ...edits, approved: view, restart: view.restart, defer: action === 'defer', 'accept-endpoints': true }, allowed, async (memory, credentials) => {
         say('Hindsight needs a key for ' + memory.provider + ' / ' + memory.model + '.');
         say(credentialHelp[memory.credential] ?? 'Use the API key for your memory provider.');
         say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
         return credentials.collect(memory.credential);
       });
+      if (result.status === 'saved') return result;
+      if (result.live) return finishRunning(result, check);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.

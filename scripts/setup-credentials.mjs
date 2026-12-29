@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { configPath, environmentSource, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { configPath, environmentSource, memoryBinding, settings, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
@@ -73,7 +73,7 @@ export function privateInputs() {
   const pending = new Map();
   return {
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
-    async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false } = {}) {
+    async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
       if (issue) throw new Error(issue);
       // Only named inputs from a selected receiver may extend the private prompt.
@@ -92,26 +92,38 @@ export function privateInputs() {
       if (optional && !value.trim()) return;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
       const previous = pending.has(name) ? pending.get(name).previous : privateInput(name);
-      pending.set(name, { previous, value });
+      const binding = pending.get(name)?.binding ?? memoryBinding.address;
+      if (name === 'HINDSIGHT_API_KEY') memoryBinding.address = address ?? settings(baseline).values.hindsight.url;
+      pending.set(name, { previous, value, binding });
       setPrivateInput(name, value);
       return true;
     },
     discard(names) {
       for (const name of names) {
         if (!pending.has(name)) continue;
-        const { previous } = pending.get(name);
+        const { previous, binding } = pending.get(name);
+        if (name === 'HINDSIGHT_API_KEY') memoryBinding.address = binding;
         setPrivateInput(name, previous);
         pending.delete(name);
       }
     },
-    save(names, publish, validate) {
+    save(names, publish, validate, address) {
       requirePrivateHome();
       const changed = names.filter(name => pending.has(name));
+      const key = 'HINDSIGHT_API_KEY';
+      const prior = parseEnv(original);
+      const different = address && address !== memoryBinding.address;
+      if (different && process.env[key] && fromShell(key))
+        throw new Error('Pair your shell HINDSIGHT_API_KEY with HINDSIGHT_API_URL, or unset it before changing services.');
+      if (different && changed.includes(key))
+        throw new Error('The Hindsight address changed after key entry. Enter its matching key before saving.');
+      const bind = changed.includes(key) || (different && prior[key] && !prior.JOBBER_HINDSIGHT_KEY_URL);
+      const source = bind ? assign(original, 'JOBBER_HINDSIGHT_KEY_URL', memoryBinding.address) : original;
       const candidate = changed.reduce((source, name) => {
         const base = connectionBases[name];
         if (base && fromShell(base) && privateInput(base)) source = assign(source, base, privateInput(base));
         return assign(source, name, pending.get(name).value);
-      }, original);
+      }, source);
       return withSave(home, () => {
         checkHome();
         checkPrivate(configPath);
@@ -120,7 +132,7 @@ export function privateInputs() {
         if (!isDeepStrictEqual(readSettingsFile(), baseline))
           throw new Error('Settings changed during setup. Reopen setup to review them.');
         validate?.();
-        if (changed.length) replacePrivate(envPath, candidate);
+        if (candidate !== original) replacePrivate(envPath, candidate);
         const committed = publish?.(changed);
         original = committed?.seed ?? candidate;
         baseline = committed?.saved ?? baseline;

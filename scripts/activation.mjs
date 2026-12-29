@@ -1,0 +1,91 @@
+import { createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { providerKeys } from '../models/native.mjs';
+import { buildSettings } from '../models/settings.mjs';
+import { acquireLock, checkPrivate } from '../models/private-files.mjs';
+import { generationEnvironment } from './managed-memory.mjs';
+import { ownedProcess } from './process-identity.mjs';
+import { eveEnvironment, home, memoryKey } from './settings.mjs';
+
+export const receiptPath = join(home, 'runtime.json');
+export const activationTarget = Symbol('private launch comparison');
+export function runtimeRecord() {
+  if (!existsSync(receiptPath)) return;
+  checkPrivate(receiptPath);
+  const record = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  if (record.home !== home || resolve(record.appRoot) !== resolve(import.meta.dirname, '..'))
+    throw new Error('Use the application and home recorded for this installation.');
+  return record;
+}
+
+export function lockActivation() {
+  return acquireLock(home, 'activation.lock', 'Jobber is applying a change. Wait for it to finish and retry.');
+}
+
+// Private input equality only. This never proves account access or process
+// ownership. See docs/storage.md#changing-a-running-installation.
+function compareWith(password, salt) {
+  const key = hkdfSync('sha256', password, salt, 'jobber/launch-comparison/v1', 32);
+  return (...inputs) => createHmac('sha256', key).update(JSON.stringify(inputs)).digest('base64url');
+}
+
+export function memoryAccess(hindsight, password, salt, key = memoryKey(hindsight.url)) {
+  return compareWith(password, salt)('memory access', hindsight.mode, hindsight.url, key);
+}
+
+export function launchInputs(values, env, password, salt = randomBytes(16).toString('hex')) {
+  const tag = compareWith(password, salt);
+  const chat = {};
+  for (const [provider, key] of Object.entries(providerKeys)) {
+    const custom = provider === 'openai' && env.JOBBER_OPENAI_BASE_URL;
+    const token = custom ? env.JOBBER_OPENAI_API_KEY : env[key];
+    const base = custom || env[key.replace(/_API_KEY$/, '_BASE_URL')];
+    if (token?.trim()) chat[provider] = tag('chat', provider, base || null, token);
+  }
+  const { hindsight } = values;
+  const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
+    Object.entries(generationEnvironment(hindsight)).filter(([name]) => name.startsWith('HINDSIGHT_API_')).sort()) : undefined;
+  return { salt, chat, generation, build: tag('build', buildSettings(values)),
+    access: memoryAccess(hindsight, password, salt, env.HINDSIGHT_API_KEY),
+    search: tag('search', env.AGENT_DATA_BASE_URL, env.AGENT_DATA_API_KEY) };
+}
+
+export function connectionPassword() {
+  const path = join(home, 'connection.json');
+  checkPrivate(path);
+  if (!existsSync(path)) throw new Error('Restore the private connection.json used to launch Jobber.');
+  const { password } = JSON.parse(readFileSync(path, 'utf8'));
+  if (typeof password !== 'string' || !password.trim()) throw new Error('Restore the private connection.json used to launch Jobber.');
+  return password;
+}
+
+// The wizard and structured controls approve the same whole change. Never
+// compare a selected connection with the launch shell or a list of key names.
+export function activation(record, values, models, credentials = {}) {
+  const active = record.inputs;
+  const target = { startedAt: record.startedAt };
+  const result = nextAction => ({ nextAction, [activationTarget]: target });
+  if (record.state !== 'ready' || ![record.eve, record.scheduler, record.postgres].every(
+    service => service?.process && ownedProcess(service.process, receiptPath)) ||
+    record.foreground && !ownedProcess(record.foreground, receiptPath)) return result('review');
+  if (!active) return result('restart-jobber');
+  const requested = launchInputs(values, eveEnvironment(values.hindsight), connectionPassword(), active.salt);
+  target.inputs = requested;
+  const changed = ['build', 'access', 'search'].some(key => requested[key] !== active[key]);
+  const privateEdit = Object.entries(credentials).some(([name, source]) =>
+    source === 'entered' && name !== 'HINDSIGHT_API_LLM_API_KEY');
+  const needsAccount = Object.values(models).some(selection => selection &&
+    (selection.provider === 'chatgpt' ? !record.chatgptSelected :
+      !requested.chat[selection.provider] || requested.chat[selection.provider] !== active.chat[selection.provider]));
+  if (changed || privateEdit || needsAccount) return result('restart-jobber');
+  if (values.hindsight.mode === 'managed' && (requested.generation !== active.generation || record.memoryIssue ||
+      !ownedProcess(record.hindsight.process, receiptPath))) return result('restart-hindsight');
+  return result('save');
+}
+
+export function sameApproval(previous, current) {
+  return previous.nextAction === current.nextAction &&
+    isDeepStrictEqual(previous[activationTarget], current[activationTarget]);
+}

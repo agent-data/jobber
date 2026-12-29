@@ -113,3 +113,38 @@ test('a concurrent preference edit prevents both credential and model replacemen
   assert.ok(readFileSync(join(home, '.env')).equals(credentials));
   assert.deepEqual(readFileSync(join(home, 'config.json')), config);
 });
+
+test('an existing memory key stays with its original URL through a setup URL edit', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-memory-pair-'));
+  const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, EVE_TELEMETRY_DISABLED: '1' };
+  const run = (args, input, additional) => spawnSync(process.execPath, args,
+    { env: { ...env, ...additional }, input, encoding: 'utf8' });
+  const setup = (...args) => run(['scripts/jobber.mjs', 'setup', '--json', ...args]);
+  const old = 'http://127.0.0.1:19876/first';
+  const next = 'http://127.0.0.1:19876/second';
+  for (const name of ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY']) {
+    const result = run(['scripts/jobber.mjs', 'setup', '--credential', name, '--stdin'], name + ' local input');
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const save = ['--apply', '--memory', 'external', '--accept-endpoints'];
+  assert.equal(JSON.parse(setup(...setupArgs.slice(1), ...save, '--memory-url', old).stdout).completed.includes('settings'), true);
+  const path = join(home, '.env');
+  const { appendFileSync } = process.getBuiltinModule('node:fs');
+  appendFileSync(path, 'HINDSIGHT_API_KEY=earlier\n');
+  const child = ['--input-type=module', '-e', `
+    import { settings, eveEnvironment } from './scripts/settings.mjs';
+    const { hindsight } = settings().values;
+    const env = eveEnvironment(hindsight);
+    console.log(JSON.stringify({ url: hindsight.url, attached: Boolean(env.HINDSIGHT_API_KEY),
+      metadata: Object.hasOwn(env, 'JOBBER_HINDSIGHT_KEY_URL') }));
+  `];
+  const access = extra => JSON.parse(run(child, undefined, extra).stdout);
+  assert.deepEqual(access(), { url: old, attached: true, metadata: false });
+  const result = setup(...save, '--memory-url', next);
+  assert.equal(JSON.parse(result.stdout).completed.includes('settings'), true, result.stderr);
+  assert.deepEqual(access({ JOBBER_HINDSIGHT_KEY_URL: next }), { url: next, attached: false, metadata: false });
+  assert.equal(run(['scripts/jobber.mjs', 'setup', '--credential', 'HINDSIGHT_API_KEY', '--stdin', '--replace'], 'new local input').status, 0);
+  assert.deepEqual(access(), { url: next, attached: true, metadata: false });
+  assert.equal(JSON.parse(setup(...save, '--memory-url', old).stdout).completed.includes('settings'), true);
+  assert.deepEqual(access(), { url: old, attached: false, metadata: false });
+});

@@ -120,19 +120,19 @@ export function memoryProvider(chat) {
   return providers[chat]?.memory ?? chat;
 }
 
-export function memoryConnection(provider) {
+export function memoryConnection(provider, input = privateInput) {
   const route = provider === 'gemini' ? 'google' : provider;
   const target = providers[route];
-  const base = process.env.HINDSIGHT_API_LLM_BASE_URL;
+  const base = input('HINDSIGHT_API_LLM_BASE_URL');
   if (provider === 'gateway') {
-    if (base && base.replace(/\/$/, '') !== gatewayBase || process.env[dedicated] !== undefined)
+    if (base && base.replace(/\/$/, '') !== gatewayBase || input(dedicated) !== undefined)
       throw new Error('Check HINDSIGHT_API_LLM_BASE_URL and HINDSIGHT_API_LLM_API_KEY before sharing Gateway. Keep a dedicated compatible connection with --memory-provider openai or clear its overrides.');
     return { route, credential: target.key };
   }
   if (!target || provider === 'chatgpt') return { route, custom: !target };
   const custom = !publicBase(route, base);
-  const chatOnly = target.base && !publicBase(route, privateInput(target.base));
-  const own = custom || chatOnly || process.env[dedicated] !== undefined;
+  const chatOnly = target.base && !publicBase(route, input(target.base));
+  const own = custom || chatOnly || input(dedicated) !== undefined;
   return { route, custom, credential: own ? dedicated : target.key };
 }
 
@@ -140,6 +140,9 @@ export function generationEnvironment({ provider, model, reasoning, embeddingsPr
   const { credential } = memoryConnection(provider);
   const memory = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(HINDSIGHT_API_|HF_|TRANSFORMERS_|TOKENIZERS_|TORCH_|OMP_|MKL_|UV_CACHE_DIR$)/.test(name)));
+  // API client credentials are scoped separately to the approved service.
+  delete memory.HINDSIGHT_API_KEY;
+  delete memory.HINDSIGHT_API_URL;
   // These settings determine Hindsight's *effective* key fallbacks. Inspect
   // the same values that the server will start with. See docs/managed-memory.md.
   if (embeddingsProvider) memory.HINDSIGHT_API_EMBEDDINGS_PROVIDER = embeddingsProvider;
