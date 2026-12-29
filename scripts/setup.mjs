@@ -357,8 +357,8 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       if (build) {
         run('build', true);
         completed.push('build');
-        privateInputs.verify();
       }
+      privateInputs.verify();
     }
     const target = review[activationTarget];
     const current = JSON.parse(restart === 'jobber' ? run('start', true) :
