@@ -226,7 +226,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   }
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
-    Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
+    Object.assign(result, activation(record, { ...values, hindsight }, models));
     const changeOwner = options.login !== undefined && Boolean(record.foreground) !== candidate.login;
     if (result.nextAction !== 'review' && (repairs.length || changeOwner)) result.nextAction = 'restart-jobber';
     if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';

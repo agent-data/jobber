@@ -258,8 +258,12 @@ if sys.argv[1:] == ["memory-key"]:
             review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"], env=env))
             assert review["memory"]["provider"] == "anthropic" and not review["missing"]
             assert review["services"]["hindsightInstalled"] == installed
-            if installed:
-                assert review["credentials"]["ANTHROPIC_API_KEY"] == "file"
+            if not installed:
+                # The installed provider now decides whether the saved
+                # account is required. Keep the shell key absent.
+                env["JOBBER_HINDSIGHT_PYTHON"] = os.environ["JOBBER_HINDSIGHT_PYTHON"]
+                review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"], env=env))
+            assert review["credentials"]["ANTHROPIC_API_KEY"] == "file" and not review["missing"]
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-install"]:
@@ -291,6 +295,27 @@ if sys.argv[1:] == ["memory-plan"]:
         (b"Back to memory", up + b"\r"), cancel], env=env, step_timeout=45)
     assert b"Sign-in deferred" in result and b"Settings saved" not in result
     assert not root.exists()
+    sys.exit(0)
+
+if sys.argv[1:] == ["running-account"]:
+    # Opt-in disconnected managed launch. Use only local form entries in a
+    # disposable terminal-only installation. No provider listing or sign-in.
+    assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
+    assert os.environ["HF_HUB_OFFLINE"] == "1" and os.environ["EVE_TELEMETRY_DISABLED"] == "1"
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert current["state"] == "ready" and [c["id"] for c in current["connections"]] == ["terminal"]
+    switch = [(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
+              (b"Provider connection", up + b"\r"), (b"Provider for exact ID", down + b"\r"),
+              (b"Exact model ID", b"claude-haiku-5-5\r"), (b"Use your existing Anthropic API key?", b"\r")]
+    preview = [*switch, (b"Use Anthropic for memory too", b"\x1b")]
+    _, changed = wizard(preview, env=dict(os.environ, ANTHROPIC_API_KEY="local input replacement"))
+    assert b"Save and restart Jobber" in changed
+    _, same = wizard(preview)
+    assert b"Save settings" in same.rpartition(b"Use your existing Anthropic API key?")[2]
+    assert b"Save and restart Jobber" not in same
+    _, result = wizard([*switch, (b"Use Anthropic for memory too", down + b"\r"),
+                       (b"Save and restart Hindsight", b"\r")], exit_code=0, step_timeout=390)
+    assert b"Jobber is running" in result and b"Save and restart Jobber" not in result
     sys.exit(0)
 
 if sys.argv[1:] == ["provider-change"]:
