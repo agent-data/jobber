@@ -77,6 +77,23 @@ export function generationRoute(provider, processKeys) {
     const member = /^(HINDSIGHT_API_(?:(?:RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_)?LLM_\d+_)PROVIDER$/.exec(name);
     if (member) check(member[1]);
   }
+  // A retrieval address can redirect a dedicated key too. Side overrides
+  // inherit the main address only when absent. See docs/managed-memory.md.
+  function retrieval(prefix, inherited) {
+    const base = prefix + 'BASE_URL';
+    const key = prefix + 'API_KEY';
+    const endpoint = process.env[base] === undefined ? inherited : base;
+    if (!endpoint || !process.env[endpoint]) return;
+    route.add(endpoint);
+    endpoints.add(endpoint);
+    if (process.env[key] && processKeys.has(endpoint) !== processKeys.has(key))
+      throw new Error(`Set ${endpoint} and ${key} together in the same private environment or remove the stale assignment.`);
+    return endpoint;
+  }
+  const embedding = retrieval('HINDSIGHT_API_EMBEDDINGS_OPENAI_');
+  for (const side of ['QUERY', 'PASSAGE', 'KB_TEXT'])
+    retrieval('HINDSIGHT_API_' + side + '_EMBEDDINGS_OPENAI_', embedding);
+  retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
   // Compare managed routes across builds without persisting private URLs or keys.
   const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, privateInput(name)]))) : undefined;
   return { digest, endpoints: [...endpoints], shellInputs };

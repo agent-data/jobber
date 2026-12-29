@@ -129,6 +129,24 @@ test('a Google memory key cannot be sent to Gemini when an unrelated server is c
   assert.match(result.stdout + result.stderr, /Gemini.*HINDSIGHT_API_LLM_BASE_URL/);
 });
 
+test('a side-specific OpenAI embedding address cannot inherit the main embedding credential', () => {
+  const { run } = installation();
+  const source = { HINDSIGHT_API_EMBEDDINGS_PROVIDER: 'openai',
+    HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY: randomBytes(32).toString('hex') };
+  const names = ['QUERY', 'PASSAGE', 'KB_TEXT'].map(side => 'HINDSIGHT_API_' + side + '_EMBEDDINGS_OPENAI_');
+  for (const name of names) source[name + 'BASE_URL'] = 'http://127.0.0.1:1/v1';
+  const blocked = JSON.parse(run([...setupArgs, '--json'], source).stdout);
+  for (const name of names) {
+    assert.ok(blocked.missing.includes(name + 'API_KEY'), name);
+    source[name + 'API_KEY'] = randomBytes(32).toString('hex');
+  }
+  const fixed = JSON.parse(run([...setupArgs, '--json'], source).stdout);
+  for (const name of names) {
+    assert.ok(!fixed.missing.includes(name + 'API_KEY'));
+    assert.ok(fixed.endpoints.includes(name + 'BASE_URL'));
+  }
+});
+
 test('nonlocal retrieval cannot inherit a different provider’s generation key', () => {
   for (const [role, target, credential] of [['EMBEDDINGS', 'openai', 'OPENAI'], ['EMBEDDINGS', 'google', 'GEMINI'],
     ['EMBEDDINGS', 'openrouter', 'OPENROUTER'], ['RERANKER', 'openrouter', 'OPENROUTER']]) {

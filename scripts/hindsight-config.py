@@ -87,13 +87,23 @@ def check_embeddings(settings, side=""):
         return
     suffix = "EMBEDDINGS_" + provider.upper() + "_API_KEY"
     own = "HINDSIGHT_API_" + side + suffix
-    if os.getenv(own, os.getenv("HINDSIGHT_API_" + suffix)):
+    if os.getenv(own):
+        return
+    # A side can override the address independently of the main key. An
+    # explicitly empty side key clears that inheritance in Hindsight.
+    if side and own not in os.environ and os.getenv("HINDSIGHT_API_" + suffix):
+        if provider == "openai" and openai_url(settings) != openai_url(config):
+            missing.append(own)
         return
     if provider in {"openrouter", "requesty"} and os.getenv("HINDSIGHT_API_" + provider.upper() + "_API_KEY"):
         return
     url = settings.embeddings_openai_base_url if provider == "openai" else None
     if not shared_endpoint(provider, url):
         missing.append(own)
+
+
+def openai_url(settings):
+    return (settings.embeddings_openai_base_url or "https://api.openai.com/v1").rstrip("/")
 
 
 def shared_endpoint(provider, url):
