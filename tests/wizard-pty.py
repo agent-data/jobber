@@ -142,16 +142,31 @@ if sys.argv[1:] == ["running"]:
     clients = [(index, item) for index, item in enumerate(accounts) if item["channel"] in ("mcp", "a2a")]
     if clients:
         steps = check.copy()
+        first_mcp = True
         for index, item in clients:
-            steps.extend([(menu, down * index + b"\r"), (b"Next for " + item["id"].encode(), down + b"\r")])
+            steps.append((menu, down * index + b"\r"))
+            if item["channel"] == "mcp":
+                steps += [(b"Which instructions would you like?", b"\r"),
+                          (b"Next for " + item["id"].encode(), down + b"\r")]
+                steps.append((b"Assistant access is still unverified", b""))
+                if first_mcp:
+                    for guide in range(1, 6):
+                        steps += [(b"Next for " + item["id"].encode(), up * 2 + b"\r"),
+                                  (b"Which instructions would you like?", down * guide + b"\r")]
+                    first_mcp = False
+            steps.append((b"Next for " + item["id"].encode(), up + b"\r"))
         _, help_text = wizard(steps + later, exit_code=0)
-        assert b"jobber-local" in help_text and b"connection.json" in help_text
+        assert b"Refresh Jobber" in help_text and b"Finish connecting in your assistant" in help_text
         assert b"shared owner" in help_text and b"separate receiver" in help_text
         assert b"Building Jobber" not in help_text and b"Jobber session " not in help_text
         for _, item in clients:
             assert item["url"].encode() in help_text
             if item["channel"] == "mcp":
-                assert b"Streamable HTTP" in help_text and b"agent_send" in help_text
+                for label in [b"OpenClaw", b"Hermes", b"Claude Code", b"Codex", b"OpenCode", b"Other MCP app",
+                              b"Streamable HTTP", b"agent_send", b"JOBBER_MCP_AUTHORIZATION", b"--no-probe",
+                              b"hermes -p NAME mcp test jobber", b"npm run setup:claude", b"env_http_headers",
+                              b"opencode mcp list", b"private HTTP Basic credential", b"Assistant access is still unverified"]:
+                    assert label in help_text
             else:
                 assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)

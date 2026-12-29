@@ -30,11 +30,11 @@ Check its actual service status and selected origin before registration.
 Use that origin plus `/eve/v1/mcp`. An automatically selected port can change after restart.
 
 Inspect any existing `mcp_servers.jobber` entry in the selected Hermes `config.yaml`.
+Ask the owner to [prepare private access](../../../docs/mcp.md#prepare-private-access) in Jobber setup before registration.
+The separately approved operation stores the complete Basic header in that profile. Leave access pending if uncertain.
 Preserve unrelated entries and settings. Set this entry's `url` to the current Jobber endpoint.
 Set its `headers.Authorization` to `${JOBBER_MCP_AUTHORIZATION}`.
 
-Privately compose the full Basic header from Jobber's generated `connection.json` password and username `jobber-local`.
-Store that complete header in the selected Hermes environment as `JOBBER_MCP_AUTHORIZATION`.
 Preserve the credential value without displaying it in chat, logs or command arguments.
 Hermes resolves `${VAR}` in MCP headers at connection time.
 Its interactive Bearer-token prompt does not accept this Basic credential correctly.
