@@ -119,4 +119,5 @@ if [[ $JOBBER_ENTRY == "$entry" && -z $lookup ]]; then
 elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; then
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi
+printf 'Return to setup later with\n%q setup\n' "$JOBBER_ENTRY" >&2
 printf 'Check Jobber from any folder with\n%q status\n' "$JOBBER_ENTRY" >&2

@@ -413,6 +413,13 @@ def managed_return(owner, app, command, steps, options):
             subprocess.run([launcher, "stop"], cwd=owner, env=env, check=True)
 
 
+def installed_commands(output, launcher):
+    before_wizard = output.split("Choose a model provider", 1)[0]
+    commands = [line for line in before_wizard.splitlines() if line.endswith((" setup", " status"))]
+    assert [shlex.split(line) for line in commands] == [[str(launcher), "setup"], [str(launcher), "status"]]
+    return commands
+
+
 def review_and_return(owner, app, retry, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
@@ -454,10 +461,9 @@ def review_and_return(owner, app, retry, **options):
     assert subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip() in output
     assert shutil.which("npm") in output
     print("Installed base packages and verified Eve. Added MCP alongside Terminal, then cancelled without saving.")
-    status = next(line for line in output.splitlines() if line.endswith(" status"))
+    setup, status = installed_commands(output, owner / ".local/bin/jobber")
     enable = 'export PATH="$PATH:$HOME/.local/bin"'
     assert enable in output and "command -v jobber" in output
-    assert shlex.split(status) == [str(owner / ".local/bin/jobber"), "status"]
     verify = '[[ $(command -v jobber) -ef "$HOME/.local/bin/jobber" ]]'
     for instruction in [status, enable + " && " + verify + " && jobber status"]:
         returned = shell(owner, instruction, path="/usr/bin:/bin:/usr/sbin:/sbin", login=True)
@@ -467,23 +473,23 @@ def review_and_return(owner, app, retry, **options):
 
     resume = output.strip().splitlines()[-1]
     assert shlex.split(resume) == [str(owner / ".local/bin/jobber"), "setup"]
-    elsewhere = "cd 'another folder' && " + resume
+    elsewhere = "cd 'another folder' && "
     edit = [change, key("Heartbeat and notification", "\x1b[A" * 2 + "\r"),
             key("Tab then Enter", "Use Terminal for brief updates.\t\r")]
     records = [private / name for name in ("installation", "installation-tools")]
     original = [record.stat().st_mtime_ns for record in records]
-    draft = terminal(owner, elsewhere, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
+    draft = terminal(owner, elsewhere + setup, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
     assert original == [record.stat().st_mtime_ns for record in records]
     assert "Install Jobber" not in draft and "Update these shell settings?" not in draft
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
-    saved = terminal(owner, elsewhere, [*choose, *external, *edit,
+    saved = terminal(owner, elsewhere + resume, [*choose, *external, *edit,
                      key("Save and finish later", down * 2 + "\r")], code=0)
     assert saved.strip().endswith(resume) and "local input" not in saved
     assert all(label in saved for label in ["Settings saved", "did not start", "External Hindsight"])
     files = [private / name for name in ("config.json", ".env", "workspace/notification-preferences.md")]
     assert files[-1].read_text() == (app / 'notifications/preferences-default.md').read_text() + 'Use Terminal for brief updates.'
     before = [file.read_bytes() for file in files]
-    resumed = terminal(owner, elsewhere, [key("Save and finish later", down * 2 + "\r")], code=0)
+    resumed = terminal(owner, elsewhere + resume, [key("Save and finish later", down * 2 + "\r")], code=0)
     assert resumed.strip().endswith(resume) and "local input" not in resumed
     assert all(label in resumed for label in ["Settings saved", "External Hindsight", "did not start"])
     assert before == [file.read_bytes() for file in files]
