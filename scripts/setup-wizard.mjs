@@ -10,7 +10,8 @@ import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, pickModelChoice, tuneSelection } from './model-picker.mjs';
-import { assistantNotices, callerAccess, connectionReview, selectedConnections } from './connections.mjs';
+import { assistantNotices, selectedConnections } from './connections.mjs';
+import { additions, removals } from './setup-channels.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { providerKeys } from './setup-credentials.mjs';
 import { ownerCommand } from './setup-commands.mjs';
@@ -273,42 +274,15 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     else delete edits['context-window'];
   }
   async function pickChannel(first = false) {
-    const connections = selectedConnections(saved);
-    const { choices } = connectionReview({ ...saved, connections });
-    const savedIds = connections.map(item => item.id);
-    const current = selectedConnections(saved, edits).map(item => item.id);
-    say('Terminal chat is built in. ↑/↓ to move · Space to select · Enter to continue or skip');
-    let selected = current.filter(id => id !== 'terminal');
-    for (;;) {
-      const options = choices.filter(item => item.channel !== 'terminal').map(item => ({ value: item.channel, label: item.label }));
-      for (const value of new Set([...savedIds, ...selected])) {
-        if (value.includes(':')) options.push({ value, label: value });
-      }
-      if (!first) options.push({ value: 'add', label: 'Add a named account or assistant' });
-      const result = await ask(multiselect({ output, options, initialValues: selected, required: false,
-        message: 'Select channels to set up' }));
-      selected = result.filter(id => id !== 'add');
-      if (!result.includes('add')) break;
-      const channel = await choose('Name a connection for', choices.filter(item => item.channel !== 'terminal')
-        .map(item => [item.channel, item.label]));
-      const name = await ask(text({ output, message: 'Short name without private details, such as work',
-        validate(value) {
-          if (!/^[a-z0-9][a-z0-9_-]*$/.test(value ?? '')) return 'Use lowercase letters, digits, underscores or hyphens.';
-          if (selected.includes(channel + ':' + value)) return 'Choose a different name.';
-        } }));
-      selected.push(channel + ':' + name);
-    }
-    if (selected.length) say(callerAccess);
-    if (current.includes('terminal')) selected.unshift('terminal');
+    const selected = await additions(saved, edits, first);
+    const current = edits.channel;
     for (const id of current) {
       if (id.split(':')[0] === 'telegram' && !selected.includes(id)) inputs.discard(telegramKeys(id, 'webhook'));
     }
     for (const id of deferredPhones) if (!selected.includes(id)) deferredPhones.delete(id);
     for (const id of pickChats) if (!selected.includes(id)) pickChats.delete(id);
-    edits.channel = selected.filter(id => !savedIds.includes(id));
-    edits.remove = savedIds.filter(id => !selected.includes(id));
-    edits.repair = edits.repair?.filter(id => selected.includes(id));
-    keepTelegramModes(selected);
+    edits.channel = selected;
+    keepTelegramModes([...selected, ...edits.repair ?? []]);
   }
   function keepTelegramModes(selected) {
     // The next review validates mode flags against the new selection.
@@ -517,6 +491,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ['channel', 'Change connections'], ['keys', 'Change a private credential'],
         ...(view.connections.some(item => item.channel === 'linq') ? [['features', 'Choose additional software for Linq']] : []),
         ...(view.connections.some(item => item.channel !== 'terminal' && !edits.channel.includes(item.id)) ? [['repair', 'Repair a saved connection']] : []),
+        ...(selectedConnections(saved).some(item => item.channel !== 'terminal') ? [['remove', 'Remove a saved connection or undo removal']] : []),
         ...(view.destinations.length || edits['remove-destination']?.length ? [['withdraw', 'Withdraw an update destination']] : []),
         ['memory', 'Change memory service'],
         ...(view.memory.model && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
@@ -549,6 +524,13 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (action === 'model') await pickModel();
       if (action === 'channel') {
         await pickChannel();
+        if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
+      }
+      if (action === 'remove') {
+        edits.remove = await removals(saved, edits);
+        edits.repair = edits.repair?.filter(id => !edits.remove.includes(id));
+        for (const id of edits.remove) if (id.startsWith('telegram')) inputs.discard(telegramKeys(id, 'webhook'));
+        keepTelegramModes([...edits.channel, ...edits.repair ?? []]);
         if (!selectedConnections(saved, edits).some(item => item.channel === 'linq')) delete edits.feature;
       }
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);

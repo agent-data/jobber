@@ -6,7 +6,7 @@ import { linqInputs, validateLinqConnection } from './linq-settings.mjs';
 
 // Eve discovers routes independently of account setup. Keep review offline.
 // https://eve.dev/docs/channels#where-channels-live and https://eve.dev/docs/install-integrations
-const choices = [
+export const choices = [
   { channel: 'terminal', label: 'Terminal', prerequisite: 'Use a shell on this computer. Start or resume a session to receive updates.' },
   { channel: 'linq', label: 'iMessage, RCS or SMS via Linq', prerequisite: 'Use an existing Linq account, API key and assigned line.' },
   { channel: 'telegram', label: 'Telegram', prerequisite: 'Get a bot token from BotFather and pair your private chat.' },
@@ -78,6 +78,29 @@ export function selectedConnections(saved, edits = {}) {
     if (!selected.has(entry.id)) selected.set(entry.id, entry);
   }
   return [...selected.values()];
+}
+
+// A stopped installation cannot enumerate database-only pairings. Name the
+// affected scope and every known reference without changing delivery history.
+export function connectionImpact(saved, proposed) {
+  const impact = [];
+  for (const item of selectedConnections(saved)) {
+    const next = proposed.connections.find(entry => entry.id === item.id);
+    if (next && next.registration === item.registration) continue;
+    const { id } = item;
+    if (item.channel === 'telegram' && item.telegram?.botId)
+      impact.push(id + ' · @' + item.telegram.username + ' · all paired chats and topics lose updates. Pairing details unavailable while stopped.');
+    if (item.channel === 'mcp' || item.channel === 'a2a')
+      impact.push(id + ' · Remove setup guidance only. Copied passwords, client registrations and separate update receivers remain active.');
+    if (item.channel === 'terminal') impact.push('Updates will stop for all terminal chats. Local chat remains available.');
+    const line = item.linq ?? (id === 'linq' && saved.linq);
+    if (!line) continue;
+    const refs = new Set(savedDestinations(saved.notifications).filter(target =>
+      target.kind === 'linq' && target.line === line.line).map(destinationReference));
+    if (line.chatId) refs.add(destinationReference({ kind: 'linq', line: line.line, ownerId: line.ownerId, chatId: line.chatId }));
+    impact.push(id + ' · all chats on ' + line.line + ' lose updates. Additional bindings unavailable while stopped.', ...refs);
+  }
+  return impact;
 }
 
 export function connectionChanges(saved, edits) {

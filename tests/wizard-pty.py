@@ -18,7 +18,7 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=Fal
     master, slave = pty.openpty()
     # Python 3.9 lacks tcsetwinsize and an unsized PTY can wrap every character.
     # https://docs.python.org/3.9/library/fcntl.html#fcntl.ioctl
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, int((env or {}).get("COLUMNS", 80)), 0, 0))
     child = subprocess.Popen(command or ["npm", "run", "--silent", "setup", *args], cwd=cwd,
                              stdin=slave, stderr=slave, stdout=slave if chat else subprocess.PIPE, env=env)
     transcript = bytearray()
@@ -173,11 +173,19 @@ reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
 if sys.argv[1:] == ["saved"]:
-    accounts = cancel_at(channels + [(b"Add a named account", b"\x1b")])
-    assert checked + b"mcp:work" in accounts and checked + b"a2a:home" in accounts
-    assert checked + b"Terminal" not in accounts
-    review = cancel_at(channels + [(optional, down * 4 + b" \r"), cancel])
+    accounts = cancel_at(channels + [(b"Add another account", b"\x1b")])
+    assert checked not in accounts and b"mcp:work" not in accounts
+    kept = cancel_at(channels + [(optional, down * 2 + b" \r"), cancel])
+    for name in (b"mcp:work", b"a2a:home", b"mcp "):
+        assert b"Connection     " + name in kept
+    assert b"Remove on save" not in kept
+    remove = [change, (b"Remove a saved connection", down * 5 + b"\r"),
+              (b"Remove on save?", b" \r")]
+    review = cancel_at(remove + [cancel])
     assert b"Remove on save  mcp:work" in review and b"Connection     a2a:home" in review
+    assert b"Copied passwords" in review
+    restored = cancel_at(remove * 2 + [cancel])
+    assert b"Remove on save  mcp:work" not in restored and b"Connection     mcp:work" in restored
     sys.exit(0)
 if sys.argv[1:] == ["prepared"]:
     for answer, status in [(cancel, 1), (later, 0)]:
@@ -295,10 +303,12 @@ model = cancel_at([(provider, b"1\r"), (b"Back to providers", b"\x1b")])
 assert "● List models with OPENAI_API_KEY".encode() in model
 plan = cancel_at([(provider, b"4\r"), (b"Back to providers", b"\x1b")])
 assert "● Sign in to ChatGPT".encode() in plan and b"Enter exact model ID" in plan
-connections = cancel_at(direct + [(optional, b"\x1b")])
-assert checked not in connections and b"Terminal chat is built in" in connections
-for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
-    assert name in connections
+for columns in ("60", "80"):
+    connections = cancel_at(direct + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
+    assert checked not in connections and b"Terminal" not in connections
+    assert connections.count(b"Space to select") == 1 and b"Space: select" not in connections
+    for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
+        assert name in connections
 cancel_at([(provider, b"2\r"), (b"Back to providers", b"\r"), (b"Anthropic API key", b"\x1b")])
 search = cancel_at(direct + [skip, (b"agent-data API key", b"\x1b")])
 assert b"https://agent-data.motie.dev/settings/account#api-key" in search

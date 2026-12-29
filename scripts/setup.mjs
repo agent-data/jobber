@@ -18,7 +18,7 @@ import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs'
 import { runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
-import { connectionReview, connectionChanges, selectedConnections } from './connections.mjs';
+import { connectionReview, connectionChanges, connectionImpact, selectedConnections } from './connections.mjs';
 
 function pendingChoices(phones, feature = []) {
   return phones.filter(item => item.preparing).map(item => ' --repair ' + item.id).join('') + featureFlags(feature);
@@ -125,6 +125,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     'Jobber runs Eve and local PostgreSQL for schedules. ' + (services.managed ? 'Local Hindsight needs disk space and RAM. Retrieval uses CPU by default.' : 'You run the external Hindsight API.'),
     'Starting may resume scheduled work and pending deliveries. Model, memory, search and messaging providers can charge for usage. Setup sends no test messages or searches.',
   ] : [];
+  if (removing.length || options.checked?.size) notices.push(...connectionImpact(saved, proposed));
   if (overview.connections.some(item => item.channel === 'telegram' && (options.json || (item.mode && selected.has(item.id)))))
     notices.push('Applying Telegram setup checks bot identity and webhook settings. Use polling only with a dedicated bot. Telegram cannot rule out another poller. Starting can interrupt it. Groups keep native mentions, commands and replies.');
   const preparingPhone = phones.some(item => item.preparing);
