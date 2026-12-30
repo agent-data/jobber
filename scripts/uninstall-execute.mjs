@@ -1,5 +1,5 @@
 // See docs/storage.md#removing-jobber for reservation order and retention.
-import { rmSync, realpathSync } from 'node:fs';
+import { rmSync, realpathSync, rmdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { LoginRemovalIssue, locationIdentity } from './login.mjs';
 import { lockSettings, replacePrivate } from '../models/private-files.mjs';
@@ -22,9 +22,18 @@ function retainedRecord({ app, home, remove, launcher, copy }) {
   return [app, home, 'retained-' + entry, source, location(home), revision, ''].join('\n');
 }
 
+function removeEntry(item) {
+  const { path, changed } = item;
+  const file = inspect(path);
+  if (identity(file) !== item.identity || realpathSync(dirname(path)) !== dirname(path) ||
+      changed !== undefined && file.ctimeNs !== changed)
+    throw new Error('The destination changed.');
+  rmSync(path, { recursive: file.isDirectory() });
+}
+
 // Leave the data-free SQLite companions alone. An already-open launcher
 // could otherwise acquire a different lock after we unlink its database.
-function removeReviewed(plan) {
+function removeReviewed(plan, retireDownload) {
   const { app, home, record, roots, remove, full } = plan;
   const retained = full ? undefined : retainedRecord(plan);
   console.error('Removing the reviewed files…');
@@ -33,10 +42,8 @@ function removeReviewed(plan) {
   try {
     for (const item of remove) {
       path = item.path;
-      const file = inspect(path);
-      if (identity(file) !== item.identity || realpathSync(dirname(path)) !== dirname(path))
-        throw new Error('The destination changed.');
-      rmSync(path, { recursive: file.isDirectory() });
+      if (path === app) retireDownload(item.children);
+      else removeEntry(item);
     }
     path = record;
     if (identity(inspect(record)) !== roots[2] || realpathSync(record) !== record)
@@ -60,6 +67,20 @@ function removeReviewed(plan) {
 // foreground finish its own shutdown before locking out another runtime.
 export async function executeRemoval(plan) {
   let release, shutdown, unlock, reservation;
+  // Recursive deletion of the whole checkout could unlink its writer
+  // early. Release it last, then remove only an empty directory. A new
+  // file or another writer must survive and interrupt removal.
+  function retireDownload(children) {
+    for (const child of children) {
+      if (!reservation.held()) throw new Error('Application reservation changed.');
+      removeEntry(child);
+    }
+    if (!reservation.held()) throw new Error('Application reservation changed.');
+    const last = reservation;
+    reservation = undefined;
+    last.release();
+    rmdirSync(plan.app);
+  }
   let issue = 'Check for another setup or startup and review the selected files again.';
   try {
     release = lockActivation();
@@ -87,7 +108,7 @@ export async function executeRemoval(plan) {
       signOutMemory(reviewed.signOut);
       console.error('✓ Signed Hindsight out locally. Remote access is unchanged.');
     }
-    removeReviewed(reviewed);
+    removeReviewed(reviewed, retireDownload);
   } catch (error) {
     if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue) issue = error.message;
     console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall', plan.full ? '--full' : ''));

@@ -40,7 +40,7 @@ function matchingLauncher(command) {
 // original root, including unreachable history and ignored files. No implicit
 // index refresh, inherited overrides, transports or configured filter commands.
 // https://git-scm.com/docs/git-status/2.39.0#_background_refresh
-function cleanDownload(revision, generated) {
+function reviewedDownload(revision, generated) {
   const dir = administration;
   if (!inspect(dir)?.isDirectory() || !inspect(join(dir, 'config'))?.isFile() ||
       ['commondir', 'worktrees', 'objects/info/alternates'].some(name => inspect(join(dir, name)))) return false;
@@ -56,11 +56,18 @@ function cleanDownload(revision, generated) {
     if (keys.trim().split('\n').some(key => !/^core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode)$/.test(key))) return false;
     if (git('worktree', 'list', '--porcelain', '-z') !== 'worktree ' + app + '\0HEAD ' + revision + '\0detached\0\0' ||
         git('for-each-ref', '--count=1', '--format=%(objectname)')) return false;
+    // Capture before the final Git checks. Never re-enumerate the root
+    // for deletion, or a later addition could silently join the review.
+    const children = readdirSync(app).sort().map(name => join(app, name)).filter(path => path !== writer)
+      .map(path => {
+        const info = inspect(path);
+        return { path, identity: identity(info), changed: info.ctimeNs };
+      });
     const files = git('ls-files', '-z', '-v', '--cached', '--others', '--directory').split('\0');
     if (!files.every(item => !item || item.startsWith('H ') ||
       item.startsWith('? ') && generated.has(resolve(app, item.slice(2))))) return false;
     return !git('status', '--porcelain=v1', '-uno', '-z') &&
-      !git('fsck', '--connectivity-only', '--unreachable', '--no-progress', revision);
+      !git('fsck', '--connectivity-only', '--unreachable', '--no-progress', revision) && children;
   } catch { return false; }
 }
 
@@ -177,9 +184,9 @@ function reviewApplication({ copy, full, values, runtime, data, keep, remove, re
     if (generated.matches(path)) verified.add(path);
   }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
-  if (download && identity(inspect(app)) === download[2] &&
-      generated.matches(administration) && cleanDownload(download[1], reservation ? new Set([...verified, writer]) : verified))
-    remove.push({ path: app, label: 'Downloaded application' });
+  const children = download && identity(inspect(app)) === download[2] && generated.matches(administration) &&
+    reviewedDownload(download[1], reservation ? new Set([...verified, writer]) : verified);
+  if (children) remove.push({ path: app, label: 'Downloaded application', children });
   else {
     const reason = generated.shared ? 'Shared application' : copy?.startsWith('checkout ') ? 'Existing checkout' :
       download ? 'Changed or shared download' : 'Unverified application';

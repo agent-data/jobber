@@ -94,7 +94,6 @@ export function reserveWriter(expected) {
   }
   function release() {
     // Keep the descriptor open until release so its inode cannot be reused.
-    // A completed whole-app removal can already have removed the lock.
     try { if (held()) unlinkSync(writer); }
     finally { closeSync(fd); }
   }
