@@ -487,7 +487,7 @@ export async function runSetup(operation, values, completed) {
     return;
   }
   const start = async (approve, prepared, progress) => {
-    const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
+    const review = prepared ?? await inspect({ json: values.json }, privateInputs, { reviewSoftware: false });
     if (review.nextAction === 'checklist') return { ...review, status: 'needs-preparation' };
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
