@@ -279,6 +279,45 @@ def prepare_events(owner, app):
     return default, extra
 
 
+def shared_paths(owner, launcher):
+    """Review one real workspace under independent selections, then retain it through Full."""
+    private = owner / ".jobber"
+    workspace = private / "workspace"
+    store = workspace / "personal"
+    store.mkdir()
+    note = store / "notes"
+    note.write_text("My own notes")
+    alias = owner / "preferred location"
+    alias.symlink_to(store)
+    env = dict(HOME=str(owner), PATH=os.environ["PATH"], EVE_TELEMETRY_DISABLED="1")
+
+    def retained(**settings):
+        output = subprocess.check_output([launcher, "uninstall", "--full", "--dry-run"],
+                                         cwd=owner, env={**env, **settings}, text=True)
+        delete, keep = output.split("Delete permanently", 1)[1].split("── Keep", 1)
+        assert str(workspace) in keep and str(workspace) not in delete, settings.keys()
+        assert "Sign Hindsight out" not in output
+        assert note.read_text() == "My own notes"
+        return output
+
+    for name in ("HF_HOME", "HF_TOKEN_PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"):
+        retained(**{name: str(alias / "notes" if name == "HF_TOKEN_PATH" else alias)})
+    retained(HINDSIGHT_API_LLM_CHATGPT_HOME="  ~/.jobber/workspace/personal  ")
+    default = owner / ".hindsight/chatgpt"
+    default.parent.mkdir(exist_ok=True)
+    default.symlink_to(store)
+    retained()
+    default.unlink()
+    with (private / ".env").open("a") as stream:
+        stream.write('\nHINDSIGHT_API_LLM_CHATGPT_HOME="preferred"\n')
+    (private / "preferred").symlink_to(store)
+    conflict = retained(HINDSIGHT_API_LLM_CHATGPT_HOME=str(owner / "different"),
+                        JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt")
+    assert "Hindsight sign-in paths differ" in conflict
+    print("Direct, aliased, default and saved shared paths protected the selected workspace.")
+    return note
+
+
 def check_full(owner, app, install, options, terminal, env=None):
     """Exercise direct and interactive full removal against an installed copy."""
     home = owner / ".jobber"
@@ -310,6 +349,11 @@ def check_full(owner, app, install, options, terminal, env=None):
         protected = {path: path.read_bytes() for path in (registration, copy / "SKILL.md")}
         (home / "workspace/assistant").symlink_to(copy.parent)
         files.extend([original, additional])
+        if not downloaded:
+            note = shared_paths(owner, launcher)
+            preference = home / "workspace/notification-preferences.md"
+            files.remove(preference)
+            protected.update({path: path.read_bytes() for path in (note, preference)})
     assert all(path.is_file() for path in files)
     locks = {path: path.stat().st_ino for path in home.glob("*.lock")}
     assert (home / ".env").stat().st_size and locks
@@ -325,7 +369,9 @@ def check_full(owner, app, install, options, terminal, env=None):
     assert "local input" not in result and "Sign Hindsight out" not in result
     assert "Jobber stopped" in result
     assert "remove the Jobber MCP server" in result.split("Jobber stopped", 1)[1]
-    assert not any(path.exists() for path in [*files, launcher, app / "node_modules", home / "workspace"])
+    if env or downloaded:
+        files.append(home / "workspace")
+    assert not any(path.exists() for path in [*files, launcher, app / "node_modules"])
     assert all(path.stat().st_ino == inode and path.stat().st_size == 0 for path, inode in locks.items())
     if env:
         for pid in pids:

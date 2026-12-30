@@ -38,8 +38,9 @@ export function savedGenerationKey(provider, env) {
 }
 
 export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+export const savedEnvironment = parseEnv(environmentSource);
 if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
-  const saved = parseEnv(environmentSource);
+  const saved = savedEnvironment;
   if (saved.HINDSIGHT_API_KEY?.trim()) {
     processKeys.delete('HINDSIGHT_API_KEY');
     processKeys.delete('HINDSIGHT_API_URL');
