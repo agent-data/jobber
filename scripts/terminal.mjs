@@ -3,6 +3,7 @@ export const help = `${command('setup')}   Review or finish setup.
 ${command('start')}   Start Jobber and resume background work.
 ${command('stop')}    Stop Jobber and its background work.
 ${command('status')}  Check services and scheduled work.
+${command('uninstall')}   Review removal. Keep or erase local data.
 ${command('connect')}   Start a fresh terminal session.
 ${command('connect', '--session ID')}   Resume the displayed session ID.
 ${command('connect', '--print "prompt"')}   Send once in a separate session and exit.

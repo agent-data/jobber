@@ -646,7 +646,7 @@ def exercise(root, entry):
         help_command = command + (" -s -- " if entry == "pipe" else " ") + flag
         help_text = subprocess.check_output(["bash", "-o", "pipefail", "-c", help_command], cwd=owner,
                                             env=local, text=True, stdin=subprocess.DEVNULL)
-        assert "jobber setup" in help_text
+        assert "jobber setup" in help_text and "jobber uninstall" in help_text
         assert re.search(r"jobber start +Start.*\njobber stop +Stop.*\njobber status +Check", help_text)
     assert set(owner.rglob("*")) == before
     output = terminal(owner, command, cancel_install, **rewrite)

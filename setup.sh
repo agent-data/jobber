@@ -7,6 +7,7 @@ if [[ $1 == --help || $1 == -h ]]; then
   echo 'jobber start    Start Jobber and resume background work.'
   echo 'jobber stop     Stop Jobber and its background work.'
   echo 'jobber status   Check services and scheduled work.'
+  echo 'jobber uninstall   Review removal. Keep or erase local data.'
   echo 'If the command is unavailable, use the full path setup prints instead.'
   exit 0
 fi
