@@ -7,7 +7,7 @@ import { lockActivation } from './activation.mjs';
 import { identity, inspect } from './generated-files.mjs';
 import { ShutdownIssue, stopForRemoval } from './runtime.mjs';
 import { command } from './setup-commands.mjs';
-import { recheckRemoval } from './uninstall-plan.mjs';
+import { recheckRemoval, reserveApplication } from './uninstall-plan.mjs';
 
 function retain({ app, home, record, remove, launcher, copy, roots }) {
   const volumes = new Map();
@@ -45,7 +45,7 @@ function retain({ app, home, record, remove, launcher, copy, roots }) {
 // Review and confirmation take no reservation. Activate once, then let the
 // foreground finish its own shutdown before locking out another runtime.
 export async function executeRemoval(plan) {
-  let release, shutdown, unlock;
+  let release, shutdown, unlock, reservation;
   let issue = 'Check for another setup or startup and review the selected files again.';
   try {
     release = lockActivation();
@@ -64,13 +64,19 @@ export async function executeRemoval(plan) {
     }
     issue = 'The installation may have changed. Wait for any other update to finish and review the files again.';
     unlock = lockSettings(plan.home);
-    const reviewed = await recheckRemoval(plan, { stopped: true });
+    reservation = reserveApplication(plan);
+    const reviewed = await recheckRemoval(plan, { stopped: true, reservation });
     retain(reviewed);
   } catch (error) {
     if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue) issue = error.message;
     console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall'));
     process.exitCode = 1;
   } finally {
+    try { reservation?.release(); }
+    catch {
+      console.error('× Could not release the application lock. Check ' + plan.app + ' before another setup.');
+      process.exitCode = 1;
+    }
     unlock?.();
     shutdown?.release();
     release?.();

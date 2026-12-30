@@ -63,7 +63,8 @@ def check_retained(owner, app, command, options, env, terminal, resume):
     print("Approved retry closed all four processes and verified zero scheduler connections.")
     retained = (private / "installation").read_bytes()
     source = app / "setup.sh"
-    if app.is_relative_to(owner):
+    assert not (app / ".jobber-generated.json.lock").exists()
+    if app.is_relative_to(owner) and "JOBBER_TEST_CATALOG" not in os.environ:
         assert not app.exists()
     else:
         assert source.read_bytes() == saved[source]
@@ -133,6 +134,7 @@ def check_download(owner, drive, command, options, shell, terminal):
 
     assert "review" in approve(change, 1).lower()
     assert note.read_text() == "My own notes" and launcher.exists()
+    assert not (app / ".jobber-generated.json.lock").exists()
     note.unlink()
     assert "Jobber removed" in approve("y", 0)
     assert not app.exists() and not launcher.exists() and config.read_bytes() == saved
