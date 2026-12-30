@@ -1,10 +1,11 @@
 import { Writable } from 'node:stream';
-import { GroupMultiSelectPrompt, Prompt, getRows, isAccessible, wrapTextWithPrefix } from '@clack/core';
+import { GroupMultiSelectPrompt, Prompt, getColumns, getRows, isAccessible, wrapTextWithPrefix } from '@clack/core';
 
 // Match the shell installer before Clack is available. Keep the title
 // in the prompt frame so Clack removes it when it writes the result.
 export function heading(title, output = process.stderr) {
-  return '\n' + wrapTextWithPrefix(output, '── ' + title + ' ──', '');
+  const width = Math.min(55, getColumns(output) - 1);
+  return '\n' + wrapTextWithPrefix(output, ('── ' + title + ' ').padEnd(width, '─').trimEnd(), '');
 }
 
 function promptDisplay(output) {

@@ -80,7 +80,7 @@ if sys.argv[1:] == ["provider"]:
     for columns in ("60", "80"):
         _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"2\r" + down + b" \r"),
                            (b"Anthropic API key", b"\x1b")], env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
-        assert "── Model provider".encode() in shown and b"Enter Continue to API access" in shown
+        assert "── Model provider ".ljust(55, "─").encode() in shown and b"Enter Continue to API access" in shown
         assert "› ○ OpenAI (API key)".encode() in shown and "● Anthropic".encode() in shown
         assert b"Enter a model ID" not in shown and b"Reading" not in shown
     _, accessible = wizard([(b"Model provider", down + b" "), (b"Selected", b"\x1b")],

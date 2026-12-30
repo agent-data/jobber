@@ -220,12 +220,17 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
   const directory = dirname(dirname(python));
   function run(args, message, env = platformEnvironment()) {
     console.error(message);
-    // Native uv progress can include private diagnostics. Only the owner's
-    // terminal wizard inherits that stream. Keep installer output out of JSON.
-    const stdio = interactive ? ['ignore', 'ignore', 'inherit'] : 'ignore';
-    const result = spawnSync(uvExecutable(), args, { env, stdio });
-    if (result.status !== 0)
-      throw new Error(`${message} failed (${result.error?.code ?? result.signal ?? result.status}). Check platform compatibility, network and disk space. Review saved progress before retrying.`);
+    // uv can include entire registry URLs and transport errors. Keep its
+    // diagnostics off the screen and describe the observed cause instead.
+    const result = spawnSync(uvExecutable(), interactive ? ['--quiet', ...args] : args,
+      { env, encoding: 'utf8', stdio: interactive ? ['ignore', 'ignore', 'pipe'] : 'ignore' });
+    if (result.status !== 0) {
+      const detail = /connection refused/i.test(result.stderr) ? 'Connection refused. Check your network and proxy settings.'
+        : /no solution found/i.test(result.stderr) ? 'uv could not resolve the required packages. Check platform and package availability.'
+        : 'Check platform compatibility, network and disk space.';
+      throw new Error(message + ' failed (' + (result.error?.code ?? result.signal ?? result.status) + '). ' +
+        detail + ' Review saved progress before retrying.');
+    }
   }
   if (plan[requirements].environment) {
     if (lstatSync(directory, { throwIfNoEntry: false }))

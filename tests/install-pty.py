@@ -633,8 +633,15 @@ def exercise(root, entry):
         assert record.read_text().splitlines()[2:] == ["preparing-add", proof, "-"]
         assert not (owner / ".local/bin/jobber").exists()
         retry = output.strip().splitlines()[-1]
-        replace = [key("Replace the existing packages?", "y\r")] if (app / "node_modules").exists() else []
-        success = terminal(owner, retry, [*prepare, *replace, *cancel], npm_config_loglevel="verbose")
+        def retry_steps():
+            replace = [key("Replace the existing packages?", "y\r")] if (app / "node_modules").exists() else []
+            return [*prepare, *replace]
+
+        no_logs = root / "offline without logs"
+        failed = terminal(owner, retry, retry_steps(), npm_config_cache=str(no_logs), npm_config_logs_max="0")
+        assert "ENOTCACHED" in failed and "Private npm log" not in failed and "Model provider" not in failed
+        assert not list(no_logs.glob("_logs/*.log"))
+        success = terminal(owner, retry, [*retry_steps(), *cancel], npm_config_loglevel="verbose")
         assert "Private npm log" in success and "npm verbose" not in success
         assert "prebuild-install --runtime" not in success and "npm install-scripts approve" not in success
         assert "prebuild-install is deprecated" in success and "npm warnings" in success
@@ -682,12 +689,19 @@ def exercise(root, entry):
         assert "Dependency check failed" in output and "eve is missing" in output and "Model provider" not in output
         assert (app / "node_modules/ai/package.json").is_file()
         (root / "saved eve").rename(dependency)
-        patch = app / "patches/distribution/eve+1.27.0.patch"
-        patch.rename(root / "saved patch")
+        for path in ("patches/distribution/eve+1.27.0.patch", "patches/eve-1.27.0.json"):
+            source_file = app / path
+            source_file.rename(root / "saved source")
+            output = terminal(owner, command, [])
+            assert "Restore " + path in output and "Model provider" not in output
+            assert "Replace the existing packages?" not in output and "ENOENT" in output
+            (root / "saved source").rename(source_file)
+        output_file = dependency / next(iter(json.loads((app / "patches/eve-1.27.0.json").read_text())["files"]))
+        output_file.rename(root / "saved output")
         output = terminal(owner, command, [key("Replace the existing packages?", "n\r")])
         assert "Eve patch verification failed" in output and "Model provider" not in output
         assert "Dependency check failed" not in output and "ENOENT" in output
-        (root / "saved patch").rename(patch)
+        (root / "saved output").rename(output_file)
         print("Declining package repair preserves the installed dependencies.")
         check_persistent_path(app)
         check_launcher(app)
@@ -800,7 +814,7 @@ class Install(unittest.TestCase):
             output = terminal(owner, command, cancel_install, SHELL="/bin/bash")
             self.assertEqual(before, set(owner.rglob("*")))
             self.assertEqual(profile.read_text(), "# Keep my shell settings")
-            self.assertIn("── Install Jobber", output)
+            self.assertIn("── Install Jobber ".ljust(55, "─") + "\n\n", output)
             self.assertIn(str(candidate), output)
             self.assertIn("Skip adding the jobber command", output)
             self.assertNotIn("download the app", output)

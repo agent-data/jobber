@@ -256,7 +256,7 @@ async function finishRunning(result, check, inputs, configurePhone, selected, ap
   if (result.heartbeatVerified && !live.missingPreferences)
     say('Heartbeat  ' + heartbeatSummary(live.heartbeat, live.timing, live.nextRun));
   if (live.missingCredential) say('Restore the private connection.json used to launch Jobber.');
-  else if (!result.heartbeatVerified && !live.missingPreferences) say(scheduleWarning + '\n' + ownerCommand(home, 'status'));
+  else if (!result.heartbeatVerified && !live.missingPreferences) say(scheduleWarning);
   if (live.missingPreferences) say('Heartbeat not created. Restore notification-preferences.md and restart Jobber.');
   if (live.pendingBuild) say('The running build has pending changes. Stop Jobber before rebuilding.');
   showModelIssues(modelReadiness);

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
-import { verifyEvePatch } from './check-eve-patch.mjs';
+import { readEvePatch, verifyEvePatch } from './check-eve-patch.mjs';
 
 const warnings = new Set();
 const say = console.error;
@@ -39,12 +39,12 @@ async function npm(operation, args) {
     const deprecated = /^npm warn deprecated ([@\w./-]+)@[\d.]/i.exec(line);
     const script = /^npm warn install-scripts\s+([@\w./-]+)@[\d.]/i.exec(line);
     if (/security|vulnerab|CVE-\d/i.test(line))
-      warnings.add('Security notice from npm. Review it privately before continuing.');
+      warnings.add('Security notice from npm. Review the affected packages and your registry account before continuing.');
     if (warnings.size >= 12) warnings.add('Further notices omitted. Review npm diagnostics privately.');
     else if (deprecated) warnings.add(deprecated[1].slice(0, 100) + ' is deprecated.');
     else if (script) warnings.add(script[1].slice(0, 100) + ' has an unreviewed install script.');
     else if (!/^npm warn install-scripts\b/i.test(line))
-      warnings.add('Review additional npm notices in your private terminal.');
+      warnings.add('Additional npm notice. Review your registry account and run npm ls --offline in the application folder.');
   }
   for (const input of [child.stdout, child.stderr])
     createInterface({ input, crlfDelay: Infinity }).on('line', inspect);
@@ -60,27 +60,38 @@ async function npm(operation, args) {
 }
 
 async function prepare() {
-  if (process.argv[2] === 'install') {
+  let expected;
+  try {
+    expected = readEvePatch(process.cwd());
+  } catch (error) {
+    say('× Eve release check failed' + (error.cause?.code ? ' (' + error.cause.code + ')' : '') + '.');
+    say('  ' + error.message);
+    return 1;
+  }
+  const install = process.argv[2] === 'install';
+  if (install) {
     say('Installing Jobber packages…');
-    if (!await npm('ci', ['--include=dev', '--ignore-scripts=false', '--no-audit', '--no-fund'])) return false;
+    if (!await npm('ci', ['--include=dev', '--ignore-scripts=false', '--no-audit', '--no-fund'])) return 1;
   }
   say('Checking packages and the Eve patch…');
-  if (!await npm('ls', ['--offline', '--depth=0', '--include=dev'])) return false;
+  // Exit 2 allows setup to offer a separate repair before installation.
+  const failure = install ? 1 : 2;
+  if (!await npm('ls', ['--offline', '--depth=0', '--include=dev'])) return failure;
   try {
-    verifyEvePatch(process.cwd());
+    verifyEvePatch(process.cwd(), expected);
   } catch (error) {
     const cause = error.cause ?? error;
     say('× Eve patch verification failed.');
     if (cause.code) say('  Could not read a required file (' + cause.code + ').');
     else if (cause.message.startsWith('Expected Eve ')) say('  The installed Eve version differs from the pinned release.');
     else say('  The maintained patch or installed Eve files differ from this release.');
-    return false;
+    return failure;
   }
   say('✓ Jobber packages and Eve patch verified');
-  return true;
+  return 0;
 }
 
-if (!await prepare()) process.exitCode = 1;
+process.exitCode = await prepare();
 if (warnings.size) {
   say('\n  npm warnings');
   for (const warning of warnings) say('  • ' + warning);
