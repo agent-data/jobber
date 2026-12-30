@@ -130,6 +130,9 @@ function managedInstance(runtime, path) {
     inspect(password)?.isFile() && instance.password === readFileSync(password, 'utf8');
 }
 
+// Only fixed, path-free instructions are safe for terminal display.
+export class UninstallInputIssue extends Error {}
+
 // See docs/storage.md#uninstall-preview. Only resolve known roots. A link
 // outside a removal tree can put the owner's actual files inside that tree.
 function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
@@ -144,7 +147,8 @@ function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
     const path = value?.trim();
     if (!path) return defaultGrant;
     if (path === '~' || path.startsWith('~/')) return user + path.slice(1);
-    if (path.startsWith('~')) throw new Error('Check the named Hindsight home before removal.');
+    if (path.startsWith('~')) throw new UninstallInputIssue(
+      'Use an absolute path for a named user’s home in HINDSIGHT_API_LLM_CHATGPT_HOME. Check your shell and private .env, then retry.');
     return path;
   };
   const selectedGrant = grant(process.env.HINDSIGHT_API_LLM_CHATGPT_HOME);
@@ -173,7 +177,13 @@ function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
       if (source?.[key] && resolve(home, source[key]) !== standard.hindsight[key]) paths.add(source[key]);
   }
   if (values.workspace !== standard.workspace) paths.add(values.workspace);
-  if (![standard.runtime.workflowData, workflow].includes(values.runtime.workflowData)) paths.add(values.runtime.workflowData);
+  // A shell override can mask a saved store or disappear after launch.
+  for (const path of [values.runtime.workflowData, saved.runtime?.workflowData, savedEnvironment.WORKFLOW_LOCAL_DATA_DIR,
+    runtime?.workflowData]) {
+    if (!path) continue;
+    const directory = resolve(home, path);
+    if (directory !== standard.runtime.workflowData && directory !== workflow) paths.add(directory);
+  }
 
   const roots = new Set();
   for (const path of paths) {

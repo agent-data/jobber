@@ -7,7 +7,7 @@ import { lockActivation } from './activation.mjs';
 import { identity, inspect } from './generated-files.mjs';
 import { ShutdownIssue, stopForRemoval } from './runtime.mjs';
 import { command } from './setup-commands.mjs';
-import { recheckRemoval, reserveApplication } from './uninstall-plan.mjs';
+import { recheckRemoval, reserveApplication, UninstallInputIssue } from './uninstall-plan.mjs';
 
 function retainedRecord({ app, home, remove, launcher, copy }) {
   const volumes = new Map();
@@ -111,7 +111,8 @@ export async function executeRemoval(plan) {
     }
     removeReviewed(reviewed, retireDownload);
   } catch (error) {
-    if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue) issue = error.message;
+    if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue || error instanceof UninstallInputIssue)
+      issue = error.message;
     console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall', plan.full ? '--full' : ''));
     process.exitCode = 1;
   } finally {

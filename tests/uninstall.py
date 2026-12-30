@@ -302,6 +302,26 @@ def shared_paths(owner, launcher):
 
     for name in ("HF_HOME", "HF_TOKEN_PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"):
         retained(**{name: str(alias / "notes" if name == "HF_TOKEN_PATH" else alias)})
+    # The shell can mask a custom directory saved in either private file.
+    for path in (private / "config.json", private / ".env"):
+        original = path.read_bytes()
+        if path.suffix == ".json":
+            config = json.loads(original)
+            config.setdefault("runtime", {})["workflowData"] = "workspace/personal"
+            path.write_text(json.dumps(config))
+        else:
+            with path.open("a") as stream:
+                stream.write(f'\nWORKFLOW_LOCAL_DATA_DIR="{alias}"\n')
+        retained(WORKFLOW_LOCAL_DATA_DIR=str(private / "workflow"))
+        path.write_bytes(original)
+
+    blocked = subprocess.run([launcher, "uninstall", "--full", "--dry-run"], cwd=owner,
+                             env=dict(env, HINDSIGHT_API_LLM_CHATGPT_HOME="~private-name/private-folder"),
+                             text=True, capture_output=True)
+    assert blocked.returncode == 1 and not blocked.stdout
+    assert "absolute" in blocked.stderr and "HINDSIGHT_API_LLM_CHATGPT_HOME" in blocked.stderr
+    assert "private-name" not in blocked.stderr and "private-folder" not in blocked.stderr
+
     retained(HINDSIGHT_API_LLM_CHATGPT_HOME="  ~/.jobber/workspace/personal  ")
     default = owner / ".hindsight/chatgpt"
     default.parent.mkdir(exist_ok=True)

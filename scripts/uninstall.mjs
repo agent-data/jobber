@@ -23,6 +23,7 @@ function review(plan) {
 }
 
 export async function uninstall(args) {
+  let planner;
   try {
     const flag = { type: 'boolean', default: false };
     const { values } = parseArgs({ args, options: { full: flag, 'dry-run': flag, help: { ...flag, short: 'h' } } });
@@ -48,8 +49,8 @@ export async function uninstall(args) {
       full = selected === 'full';
     }
     if (!dry) console.error('Checking installation…');
-    const { removalPlan } = await import('./uninstall-plan.mjs');
-    const plan = await removalPlan({ full });
+    planner = await import('./uninstall-plan.mjs');
+    const plan = await planner.removalPlan({ full });
     if (dry) {
       console.log(review(plan));
       return;
@@ -70,8 +71,9 @@ export async function uninstall(args) {
     const { executeRemoval } = await import('./uninstall-execute.mjs');
     await executeRemoval(plan);
     if (plan.full && !process.exitCode) console.error(reminder);
-  } catch {
-    console.error('Check the selected installation and private file permissions. Run ' + command('uninstall', '--help') + '.');
+  } catch (error) {
+    if (planner && error instanceof planner.UninstallInputIssue) console.error(error.message);
+    else console.error('Check the selected installation and private file permissions. Run ' + command('uninstall', '--help') + '.');
     process.exitCode = 1;
   }
 }
