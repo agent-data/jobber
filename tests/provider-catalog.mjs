@@ -65,7 +65,9 @@ test('an explicit Gateway default retry can recover after a refused connection',
     // https://nodejs.org/api/http.html#httpsetglobalproxyfromenvproxyenv
     const restore = http.setGlobalProxyFromEnv({ HTTPS_PROXY: 'http://127.0.0.1:1' });
     try {
-      assert.equal(await findGatewayDefault(lists, memory), undefined);
+      const reports = [];
+      assert.equal(await findGatewayDefault(lists, memory, message => reports.push(message)), undefined);
+      assert.equal(reports.length, 1);
       assert.equal(lists.get(target).error.temporary, true);
     } finally { restore(); }
     await findGatewayDefault(lists, memory);

@@ -17,9 +17,14 @@ const app = resolve(import.meta.dirname, '..');
 // Let each ordinary command load the saved private file afresh. Forwarding its
 // values as shell variables would change endpoint and credential precedence.
 // Capture native banners separately from the machine-readable setup result.
-function launch(operation, stdio, coordinated = false, target) {
+function invocation(operation, coordinated) {
   const entry = !coordinated ? 'scripts/jobber.mjs' : operation === 'build' ? 'scripts/build.mjs' : 'scripts/runtime.mjs';
-  return spawnSync(process.execPath, [entry, operation, ...(operation === 'start' ? ['--json'] : [])],
+  return { entry, args: operation === 'start' ? [operation, '--json'] : [operation] };
+}
+
+function launch(operation, stdio, coordinated = false, target) {
+  const { entry, args } = invocation(operation, coordinated);
+  return spawnSync(process.execPath, [entry, ...args],
     { cwd: app, env: launchShell, stdio, input: target && JSON.stringify(target), encoding: 'utf8' });
 }
 
@@ -69,11 +74,10 @@ function checkedResult(operation, result) {
 // Node's child IPC keeps the small fixed stage vocabulary separate from
 // native diagnostics and the JSON result. Wait for stream close on failures.
 // https://nodejs.org/api/child_process.html#child_processforkmodulepath-args-options
-export async function runStage(operation, progress, target) {
-  if (!progress) return run(operation, true, target);
+export async function runStage(operation, progress) {
+  if (!progress) return run(operation, true);
   progress.update(operation);
-  const entry = operation === 'build' ? 'scripts/build.mjs' : 'scripts/runtime.mjs';
-  const args = operation === 'start' ? [operation, '--json'] : [operation];
+  const { entry, args } = invocation(operation, true);
   const child = fork(entry, args, { cwd: app, env: launchShell, silent: true, execArgv: [] });
   const result = { stdout: '', stderr: '' };
   child.on('message', progress.update);
@@ -85,7 +89,7 @@ export async function runStage(operation, progress, target) {
     result.stderr = (result.stderr + chunk).slice(-65536);
   });
   child.stdin.on('error', error => { result.error = error; });
-  child.stdin.end(target && JSON.stringify(target));
+  child.stdin.end();
   const interrupt = () => {
     result.interrupted = true;
     child.kill('SIGINT');
