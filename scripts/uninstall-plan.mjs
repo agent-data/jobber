@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+import { app, administration, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
 import { home, runtimeRecord, receiptPath } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
@@ -38,7 +38,7 @@ function matchingLauncher(command) {
 // index refresh, inherited overrides, transports or configured filter commands.
 // https://git-scm.com/docs/git-status/2.39.0#_background_refresh
 function cleanDownload(revision, generated) {
-  const dir = join(app, '.git');
+  const dir = administration;
   if (!inspect(dir)?.isDirectory() || !inspect(join(dir, 'config'))?.isFile() ||
       ['commondir', 'worktrees', 'objects/info/alternates'].some(name => inspect(join(dir, name)))) return false;
   const git = (...args) => {
@@ -126,7 +126,8 @@ export async function removalPlan({ full }) {
     if (generated.matches(path)) verified.add(path);
   }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
-  if (download && identity(inspect(app)) === download[2] && cleanDownload(download[1], verified))
+  if (download && identity(inspect(app)) === download[2] &&
+      generated.matches(administration) && cleanDownload(download[1], verified))
     remove.push({ path: app, label: 'Downloaded application' });
   else {
     const reason = copy?.startsWith('checkout ') ? 'Existing checkout' :

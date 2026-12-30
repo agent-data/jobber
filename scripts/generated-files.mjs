@@ -2,7 +2,7 @@
 // Capture one digest per producer, never a list of owner filenames.
 // See ../docs/storage.md#uninstall-preview.
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replacePrivate } from '../models/private-files.mjs';
@@ -10,6 +10,7 @@ import { home, readOwnership } from './runtime-record.mjs';
 
 export const app = resolve(import.meta.dirname, '..');
 export const evidence = join(home, 'installation-files.json');
+export const administration = join(app, '.git');
 export const packages = join(app, 'node_modules');
 export const eve = join(app, '.eve');
 export const workflow = join(eve, '.workflow-data');
@@ -18,12 +19,20 @@ export const buildCaches = [join(packages, '.cache'), join(packages, '.nitro')];
 export const identity = info => info.dev + ':' + info.ino;
 export const inspect = path => lstatSync(path, { bigint: true, throwIfNoEntry: false });
 
-// Eve 1.27 can leave empty session directories after a chat. Even a
-// single file or link here requires separate review before removal.
-function emptySandbox(path, device) {
+// HostSandbox retains a session copy of the compiled skills on shutdown.
+// Accept only the same bytes. Never follow links or read unrelated files.
+// https://eve.dev/docs/sandbox/host#skills-and-workspace-files
+function hostSkills(path, device, name = '') {
   const info = inspect(path);
-  return info?.isDirectory() && info.dev === device &&
-    readdirSync(path).every(child => emptySandbox(join(path, child), device));
+  if (!info || info.dev !== device) return false;
+  if (info.isDirectory())
+    return readdirSync(path).every(child => hostSkills(join(path, child), device, join(name, child)));
+  const relative = /^host\/sessions\/[a-f0-9]{24}\/skills\/(.+)$/.exec(name)?.[1];
+  if (!relative || !info.isFile()) return false;
+  const original = join(eve, 'compile/workspace-resources/__root__/skills', relative);
+  const source = inspect(original);
+  return source?.isFile() && info.size === source.size && realpathSync(original) === original &&
+    readFileSync(original).equals(readFileSync(path));
 }
 
 // lstat doesn't follow a final link. Check the real parent too. Directory
@@ -36,12 +45,15 @@ function fingerprint(root) {
   function visit(path, name) {
     const info = inspect(path);
     if (!info || info.dev !== device) throw new Error('Storage changed.');
-    digest.update(JSON.stringify([name, String(info.ino), String(info.mode)]));
+    digest.update(JSON.stringify([name, identity(info), String(info.mode)]));
     if (info.isDirectory()) {
       for (const child of readdirSync(path).sort()) {
+        // Git refreshes the index on ordinary status. Its staged and
+        // hidden changes are checked through Git before removal.
+        if (path === administration && child === 'index') continue;
         const next = join(path, child);
         if (root === packages && buildCaches.includes(next) || next === workflow) continue;
-        if (path === eve && child === 'sandbox-cache' && emptySandbox(next, device)) continue;
+        if (path === eve && child === 'sandbox-cache' && hostSkills(next, device)) continue;
         visit(next, join(name, child));
       }
     } else if (info.isSymbolicLink()) digest.update(JSON.stringify(readlinkSync(path)));
@@ -75,5 +87,12 @@ export function preparing(paths) {
   return () => generated.record(owned);
 }
 
-// The installer runs this only after npm ci replaced the package set.
-if (process.argv[1] === fileURLToPath(import.meta.url)) generatedFiles().record([packages]);
+// Only the installer knows when a transfer or npm ci actually created
+// the copy. An interrupted transfer cannot adopt an existing checkout.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const paths = [];
+  if (process.argv.includes('downloaded')) paths.push(administration);
+  if (process.argv.includes('node')) paths.push(join(home, 'node'));
+  if (process.argv.includes('packages')) paths.push(packages);
+  generatedFiles().record(paths);
+}

@@ -70,7 +70,12 @@ def check_ownership(owner, app, shell):
     protected()
     readme.write_bytes(original)
     assert "Downloaded application" in forecast()
-    print("Tracked and ignored owner work each protected the application.")
+    hook = app / ".git/hooks/pre-commit"
+    hook.write_text("# My private Git hook")
+    protected()
+    hook.unlink()
+    assert "Downloaded application" in forecast()
+    print("Tracked files, ignored owner work and a Git hook each protected the application.")
 
 
 def check_running(owner, app, terminal, env):

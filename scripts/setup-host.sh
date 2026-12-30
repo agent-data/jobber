@@ -86,6 +86,13 @@ remember_runtime() (
   mv "$temp" "$JOBBER_HOME/installation-tools"
 )
 
+if [[ $download == yes || $runtime == installed ]]; then
+  artifacts=()
+  if [[ $download == yes ]]; then artifacts+=(downloaded); fi
+  if [[ $runtime == installed ]]; then artifacts+=(node); fi
+  node scripts/generated-files.mjs "${artifacts[@]}"
+fi
+
 # npm ci clears node_modules. Check the direct dependencies and maintained
 # Eve outputs before offering it. See docs/storage.md#installation.
 packages=missing
