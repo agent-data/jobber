@@ -608,6 +608,20 @@ def exercise(root, entry):
         print("An occupied default folder can be changed without touching existing files.")
 
         app = owner / ".jobber" / "app"
+    if entry == "interrupted":
+        # A missing offline cache interrupts a real install after the transfer.
+        output = terminal(owner, command, prepare, npm_config_cache=str(root / "empty cache"), **rewrite)
+        record = owner / ".jobber/installation"
+        info = app.stat()
+        proof = f"downloaded {revision} {info.st_dev}:{info.st_ino}"
+        assert record.read_text().splitlines()[2:] == ["preparing-add", proof, "-"]
+        assert not (owner / ".local/bin/jobber").exists()
+        retry = output.strip().splitlines()[-1]
+        replace = [key("Replace the existing packages?", "y\r")] if (app / "node_modules").exists() else []
+        terminal(owner, retry, [*prepare, *replace, *cancel])
+        info = (owner / ".local/bin/jobber").stat()
+        assert record.read_text().splitlines()[2:] == ["installed", proof, f"launcher {info.st_dev}:{info.st_ino}"]
+        return
     before = baseline(owner)
     for flag in ("-h", "--help"):
         help_command = command + (" -s -- " if entry == "pipe" else " ") + flag
@@ -773,6 +787,9 @@ class Install(unittest.TestCase):
 
     def test_checkout(self):
         self.exercise_entry("checkout")
+
+    def test_interrupted_pipe(self):
+        self.exercise_entry("interrupted")
 
     def test_pipe(self):
         self.exercise_entry("pipe")

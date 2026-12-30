@@ -12,7 +12,7 @@ if [[ $1 == --help || $1 == -h ]]; then
 fi
 unset CDPATH
 umask 077
-previous= saved= state= commit= download=
+previous= saved= state= commit= download= acquisition=- launcher=-
 [[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
 stop() { printf '%s\n' "$@" >&2; exit 1; }
@@ -144,7 +144,17 @@ review_install() {
   done
 }
 
-install() (
+# Paths and Git revisions alone cannot identify the folder we created.
+# stat and Node's bigint lstat agree on these decimal fields (docs/storage.md).
+identity() {
+  case $OSTYPE in
+    darwin*) stat -f '%d:%i' "$1" ;;
+    *) stat -c '%d:%i' "$1" ;;
+  esac
+}
+
+install() {
+  local staged
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
     stop "Check the drive and write access for $app. Retry with" "$retry_download"
   trap 'rm -rf -- "$stage"; printf "Download unfinished. Retry in a private terminal with\\n%s\\n" "$retry_download" >&2' EXIT
@@ -156,17 +166,20 @@ install() (
   [[ $(<"$stage/setup.sh") == "$BASH_EXECUTION_STRING" ]] ||
     stop 'The downloaded installer does not match this checkout.'
   [[ ! -e $app && ! -L $app ]] || stop "The destination changed. Check $app before retrying."
+  staged=$(identity "$stage")
   mv "$stage" "$app"
   trap - EXIT
-)
+  [[ -d $app && ! -L $app && $(identity "$app") == "$staged" ]] ||
+    stop "The destination changed. Check $app before retrying."
+  acquisition="downloaded $commit $staged"
+}
 
 # Persist the target before the transfer. Only an unfinished download
 # can be retried into a missing folder. A lost drive is a different case.
 remember() (
-  if [[ $1 == "$state" && $app == "$previous" && $home == "$saved" ]]; then return; fi
   temp=$(mktemp "$base/.installation.XXXXXXXX")
   trap 'rm -f -- "$temp"' EXIT
-  printf '%s\n%s\n%s\n' "$app" "$home" "$1" > "$temp"
+  printf '%s\n' "$app" "$home" "$1" "$acquisition" "$launcher" > "$temp"
   mv "$temp" "$record"
   trap - EXIT
 )
@@ -176,7 +189,10 @@ base=$(folder "$HOME/.jobber")
 record="$base/installation"
 if [[ -e $record || -L $record ]]; then
   [[ -f $record && -O $record && ! -L $record ]] &&
-    { IFS= read -r previous && IFS= read -r saved && IFS= read -r state; } < "$record" &&
+    { IFS= read -r previous && IFS= read -r saved && IFS= read -r state &&
+      { IFS= read -r acquisition || acquisition=-; } &&
+      { IFS= read -r launcher || launcher=-; }
+    } < "$record" &&
     [[ $previous == /* && $saved == /* && $state =~ ^(installed|downloading|(downloading|preparing)-(add|skip))$ ]] ||
     stop "Check the installation paths in $record before retrying."
 fi
@@ -284,8 +300,17 @@ else
   intent=skip
   if [[ $offer == add ]]; then intent=add; fi
   if [[ $download == yes ]]; then
+    acquisition=-
     remember "downloading-$intent"
     install
+  elif [[ $app != "$previous" || $state == downloading* ]]; then
+    # This includes an existing checkout selected through the download
+    # command. A failed transfer never claims a copy placed there later.
+    revision=-
+    if [[ -e $app/.git ]]; then
+      revision=$(git -C "$app" rev-parse --verify 'HEAD^{commit}' 2>/dev/null) || revision=-
+    fi
+    acquisition="checkout $revision"
   fi
   remember "preparing-$intent"
 fi
@@ -294,5 +319,4 @@ cd -- "$app"
 export JOBBER_HOME="$home"
 trap 'printf "\nSetup unfinished. Resume from any folder with\n%s\n" "$retry" >&2' EXIT
 . scripts/setup-host.sh
-if [[ $install_approved == yes ]]; then remember installed; fi
 exec node scripts/jobber.mjs setup
