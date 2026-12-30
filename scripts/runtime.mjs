@@ -745,8 +745,8 @@ async function refreshMemory(appRoot, record, target, requested, beforeStop) {
 async function waitForService(test, action, timeout) {
   const deadline = performance.now() + timeout;
   while (performance.now() < deadline) {
-    const current = runtimeRecord();
-    if (test(current)) return current;
+    const result = test();
+    if (result) return result;
     await delay(300);
   }
   throw new Error(`Login service ${action} was not confirmed. Check ${command('status')} and the private service log.`);
@@ -947,7 +947,8 @@ async function managedOperation(operation, appRoot, current, manager) {
     manager.start();
     const checkAfter = performance.now() + 5_000;
     let checkedOwner = false;
-    const started = await waitForService(record => {
+    const started = await waitForService(() => {
+      const record = runtimeRecord();
       if (!record?.foreground || record.startedAt === current?.startedAt) {
         // A rejected installation cannot safely write a startup receipt.
         // Inspect the manager once if startup never reached that boundary.
@@ -959,8 +960,7 @@ async function managedOperation(operation, appRoot, current, manager) {
         }
         return false;
       }
-      // Use the fresh record already read by waitForService. Process
-      // presence identifies the current stage only, never health.
+      // Process presence identifies the current stage only, never health.
       if (record.state === 'starting') {
         if (record.scheduler) stage('schedules');
         else if (record.eve) stage('eve');
@@ -969,18 +969,22 @@ async function managedOperation(operation, appRoot, current, manager) {
       }
       if (record.startupIssue) throw new Error('Login service launched. ' + record.startupIssue);
       if (record.state === 'stopped') throw new Error('Login service launched but Jobber stopped. Check status.');
-      return record.state === 'ready' && ownedProcess(record.foreground);
+      return record.state === 'ready' && ownedProcess(record.foreground) && record;
     }, 'startup', 450_000);
     if (!manager.matches(started.foreground.pid)) throw new Error('Cannot verify the user service. Check status.');
     reportStart(await status(undefined, started), false);
     return;
   }
   if (operation === 'stop') {
-    const owner = await stopForeground(current, manager);
-    if (owner && (owner.startedAt !== current.startedAt || owner.shutdownErrors?.length))
-      throw new Error('Cannot verify shutdown. Inspect the private service logs before replacing credentials.');
+    const waited = await stopForeground(current, manager);
     const release = lockRuntime();
-    try { await stop(appRoot, { recovering: !owner }); } finally { release(); }
+    try {
+      // A read before observing exit can miss the final shutdown errors.
+      const receipt = waited ? runtimeRecord() : undefined;
+      if (waited && (!receipt || receipt.startedAt !== current.startedAt || receipt.shutdownErrors?.length))
+        throw new Error('Cannot verify shutdown. Inspect the private service logs before replacing credentials.');
+      await stop(appRoot, { recovering: !waited, receipt });
+    } finally { release(); }
     return;
   }
   const replaced = await requestRefresh(current, JSON.parse(readFileSync(0, 'utf8')), pid => manager.refresh(pid));
@@ -1003,7 +1007,8 @@ export async function requestRefresh(current, target, signalOwner) {
   } finally { release(); }
   try {
     signalOwner(current.foreground.pid);
-    return await waitForService(record => {
+    return await waitForService(() => {
+      const record = runtimeRecord();
       if (record?.startedAt !== current.startedAt || record.state !== 'ready' || record.refresh?.id !== id)
         throw new Error('The login service changed. Check status before retrying.');
       if (record.refresh.state === 'failed') throw new Error('The service could not activate the approved memory settings.');
@@ -1012,7 +1017,7 @@ export async function requestRefresh(current, target, signalOwner) {
           isDeepStrictEqual(record.hindsight.process, current.hindsight.process) ||
           !ownedProcess(record.foreground) || !ownedProcess(record.hindsight.process))
         throw new Error('Cannot verify the replacement memory service. Check status.');
-      return true;
+      return record;
     }, 'memory refresh', 400_000);
   } catch (error) {
     // A dead caller is never accepted, even if shutdown owns this lock.
