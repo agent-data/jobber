@@ -9,7 +9,7 @@ import { ShutdownIssue, stopForRemoval } from './runtime.mjs';
 import { command } from './setup-commands.mjs';
 import { recheckRemoval } from './uninstall-plan.mjs';
 
-function retain({ app, home, record, remove, launcher, copy, roots }) {
+function retainedRecord({ app, home, remove, launcher, copy }) {
   const volumes = new Map();
   function location(path) {
     const [uuid, inode] = locationIdentity(path, volumes);
@@ -19,8 +19,16 @@ function retain({ app, home, record, remove, launcher, copy, roots }) {
   const source = download ? 'download ' + location(dirname(app)) : 'checkout ' + location(app);
   const entry = remove.some(item => item.path === launcher) ? 'add' : 'skip';
   const revision = /^(?:downloaded|checkout) ([a-f0-9]{40})(?: |$)/.exec(copy)?.[1] ?? '-';
-  const retained = [app, home, 'retained-' + entry, source, location(home), revision, ''].join('\n');
-  console.error('Removing the reviewed software. If interrupted, check the manual cleanup guide before reinstalling.');
+  return [app, home, 'retained-' + entry, source, location(home), revision, ''].join('\n');
+}
+
+// Leave the data-free SQLite companions alone. An already-open launcher
+// could otherwise acquire a different lock after we unlink its database.
+function removeReviewed(plan) {
+  const { app, home, record, roots, remove, full } = plan;
+  const retained = full ? undefined : retainedRecord(plan);
+  console.error('Removing the reviewed files…');
+  console.error('If interrupted, check the manual cleanup guide in docs/uninstall.md before reinstalling.');
   let path = record;
   try {
     for (const item of remove) {
@@ -31,13 +39,19 @@ function retain({ app, home, record, remove, launcher, copy, roots }) {
       rmSync(path, { recursive: file.isDirectory() });
     }
     path = record;
-    if (identity(inspect(record)) !== roots[2]) throw new Error('Another installation was selected.');
+    if (identity(inspect(record)) !== roots[2] || realpathSync(record) !== record)
+      throw new Error('Another installation was selected.');
+    if (full) {
+      rmSync(record);
+      console.error('✓ Removed the reviewed software and local data. Everything listed under Keep remains.');
+      return;
+    }
     replacePrivate(record, retained);
     console.error('✓ Jobber removed. Saved data remains at ' + home);
     console.error('Reinstall with the same command. Saved tasks and connections can resume after you approve startup.');
   } catch {
     console.error('× Removal interrupted at ' + path + '\nInspect ' + app + ' and ' + home +
-      ' before manual cleanup. Preserve your saved data.');
+      ' before manual cleanup.' + (full ? ' Some private files may remain.' : ' Preserve your saved data.'));
     process.exitCode = 1;
   }
 }
@@ -65,10 +79,17 @@ export async function executeRemoval(plan) {
     issue = 'The installation may have changed. Wait for any other update to finish and review the files again.';
     unlock = lockSettings(plan.home);
     const reviewed = await recheckRemoval(plan, { stopped: true });
-    retain(reviewed);
+    if (plan.logout) {
+      issue = 'Could not verify local Hindsight sign-out. Check the login privately before retrying.';
+      const { signOutMemory } = await import('./setup-memory.mjs');
+      console.error('Signing Hindsight out of ChatGPT on this computer…');
+      signOutMemory(reviewed.signOut);
+      console.error('✓ Signed Hindsight out locally. Remote access is unchanged.');
+    }
+    removeReviewed(reviewed);
   } catch (error) {
     if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue) issue = error.message;
-    console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall'));
+    console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall', plan.full ? '--full' : ''));
     process.exitCode = 1;
   } finally {
     unlock?.();

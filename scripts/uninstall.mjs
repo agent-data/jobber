@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { command } from './setup-commands.mjs';
 
 const logout = 'Sign Hindsight out of ChatGPT on this computer';
+const reminder = 'If you connected an assistant such as Claude Code or Codex, ask it to remove the Jobber MCP server.';
 const effect = 'Other local copies using this login will need to sign in again.';
 
 function review(plan) {
@@ -9,12 +10,14 @@ function review(plan) {
   return [plan.full ? 'Remove Jobber and its data' : 'Keep my data',
     'Application   ' + plan.app, 'Personal data   ' + plan.home,
     '\n── Stop ──', ...plan.stop, '\n── Delete permanently ──', ...paths(plan.remove),
+    ...(plan.full ? ['Installation record   ' + plan.record] : []),
     '\n── Keep ──', ...paths(plan.keep),
+    'Empty coordination files can remain in the private home.',
     'Shared tools, external memory, assistant registrations and copied credentials.',
     'Other accounts, Codex and Eve sign-ins and owner-managed webhooks.',
     ...(plan.signOutIssue ? [plan.signOutIssue] : []),
     ...(plan.signOut ? [plan.logout ? 'Selected separately   ' + logout : '□ ' + logout + ' (off by default)', effect] : []),
-    plan.full ? 'If you connected an assistant such as Claude Code or Codex, ask it to remove the Jobber MCP server.'
+    plan.full ? reminder
       : 'Saved tasks and connections can resume after you reinstall and approve startup.',
   ].join('\n');
 }
@@ -24,7 +27,7 @@ export async function uninstall(args) {
     const flag = { type: 'boolean', default: false };
     const { values } = parseArgs({ args, options: { full: flag, 'dry-run': flag, help: { ...flag, short: 'h' } } });
     if (values.help) {
-      console.log(command('uninstall') + ' [--full] [--dry-run]\nReview uninstall. Keep your data by default.\n  --full      Also remove local Jobber data.\n  --dry-run   Preview only. No changes.');
+      console.log(command('uninstall') + ' [--full] [--dry-run]\nReview uninstall. Keep your data by default.\n  --full      Also remove verified local data. Review exclusions and confirm separately.\n  --dry-run   Preview only. No changes.');
       return;
     }
     const dry = values['dry-run'];
@@ -61,13 +64,9 @@ export async function uninstall(args) {
     console.error(review(plan));
     const { approve } = await import('./setup-prompts.mjs');
     if (await approve('Delete these files permanently? [y/N]') !== true) return cancel();
-    if (plan.full) {
-      console.error('Full removal is unavailable. Nothing changed.');
-      process.exitCode = 1;
-      return;
-    }
     const { executeRemoval } = await import('./uninstall-execute.mjs');
     await executeRemoval(plan);
+    if (plan.full && !process.exitCode) console.error(reminder);
   } catch {
     console.error('Check the selected installation and private file permissions. Run ' + command('uninstall', '--help') + '.');
     process.exitCode = 1;

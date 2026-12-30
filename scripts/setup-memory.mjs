@@ -82,9 +82,9 @@ function status(python) {
   return memoryGrantStatus(python);
 }
 
-export function memoryGrantStatus(python) {
+export function memoryGrantStatus(python, { requireRecord = false } = {}) {
   const result = admin(python, ['status'], 'pipe');
-  if (result.status === 1 && /^error: No ChatGPT plan credentials at /m.test(result.stderr))
+  if (!requireRecord && result.status === 1 && /^error: No ChatGPT plan credentials at /m.test(result.stderr))
     return { signedIn: false, planUsage: false };
   if (result.status === 0) {
     const session = /^Signed in: (yes|no)$/m.exec(result.stdout);
@@ -92,6 +92,14 @@ export function memoryGrantStatus(python) {
     if (session && grant) return { signedIn: session[1] === 'yes', planUsage: grant[1] === 'yes' };
   }
   return { signedIn: null, planUsage: null };
+}
+
+// Hindsight 1.3.1 keeps the registration, even after local logout. A
+// missing or unreadable file cannot verify this operation. See docs/uninstall.md.
+export function signOutMemory(python) {
+  const result = admin(python, ['logout', '--local-only'], 'pipe');
+  if (result.status !== 0 || memoryGrantStatus(python, { requireRecord: true }).signedIn !== false)
+    throw new Error('Local Hindsight logout could not be verified.');
 }
 
 export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false, deferredSave = false, changeable = false } = {}) {

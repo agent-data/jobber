@@ -219,3 +219,36 @@ def check_git_history(owner, app, shell, *, stash):
         git("checkout", "-q", "--detach", "HEAD^")
         assert "Downloaded application" not in preview()
     print("Uninstall protected " + ("a stash." if stash else "a local commit even after returning to the downloaded revision."))
+
+
+def check_full(owner, app, install, options, terminal):
+    """Exercise direct and interactive full removal against an installed copy."""
+    home = owner / ".jobber"
+    launcher = owner / ".local/bin/jobber"
+    downloaded = app.is_relative_to(home)
+    sources = [app / name for name in ("setup.sh", "README.md", "scripts/jobber")]
+    saved = {path: path.read_bytes() for path in sources}
+    files = [home / name for name in ("config.json", ".env", "installation", "installation-tools",
+                                      "workspace/notification-preferences.md")]
+    assert all(path.is_file() for path in files)
+    if downloaded:
+        command = shlex.quote(str(launcher)) + " uninstall --full"
+        steps = []
+    else:
+        command = shlex.quote(str(app / "scripts/jobber")) + " uninstall"
+        steps = [(("Enter Review",), "\x1b[B \r")]
+    result = terminal(owner, command, [*steps, (("Delete these files permanently? [y/N]",), "y\r")], code=0)
+    assert "local input" not in result and "Sign Hindsight out" not in result
+    assert "Jobber stopped" in result
+    assert "remove the Jobber MCP server" in result.split("Jobber stopped", 1)[1]
+    assert not any(path.exists() for path in [*files, launcher, app / "node_modules", home / "workspace"])
+    if downloaded:
+        assert not app.exists()
+    else:
+        assert all(path.read_bytes() == before for path, before in saved.items())
+    print("Full removal cleared the selected files and launcher and respected application ownership.")
+    output = terminal(owner, install, [(("Choose a number:",), "1\r"), (("Model provider",), "\x1b")], **options)
+    assert "Install Jobber with saved data" not in output and "Setup cancelled" in output
+    assert str(app) in output and str(home) in output and launcher.is_file()
+    assert not (home / "config.json").exists() and not (home / ".env").exists()
+    print("The same installation command reached the first model question with no previous settings.")
