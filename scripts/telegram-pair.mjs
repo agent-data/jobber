@@ -58,11 +58,16 @@ export async function pairTelegram(id, expectedRegistration) {
       accepted(approved);
       if (!await pairs.confirm(account, challenge.hash, claim.destination))
         throw new TelegramIssue('That link expired or is no longer active. Retry pairing for a new link.');
+      // confirm consumes the reviewed claim in the same statement as
+      // binding. https://www.postgresql.org/docs/18/queries-with.html#QUERIES-WITH-MODIFYING
+      challenge = undefined;
       output.write('Paired. When ready, check a private reply. Model use can cost money. Verify updates separately.\n');
       return;
     }
   } finally {
     try { if (challenge) await pairs.cancel(account, challenge.hash); }
-    finally { await pool.end(); }
+    catch { console.error('Could not retire the pairing link. Keep it private and wait five minutes before retrying.'); }
+    try { await pool.end(); }
+    catch { console.error('Could not confirm the pairing database connection closed. Check status privately.'); }
   }
 }

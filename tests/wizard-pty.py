@@ -161,9 +161,9 @@ if sys.argv[1:] == ["running"]:
             continue
         # The managed check selects only deferred accounts without any provider inputs.
         assert item["conversation"] == "setup needed"
-        name = item["id"].encode()
-        details = [(menu, down * index + b"\r"), (b"Next for " + name, b"\r"),
-                   (b"Next for " + name, down + b"\r")]
+        heading = b"Finish Telegram setup" if item["channel"] == "telegram" else b"Finish Linq setup"
+        details = [(menu, down * index + b"\r"), (heading, b"\r"),
+                   (heading, down + b"\r")]
         _, pending = wizard(check + details + later, exit_code=0)
         summary = f"{item['id']}  Conversation · {item['conversation']}. Updates · {item['delivery']}.".encode()
         assert summary in result and pending.count(summary) >= 2
@@ -280,12 +280,57 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["mixed-first"], ["mixed-return"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
+if sys.argv[1:] in (["mixed-first"], ["mixed-return"], ["coding-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
     for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
         if qa not in Path(os.environ[key]).resolve().parents:
             raise RuntimeError("Use a separate test home, installation and Claude profile under JOBBER_TEST_ASSISTANTS.")
+
+if sys.argv[1:] == ["coding-clients"]:
+    # Run after mixed-first in an isolated shell with network-denied
+    # Codex and OpenCode binaries. These two apps share a caller skill.
+    import base64
+    home = Path(os.environ["HOME"])
+    private = Path(os.environ["JOBBER_HOME"])
+    def facts(paths):
+        return [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    stable = [private / "runtime.json", private / "connection.json", Path(".output/jobber-config.json")]
+    original = facts(stable)
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert current["state"] == "ready" and not current["pendingBuild"]
+    url = current["eve"]["url"] + "/eve/v1/mcp"
+    credential = json.loads((private / "connection.json").read_text())["password"]
+    header = b"Basic " + base64.b64encode(("jobber-local:" + credential).encode())
+    steps = [(b"Check live services", b"n")] + channels + [
+        (optional, down * 4 + b" " + up + mark), (b"Connect without the skill", mark),
+        (b"Save settings and check live services", b"\r"), (b"Connect without the skill", mark)]
+    _, shown = wizard(steps, exit_code=0, step_timeout=40)
+    order = [b"Connect Codex", b"Save settings and check live services", b"Jobber added to Codex",
+             b"Jobber skill installed", b"Connect OpenCode", b"Jobber added to OpenCode",
+             b"Jobber skill already installed", b"Open a new Codex or OpenCode session"]
+    assert [shown.index(item) for item in order] == sorted(shown.index(item) for item in order)
+    assert shown.count(b"Help me get started.") == 1 and shown.rstrip().endswith(b"Help me get started.")
+    assert credential.encode() not in shown and header not in shown and b"Building Jobber" not in shown
+    codex = json.loads(subprocess.check_output(["codex", "mcp", "get", "jobber", "--json"], cwd=home))
+    assert codex["transport"]["url"] == url and codex["transport"]["http_headers"]["Authorization"].encode() == header
+    opencode = home / ".config/opencode"
+    entry = json.loads((opencode / "opencode.json").read_text())["mcp"]["servers"]["jobber"]
+    assert entry["url"] == url and entry["oauth"] is False and entry["headers"]["Authorization"] == "{file:jobber.auth}"
+    assert (opencode / "jobber.auth").read_bytes().strip() == header
+    shared = home / ".agents/skills/jobber/SKILL.md"
+    assert shared.read_bytes() == Path("skills/jobber/SKILL.md").read_bytes()
+    assert not (opencode / "skills/jobber").exists()
+    paths = [opencode / "jobber.auth", opencode / "opencode.json", home / ".codex/config.toml", shared]
+    saved = facts(paths)
+    for index, label in [(2, b"Codex"), (3, b"OpenCode")]:
+        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r")],
+                           exit_code=0, step_timeout=40)
+        assert b"already saved in " + label in repeat and b"Connect without the skill" not in repeat
+        assert header not in repeat and credential.encode() not in repeat
+    assert original == facts(stable) and saved == facts(paths)
+    print("Codex and OpenCode saved. Shared caller reused. Single invitation last. Repeated visits preserved client, build and service files.")
+    sys.exit(0)
 
 if sys.argv[1:] == ["mixed-return"]:
     # Start mixed-first before this check. Leave the service and the

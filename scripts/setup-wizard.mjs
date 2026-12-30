@@ -12,7 +12,8 @@ import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory.mjs';
 import { chooseProvider, findGatewayDefault, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, connectionChanges, selectedConnections } from './connections.mjs';
-import { chooseClaude } from './claude-code.mjs';
+import { automatic, chooseClient } from './client-setup.mjs';
+import { clients } from './assistant-clients.mjs';
 import { additions, removals, updateDestinations, visitOrder } from './setup-channels.mjs';
 import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
@@ -436,8 +437,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const assistant = edits.assistants.get(id);
       if (assistant?.deferred) continue;
       if (assistant) {
-        if (assistant.app === 'claude' && assistant.skill === undefined)
-          edits.assistants.set(id, await chooseClaude(launchShell));
+        if (automatic(assistant.app) && assistant.skill === undefined)
+          edits.assistants.set(id, await chooseClient(launchShell, assistant));
         if (edits.assistants.get(id).deferred) continue;
       } else if (!edits.checked?.has(id)) await editPhone(id);
       if (!deferredPhones.has(id)) break;
@@ -461,14 +462,17 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (view.downloads.length) say('Software to install before restart   ' + view.downloads.join(', '));
     const possible = restart || view.nextAction === 'save';
     if (!possible) say(view.next);
-    const choice = await choose(phoneHeading(id), [
-      ...(possible ? [['apply', restart ? 'Save and restart Jobber' : 'Save and check this account']] : []),
-      ['later', 'Finish later'],
-    ]);
-    if (choice === 'later' || !await confirmEndpoints(view)) {
-      discardPhone(id);
-      say('The saved account and running services are unchanged.');
-      return;
+    for (;;) {
+      const choice = await choose(phoneHeading(id), [
+        ...(possible ? [['apply', restart ? 'Save and restart Jobber' : 'Save and check this account']] : []),
+        ['later', 'Finish later'],
+      ]);
+      if (choice === 'later') {
+        discardPhone(id);
+        say('The saved account and running services are unchanged.');
+        return;
+      }
+      if (await confirmEndpoints(view)) break;
     }
     const result = await prepare({ ...edits, approved: view, restart: view.restart, 'accept-endpoints': true });
     if (result.status === 'saved') return check();
@@ -781,6 +785,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         say('Other chats, managed memory and scheduled work pause during the restart.');
       if (view.nextAction === 'save' && visiting.size)
         say('Jobber will keep running. Checking live services can contact your Hindsight service with its saved credentials.');
+      const activePhone = view.restart && visitOrder(view.connections).find(item => edits.checked?.has(item.id));
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         save: visiting.size ? 'Save settings and check live services' : 'Save settings', 'restart-jobber': 'Save and restart Jobber', 'restart-hindsight': 'Save and restart Hindsight',
         start: 'Save and start Jobber' }[view.nextAction];
@@ -790,15 +795,13 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
           (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
         ['change', 'Review or change settings'],
-        ...(view.restart && edits.checked?.size ? [['defer-phone', 'Finish this connection later']] : []),
+        ...(activePhone ? [['defer-phone', phoneHeading(activePhone.id) + ' later']] : []),
         ...(canSave && label && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
       if (action === 'defer-phone') {
-        for (const id of edits.checked.keys()) {
-          discardPhone(id);
-          deferredPhones.add(id);
-        }
+        discardPhone(activePhone.id);
+        deferredPhones.add(activePhone.id);
         say('Jobber is still running. Save the account name to finish later.');
         continue;
       }
@@ -924,7 +927,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       }
       const extra = result.connections.some(item => item.channel !== 'terminal');
       const first = visitOrder(result.connections).find(item => visiting.has(item.id));
-      const next = first?.app === 'claude' ? 'Add Jobber to Claude Code' :
+      const next = automatic(first?.app) ? 'Add Jobber to ' + clients[first.app] :
         first?.channel === 'telegram' ? 'Pair Telegram' :
         extra ? 'Check connections' : !result.previousLaunch && canOpenTerminal() ? 'Open chat' : 'Check status';
       const started = await start(confirmEndpoints, result, { next, memoryPermission });

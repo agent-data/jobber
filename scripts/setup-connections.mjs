@@ -7,7 +7,7 @@ import { cancel, choose, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { assistantAccess, assistantGuide } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
-import { visitClaude } from './claude-code.mjs';
+import { automatic, visitClient } from './client-setup.mjs';
 import { visitOrder } from './setup-channels.mjs';
 
 function repair(id) {
@@ -135,11 +135,11 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     if (!remaining || !assistant) say(connectionSummary(item));
     const saved = assistant && readSettingsFile().connections?.find(entry => entry.id === id)?.assistant;
     if (item.app !== saved?.app) throw new Error('The selected app changed. Reopen setup to review it.');
-    if (item.app === 'claude') {
+    if (automatic(item.app)) {
       const approval = approvals?.get(id);
       const approved = approval?.profile === saved.profile && approval?.skill === saved.skill &&
         approval?.skill !== undefined && !approval.deferred;
-      if (await visitClaude({ shell: launchShell, saved, approved,
+      if (await visitClient({ shell: launchShell, saved, approved,
         remember: (previous, choice) => inputs.assistant(id, previous, choice),
         access: (choice, signal) => access(item, result.live, choice, signal),
       })) invited.add(clients[item.app]);

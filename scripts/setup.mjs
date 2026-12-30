@@ -257,6 +257,13 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       next = 'Repeat the reviewed choices with --apply --restart ' + result.restart + (endpoints.length ? ' --accept-endpoints' : '') + '.';
     }
   }
+  // A running listener can outlive a damaged installation. Keep its
+  // warning, but an intent-only save consumes no software or new listener.
+  if (result.nextAction === 'save' && !options.feature?.length && !repairs.length &&
+      result.software?.some(item => item.id === 'linq' && !item.ready)) {
+    notices.push('The Linq CLI needs attention before a future restart. Check the local listener with ' + command('status') + '.');
+    result.downloads = services.install;
+  }
   return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
