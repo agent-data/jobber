@@ -33,7 +33,7 @@ def terminal(home, command, steps, *, code=1, **options):
     env = dict(HOME=str(home), PATH=os.environ["PATH"], TERM="xterm-256color",
                EVE_TELEMETRY_DISABLED="1", GIT_ALLOW_PROTOCOL="file",
                GIT_CONFIG_NOSYSTEM="1", npm_config_offline="true",
-               npm_config_cache=cache)
+               npm_config_cache=cache, npm_config_update_notifier="false")
     columns = int(os.environ.get("JOBBER_TEST_COLUMNS", "80"))
     env.update(COLUMNS=str(columns), LINES="24")
     if os.environ.get("NO_COLOR"):

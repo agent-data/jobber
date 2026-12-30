@@ -106,7 +106,7 @@ fi
 if [[ $record_tools == yes ]]; then remember_runtime; fi
 if [[ $offer == add ]]; then
   launcher=$(node scripts/install-command.mjs "$entry")
-  launcher=\${launcher:--}
+  [[ -n $launcher ]] || launcher=-
 fi
 # A shell edit is optional. Save the verified installation before asking.
 if [[ $install_approved == yes ]]; then remember installed; fi
