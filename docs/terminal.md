@@ -42,7 +42,9 @@ Replace `ID` with the exact ID from the same Jobber home.
 
 Use `/exit` to disconnect while leaving Jobber running. You can also resume with `jobber --resume ID`.
 
-The [shared model](model-controls.md) can change between turns. A running turn keeps its selection. Use `/new` only to end the current session and begin another. The new conversation becomes a destination after your first message. Use `/clear` to remove the current model history in place.
+An idle chat can show [`dynamic model`](https://eve.dev/docs/agent-config#choose-the-model-dynamically). Jobber [reads the shared choice](../agent/lib/models.ts) when a turn begins and keeps it for that turn. Run `jobber models show` in another terminal and look for `effective.main` to check the [current selection](model-controls.md).
+
+Use `/new` only to end the current session and begin another. The new conversation becomes a destination after your first message. Use `/clear` to remove the current model history in place.
 
 An unavailable, ended or incompatible session cannot be resumed. After an [upgrade](storage.md#upgrading-eve), a readable history can belong to an unavailable release. Check the ID and `JOBBER_HOME`. If Eve reports a connection or session error after the terminal opens, exit and reconnect with the ID before typing. Eve can reset its prompt after an error. Run `jobber` without an ID when you want a fresh conversation.
 
