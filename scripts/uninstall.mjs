@@ -48,8 +48,13 @@ export async function uninstall(args) {
     console.error(review(plan));
     const { approve } = await import('./setup-prompts.mjs');
     if (await approve('Delete these files permanently? [y/N]') !== true) return cancel();
-    console.error('This preview cannot remove files. Nothing changed.');
-    process.exitCode = 1;
+    if (plan.full) {
+      console.error('Full removal is unavailable. Nothing changed.');
+      process.exitCode = 1;
+      return;
+    }
+    const { executeRemoval } = await import('./uninstall-execute.mjs');
+    await executeRemoval(plan);
   } catch {
     console.error('Check the selected installation and private file permissions. Run ' + command('uninstall', '--help') + '.');
     process.exitCode = 1;
