@@ -901,12 +901,35 @@ function verifyUnrecordedStorage(configuration) {
     throw new ShutdownIssue('A PostgreSQL process has no verified Jobber owner. Inspect the pg0 instance before retrying. No database stop was sent.');
 }
 
+// A detached worker may outlive its supervisor. For the same launch,
+// report only verified group exits, separately from storage checks.
+function verifyStoppedServices(receipt, report) {
+  const groups = [['Scheduler', receipt.scheduler], ['Eve', receipt.eve], ['Managed Hindsight', receipt.hindsight],
+    ...(receipt.telegram ?? []).map(item => ['Telegram polling', item]),
+    ...ownedListeners(receipt).map(item => ['Linq listener', item])];
+  let surviving = false;
+  for (const [name, service] of groups) {
+    if (!service?.process) continue;
+    const present = groupMembers(service.process).length > 0;
+    if (report) console.error(present ? '× ' + name + ' shutdown unverified' : '✓ ' + name + ' stopped');
+    if (present) surviving = true;
+  }
+  if (report && receipt.scheduler && receipt.scheduler.connectionsRemaining !== 0)
+    console.error('× Scheduler connections unverified');
+  const database = receipt.postgres ?? receipt.hindsight?.database;
+  if (postmaster(database?.dataDirectory))
+    throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
+  if (report && database?.process)
+    console.error(database.dataDirectory && database.running === false ? '✓ PostgreSQL stopped' : '× PostgreSQL shutdown unverified');
+  if (surviving) throw new Error('A recorded service group is still present.');
+}
+
 // Uninstall holds activation.lock through file removal. Leave the runtime
 // reservation with the caller until the matching registration is retired.
 export async function stopForRemoval({ app, runtime, login }) {
   const managed = runtime?.foreground && runtime.state !== 'stopped';
   if (!login.supported && (managed || readSettingsFile().login))
-    throw new ShutdownIssue('Cannot verify startup at login. Return to the original user session and check the login service.');
+    throw new ShutdownIssue('Cannot verify startup at login. Jobber may restart at login. Return to the original user session and check the login service.');
   const foreground = login.supported && (login.installed || managed)
     ? await stopForeground(runtime, login) : undefined;
   const release = lockRuntime();
@@ -929,6 +952,9 @@ export async function stopForRemoval({ app, runtime, login }) {
       }
     }
     if (receipt) {
+      // The supervisor's progress went to its own log. Check for survivors
+      // before rejecting an incomplete receipt so the owner sees what stopped.
+      if (foreground) verifyStoppedServices(receipt, true);
       const { scheduler, postgres, shutdownErrors = [] } = receipt;
       const pending = ownedListeners(receipt).filter(pendingListener);
       if (receipt.state === 'stopped' && scheduler && (scheduler.lifecycle?.state !== 'closed' ||
@@ -939,18 +965,7 @@ export async function stopForRemoval({ app, runtime, login }) {
       if (receipt.state !== 'stopped' || postgres && postgres.running !== false ||
           shutdownErrors.some(error => !pending.some(item => item.cleanupPending && error.stage === 'Linq shutdown ' + item.id)))
         throw new Error('Shutdown remains unverified.');
-      if (runtime.state === 'stopped' || foreground) {
-        // A previous process recorded the shutdown. Check for survivors
-        // before relying on its evidence, without signaling an old PID.
-        for (const service of [receipt.scheduler, receipt.eve, receipt.hindsight,
-          ...(receipt.telegram ?? []), ...ownedListeners(receipt)]) {
-          if (service?.process && groupMembers(service.process).length)
-            throw new Error('A recorded service group is still present.');
-        }
-        const database = postgres ?? receipt.hindsight?.database;
-        if (postmaster(database?.dataDirectory))
-          throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
-      }
+      if (runtime.state === 'stopped') verifyStoppedServices(receipt, false);
     }
     const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt, foreground ? runtime : undefined) : false;
     return { release, remotePending };

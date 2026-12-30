@@ -338,6 +338,23 @@ def shared_paths(owner, launcher):
     return note
 
 
+def check_unavailable_login(owner, launcher, terminal):
+    # The disposable HOME has no user manager. A saved startup choice
+    # must block removal with restart advice even for a specific error.
+    config = owner / ".jobber/config.json"
+    original = config.read_bytes()
+    try:
+        config.write_text(json.dumps(dict(json.loads(original), login=True)))
+        output = terminal(owner, shlex.quote(str(launcher)) + " uninstall --full",
+                          [(("Delete these files permanently? [y/N]",), "y\r")], code=1)
+        assert "Cannot verify startup at login" in output
+        assert "Jobber may restart at login" in output and "Manual startup" not in output
+        assert "✓ Jobber stopped" not in output and "Kept the installation and data" in output
+        assert str(launcher) + "' uninstall --full" in output
+    finally:
+        config.write_bytes(original)
+
+
 def check_full(owner, app, install, options, terminal, env=None):
     """Exercise direct and interactive full removal against an installed copy."""
     home = owner / ".jobber"
@@ -370,6 +387,7 @@ def check_full(owner, app, install, options, terminal, env=None):
         (home / "workspace/assistant").symlink_to(copy.parent)
         files.extend([original, additional])
         if not downloaded:
+            check_unavailable_login(owner, launcher, terminal)
             note = shared_paths(owner, launcher)
             preference = home / "workspace/notification-preferences.md"
             files.remove(preference)

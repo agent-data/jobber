@@ -66,7 +66,7 @@ function removeReviewed(plan, retireDownload) {
 // Review and confirmation take no reservation. Activate once, then let the
 // foreground finish its own shutdown before locking out another runtime.
 export async function executeRemoval(plan) {
-  let release, shutdown, unlock, reservation;
+  let release, shutdown, unlock, reservation, current;
   // Recursive deletion of the whole checkout could unlink its writer
   // early. Release it last, then remove only an empty directory. A new
   // file or another writer must survive and interrupt removal.
@@ -84,9 +84,9 @@ export async function executeRemoval(plan) {
   let issue = 'Check for another setup or startup and review the selected files again.';
   try {
     release = lockActivation();
-    const current = await recheckRemoval(plan);
-    issue = 'Could not verify shutdown. Check the private service logs.\n' +
-      (current.login.installed ? 'Jobber may restart at login.' : 'Manual startup. No startup at login recorded.');
+    current = await recheckRemoval(plan);
+    issue = 'Could not verify shutdown. Check the private service logs.';
+    if (!current.login.installed) issue += '\nManual startup. No startup at login recorded.';
     shutdown = await stopForRemoval(current);
     console.error('✓ Jobber stopped');
     issue = 'Could not verify login removal. Jobber may restart at login. Check your user service manager.';
@@ -113,6 +113,7 @@ export async function executeRemoval(plan) {
   } catch (error) {
     if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue || error instanceof UninstallInputIssue)
       issue = error.message;
+    if (current?.login.installed && !shutdown) issue += '\nJobber may restart at login.';
     console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall', plan.full ? '--full' : ''));
     process.exitCode = 1;
   } finally {
