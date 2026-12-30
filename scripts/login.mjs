@@ -47,10 +47,11 @@ export function installationIdentity(home, mode) {
   return [selected ? 'launcher' : 'checkout', hash('sha256', JSON.stringify(pair))];
 }
 
-const serviceLabel = home => 'dev.jobber.' + hash('sha256', home).slice(0, 20);
+const serviceLabel = (platform, home) =>
+  'dev.jobber.' + hash('sha256', home).slice(0, 20) + (platform === 'darwin' ? '' : '.service');
 
 export function loginDefinition(platform, home, mode = 'checkout') {
-  const label = serviceLabel(home);
+  const label = serviceLabel(platform, home);
   const argv = [process.execPath, join(app, 'scripts', 'service.mjs'), home,
     ...installationIdentity(home, mode)];
   if (argv.some(arg => /[\x00-\x1f]/.test(arg))) throw new Error('The login manager cannot use these installation paths.');
@@ -64,7 +65,7 @@ export function loginDefinition(platform, home, mode = 'checkout') {
 <key>ExitTimeOut</key><integer>600</integer>
 </dict></plist>
 ` };
-  return { label: label + '.service', argv, contents: `[Unit]
+  return { label, argv, contents: `[Unit]
 Description=Jobber personal job search
 [Service]
 Type=exec
@@ -107,7 +108,8 @@ export function loginManager(home, { removal = false } = {}) {
     call('/usr/bin/loginctl', ['show-user', String(user.uid), '--property=Linger', '--value']) === 'no';
   const directory = mac ? join(user.homedir, 'Library', 'LaunchAgents')
     : join(process.env.XDG_CONFIG_HOME ?? join(user.homedir, '.config'), 'systemd', 'user');
-  const file = join(directory, serviceLabel(home) + (mac ? '.plist' : '.service'));
+  const label = serviceLabel(process.platform, home);
+  const file = join(directory, label + (mac ? '.plist' : ''));
   function unavailable(reason) {
     // A missing manager does not disprove an existing registration.
     if (removal && (!isAbsolute(directory) || lstatSync(file, { throwIfNoEntry: false })))
@@ -129,12 +131,17 @@ export function loginManager(home, { removal = false } = {}) {
     installationIdentity(ancestor, 'checkout');
     return { supported: true, installed: false, registered: false, loaded: false };
   }
-  const { label, contents } = loginDefinition(process.platform, home, process.env.JOBBER_ENTRY ? 'launcher' : 'detect');
+  // A manual install can lack a volume UUID. Removal still verifies the
+  // manager by label, but needs definition bytes only if a file exists.
+  let contents;
+  const definition = () => contents ??= loginDefinition(process.platform, home,
+    process.env.JOBBER_ENTRY ? 'launcher' : 'detect').contents;
+  if (!removal) definition();
   const target = domain + '/' + label;
   const check = () => {
     if (!lstatSync(file, { throwIfNoEntry: false })) return false;
     checkPrivate(file);
-    if (readFileSync(file, 'utf8') !== contents)
+    if (readFileSync(file, 'utf8') !== definition())
       throw new Error('Another login definition uses this name. Check ' + file + ' before changing it.');
     return true;
   };
@@ -213,7 +220,7 @@ export function loginManager(home, { removal = false } = {}) {
         throw new Error('The login unit is disabled or unverified. Check your user service manager before restarting.');
       if (!installed) {
         mkdirSync(directory, { recursive: true, mode: 0o700 });
-        replacePrivate(file, contents, { create: true });
+        replacePrivate(file, definition(), { create: true });
       }
       if (mac) {
         if (!this.loaded) requireSuccess('bootstrap', domain, file);
