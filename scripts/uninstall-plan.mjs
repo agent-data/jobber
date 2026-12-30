@@ -266,7 +266,7 @@ export async function removalPlan({ full }) {
     return entry && identity(entry);
   });
   for (const item of remove) item.identity = identity(inspect(item.path));
-  return { app, home, record, roots, full, stop, remove, keep, runtime, login,
+  return { app, home, record, launcher, roots, full, stop, remove, keep, runtime, login,
     ...(full ? await signOutOption(values) : {}) };
 }
 
