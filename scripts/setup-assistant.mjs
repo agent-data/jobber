@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { selectedConnections } from './connections.mjs';
 import { mcpAccess, ownedEndpoint } from './assistant-access.mjs';
 import { home, readSettingsFile } from './settings.mjs';
-import { choose, say } from './setup-prompts.mjs';
+import { choose, chooseExplicit, say } from './setup-prompts.mjs';
 import { quote } from './setup-commands.mjs';
 import { clients as labels } from './assistant-clients.mjs';
 
@@ -95,7 +95,7 @@ export async function assistantGuide(item, receivers, live, assistant, access) {
     for (;;) {
       instructions(app, url, profile);
       const canPrepare = url && ['OpenClaw', 'Hermes'].includes(app);
-      const action = await choose('Finish connecting your ' + (mcp ? 'MCP' : 'A2A') + ' app', [
+      const action = await chooseExplicit('Finish connecting your ' + (mcp ? 'MCP' : 'A2A') + ' app', [
         ...(canPrepare ? [['profile', 'Prepare access for a local ' + app + ' profile']] : []),
         ['refresh', 'Refresh Jobber’s address and status'],
         ...(mcp && !selected ? [['back', 'Choose another assistant']] : []), later,

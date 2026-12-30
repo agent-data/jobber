@@ -65,6 +65,11 @@ test('the client exercise rejects a user profile outside its disposable home', (
   }
 });
 
+test('bare Enter cannot authorize reuse of a phone credential', t => {
+  const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_MODE: 'external', NO_COLOR: '1' });
+  walkthrough(t, env, 'phone-reuse');
+});
+
 test('a mixed checklist finishes messaging in display order before asking for assistant access', t => {
   const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_MODE: 'external', NO_COLOR: '1' });
   walkthrough(t, env, 'mixed-defer');

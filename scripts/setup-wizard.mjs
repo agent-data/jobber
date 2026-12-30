@@ -5,7 +5,7 @@ import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
 import { MultiLinePrompt } from '@clack/core';
 import { confirm, password, text } from '@clack/prompts';
-import { approve, approveDownloads, ask, cancel, choose, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
+import { approve, approveDownloads, ask, cancel, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
@@ -402,7 +402,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (result) (edits.participants ??= new Map()).set(id, line.participant);
       else if (line.next !== 'Set up later') {
         say(line.next);
-        if (await choose('Linq', [['retry', 'Retry'], ['later', 'Finish later']]) === 'retry') return editPhone(id);
+        if (await chooseExplicit('Linq', [['retry', 'Retry'], ['later', 'Finish later']]) === 'retry') return editPhone(id);
       }
     }
     if (!result) {
@@ -463,7 +463,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const possible = restart || view.nextAction === 'save';
     if (!possible) say(view.next);
     for (;;) {
-      const choice = await choose(phoneHeading(id), [
+      const choice = await chooseExplicit(phoneHeading(id), [
         ...(possible ? [['apply', restart ? 'Save and restart Jobber' : 'Save and check this account']] : []),
         ['later', 'Finish later'],
       ]);

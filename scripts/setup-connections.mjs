@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
 import { home, launchShell, readSettingsFile } from './settings.mjs';
-import { cancel, choose, connectionSummary, say } from './setup-prompts.mjs';
+import { cancel, choose, chooseExplicit, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { assistantAccess, assistantGuide } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
@@ -177,7 +177,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       if (remaining) actions.push(['defer', 'Finish this connection later']);
       else actions.push(['back', 'Back to connections']);
       if (pending) actions.push(['setup', 'Set up this account']);
-      const action = await choose(phoneHeading(id), actions);
+      const action = await chooseExplicit(phoneHeading(id), actions);
       if (action === 'pair') {
         const { pairTelegram } = await import('./telegram-pair.mjs');
         try { await pairTelegram(id, registration); }

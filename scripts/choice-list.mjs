@@ -73,7 +73,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
           'Search   ' + query + '   ' + rows.length + ' results. Space types a space. Use arrows to select.' :
           focus + '   Enter ' + confirm((selection ?? active)[0]));
       }
-      const count = filter ? Math.max(1, Math.min(7, getRows(output) - actions.length - 13)) : rows.length;
+      const count = filter ? Math.max(1, Math.min(7, getRows(output) - actions.length - 13)) : Math.max(3, getRows(output) - 8);
       const start = Math.max(0, Math.min(cursor - Math.floor(count / 2), rows.length - count));
       const visible = rows.slice(start, start + count).map((row, i) => draw(row, start + i));
       if (!rows.length) visible.push('  No matches. Try another search or enter a model ID.');

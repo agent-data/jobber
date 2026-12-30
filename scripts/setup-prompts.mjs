@@ -1,3 +1,4 @@
+import { choiceList } from './choice-list.mjs';
 import { command } from './setup-commands.mjs';
 import { isCancel, multiselect, select, selectKey, spinner } from '@clack/prompts';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
@@ -9,6 +10,10 @@ export async function ask(promise) {
   const value = await promise;
   if (isCancel(value) || value === null) throw cancel;
   return value;
+}
+// Use for a lookup or a grant. Focus alone cannot confirm the action.
+export function chooseExplicit(message, choices, focus) {
+  return ask(choiceList(message, choices, { focus }));
 }
 export function choose(message, choices, initialValue) {
   return ask(select({ output, message, initialValue, options: choices.map(([value, label]) => ({ value, label })) }));

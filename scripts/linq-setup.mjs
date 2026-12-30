@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { password } from '@clack/prompts';
-import { ask, cancel, channelCheck, choose, output, say } from './setup-prompts.mjs';
+import { ask, cancel, channelCheck, chooseExplicit, output, say } from './setup-prompts.mjs';
 import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
@@ -78,7 +78,7 @@ async function ownerPhone() {
   const number = await ask(password({ output, message: 'Your mobile number (include + and country code)',
     validate: value => value && !e164(value) ? 'Use +, country code and digits only.' : undefined }));
   if (number) return number;
-  const action = await choose('Linq can list participants on this line without reading messages.', [
+  const action = await chooseExplicit('Linq can list participants on this line without reading messages.', [
     ['browse', 'Choose an existing conversation'], later,
   ]);
   return action === 'browse' ? undefined : null;
@@ -117,7 +117,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
     else if (phone) say('Jobber will check the assigned numbers and direct chats with your supplied phone number.');
     else say('Jobber will ask before listing participants on the line. It checks no message history.');
     if (inputs && key) {
-      const action = await choose('Find your Linq numbers with the existing token?', [
+      const action = await chooseExplicit('Find your Linq numbers with the existing token?', [
         ['reuse', 'Check assigned numbers with Linq'], ['replace', 'Use a different token'], later,
       ]);
       if (action === 'later') return blocked('Set up later');
@@ -148,7 +148,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
       if (!lines.length) {
         accounts.delete(key);
         if (!inputs) return blocked('No assigned lines found. Check your Linq account and API key.');
-        const action = await choose('No assigned numbers found on this Linq account.', [
+        const action = await chooseExplicit('No assigned numbers found on this Linq account.', [
           ['retry', 'Retry after adding a number'], ['replace', 'Use a different token'], later,
         ]);
         if (action === 'later') return blocked('Set up later');
@@ -157,7 +157,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
       }
       if (!line && lines.length === 1) line = lines[0].phone_number;
       if (!line && interactive) {
-        line = await choose('Which Linq number should Jobber use?', [
+        line = await chooseExplicit('Which Linq number should Jobber use?', [
           ...lines.map(row => [row.phone_number, row.phone_number]), later,
         ]);
         if (line === 'later') return blocked('Set up later');
@@ -202,14 +202,14 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
             { all: interactive, retrieve: chat => client.chats.retrieve(chat, options) }));
         if (phone && !explicit.ambiguous && chats.length === 1) choice = chats[0];
         else if (chats.length && interactive) {
-          const answer = await choose('Which direct chat should receive your updates?', [
+          const answer = await chooseExplicit('Which direct chat should receive your updates?', [
             ...chats.map(chat => [chat.chatId, chat.phone + ' · ' + chat.chatId]), later,
           ]);
           if (answer === 'later') return blocked('Set up later');
           choice = chats.find(chat => chat.chatId === answer);
         }
         if (!choice && browse && inputs) {
-          if (await choose('No direct chats found.', [['phone', 'Enter your mobile number'], later]) === 'later')
+          if (await chooseExplicit('No direct chats found.', [['phone', 'Enter your mobile number'], later]) === 'later')
             return blocked('Set up later');
           phone = undefined;
           browse = false;
@@ -232,7 +232,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
         : error.status === 429 ? 'Linq is limiting requests. Wait before retrying.'
         : 'Linq could not verify ' + step + '. Check your connection, token and SDK header settings.';
       if (!inputs) return blocked(message);
-      const action = await choose(message, [['retry', 'Retry'], ['replace', 'Use a different token'], later]);
+      const action = await chooseExplicit(message, [['retry', 'Retry'], ['replace', 'Use a different token'], later]);
       if (action === 'later') return blocked('Set up later');
       if (action === 'replace') {
         key = undefined;

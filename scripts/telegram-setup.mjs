@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { telegramInputs, telegramKeys } from './telegram-account.mjs';
 import { checkReceiver, TelegramIssue, validBotToken } from '../notifications/telegram-api.mjs';
-import { cancel, channelCheck, choose, say } from './setup-prompts.mjs';
+import { cancel, channelCheck, choose, chooseExplicit, say } from './setup-prompts.mjs';
 
 const later = ['later', 'Set up later'];
 const webhook = ['webhook', 'Through an existing HTTPS webhook'];
@@ -40,7 +40,7 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
   async function credential(name, label, replace) {
     if (process.env[name]?.trim() && !replace) {
       const source = inputs.source(name);
-      const action = await choose('Use ' + label + ' from ' + (source === 'environment' ? 'this terminal' :
+      const action = await chooseExplicit('Use ' + label + ' from ' + (source === 'environment' ? 'this terminal' :
         source === 'file' ? 'your private file' : 'this setup') + '?', [
         ['reuse', 'Use it'], ...(source === 'environment' ? [] : [['edit', 'Replace it']]), later,
       ]);
@@ -56,7 +56,7 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
   let action = 'begin';
   for (;;) {
     if (action === 'begin' || action === 'replace') {
-      say('Press Enter to check the bot and its webhook settings with Telegram.');
+      say('Jobber will check the bot and its webhook settings with Telegram.');
       if (!await credential(token, 'Telegram bot token', action === 'replace')) return;
     }
     if (mode === 'webhook' && action !== 'retry' && validBotToken(process.env[token]?.trim())) {
@@ -77,7 +77,7 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
       const conflict = mode === 'poll' && evidence.hook?.url;
       const rejected = error.status === 401 || error.status === 404 || !validBotToken(evidence.token);
       const seconds = error.retryAfter;
-      action = await choose('Telegram', [
+      action = await chooseExplicit('Telegram', [
         ...(conflict ? [webhook] : []),
         ...(!rejected && !evidence.hook ? [['retry', seconds ? 'Retry after ' + seconds + ' seconds' : 'Retry']] : []),
         ...(mode === 'webhook' && evidence.hook ? [['correct', 'Correct the webhook details']] : []),

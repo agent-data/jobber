@@ -4,7 +4,7 @@ import { clientProcess, clientOutput } from './coding-clients.mjs';
 import { join, resolve, basename, dirname, isAbsolute } from 'node:path';
 import { callerSkill, callerSkillSource } from './caller-skill.mjs';
 import { text } from '@clack/prompts';
-import { ask, choose, output, say } from './setup-prompts.mjs';
+import { ask, chooseExplicit, output, say } from './setup-prompts.mjs';
 import { home, settings, launchShell } from './settings.mjs';
 
 // Verify only the explicitly chosen private profile. The legacy manual
@@ -162,7 +162,7 @@ export async function prepareProfile(app, current) {
   say('Save a copy   ' + join(root, '.env'));
   say('Other processes can inherit this long-lived credential. Removing the connection leaves the copy valid.');
   say('Remove JOBBER_MCP_AUTHORIZATION in this profile separately. Refresh it if your Jobber password changes.');
-  const action = await choose('Private access', [
+  const action = await chooseExplicit('Private access', [
     ['save', 'Save credential for this profile'], ['manual', 'Show manual instructions'], ['back', 'Back'],
   ], 'back');
   if (action === 'back') return;

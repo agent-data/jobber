@@ -43,7 +43,7 @@ export async function pairTelegram(id, expectedRegistration) {
     for (;;) {
       const ready = await confirm({ output, message: 'Did you press Start in your own private chat?' });
       // Keep cancellation distinct from a confirmed pairing. The finally
-      // block still retires this attempt. https://bomb.sh/docs/clack/packages/prompts/
+      // block attempts retirement and warns on failure. https://bomb.sh/docs/clack/packages/prompts/
       accepted(ready);
       const claim = await pairs.claimant(account, challenge.hash);
       if (!claim) throw new TelegramIssue('This link expired or is no longer active. Retry pairing for a new link.');

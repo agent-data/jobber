@@ -12,6 +12,9 @@ import termios
 import time
 
 
+mark = b" \r"
+
+
 def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=False, step_timeout=10):
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
@@ -162,8 +165,8 @@ if sys.argv[1:] == ["running"]:
         # The managed check selects only deferred accounts without any provider inputs.
         assert item["conversation"] == "setup needed"
         heading = b"Finish Telegram setup" if item["channel"] == "telegram" else b"Finish Linq setup"
-        details = [(menu, down * index + b"\r"), (heading, b"\r"),
-                   (heading, down + b"\r")]
+        details = [(menu, down * index + b"\r"), (heading, mark),
+                   (heading, down + mark)]
         _, pending = wizard(check + details + later, exit_code=0)
         summary = f"{item['id']}  Conversation · {item['conversation']}. Updates · {item['delivery']}.".encode()
         assert summary in result and pending.count(summary) >= 2
@@ -191,14 +194,14 @@ if sys.argv[1:] == ["running"]:
             steps.append((menu, down * index + b"\r"))
             if item["channel"] == "mcp":
                 steps += [(b"Which instructions would you like?", b"\r"),
-                          (b"Finish connecting your MCP app", down + b"\r")]
+                          (b"Finish connecting your MCP app", down + mark)]
                 steps.append((b"Assistant access is still unverified", b""))
                 if first_mcp:
                     for guide in range(1, 6):
-                        steps += [(b"Finish connecting your MCP app", up * 2 + b"\r"),
+                        steps += [(b"Finish connecting your MCP app", up * 2 + mark),
                                   (b"Which instructions would you like?", down * guide + b"\r")]
                     first_mcp = False
-            steps.append((b"Finish connecting your " + (b"MCP" if item["channel"] == "mcp" else b"A2A") + b" app", up + b"\r"))
+            steps.append((b"Finish connecting your " + (b"MCP" if item["channel"] == "mcp" else b"A2A") + b" app", up + mark))
         _, help_text = wizard(steps + later, exit_code=0)
         assert b"Refresh Jobber" in help_text and b"Finish connecting in your assistant" in help_text
         assert b"shared owner" in help_text and b"separate receiver" in help_text
@@ -222,7 +225,6 @@ change = (finish, down + b"\r")
 channels = [change, (b"Change connections", down * 2 + b"\r")]
 later = (b"Save and finish later", down * 2 + b"\r")
 typed = b"local input\r"
-mark = b" \r"
 enter_id = [(b"Enter a model ID", down + mark), (b"Exact model ID", b"gpt-4.1\r")]
 direct = [(provider, mark), (b"OpenAI API key", typed), *enter_id]
 skip = (optional, b"\r")
@@ -233,6 +235,17 @@ reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
 claude = (optional, down * 4 + mark)
+if sys.argv[1:] == ["phone-reuse"]:
+    # An unused terminal input must never trigger provider discovery.
+    _, shown = wizard(direct + search_key + [(optional, b" " + down + mark),
+        (b"Check assigned numbers with Linq", b"\r"), (b"Press Space", down * 2 + mark),
+        (b"How would you like to receive messages?", b"\r"), (b"Use it", b"\r"),
+        (b"Press Space", down + mark), later], exit_code=0,
+        env=dict(os.environ, LINQ_API_KEY="local input", JOBBER_TELEGRAM_BOT_TOKEN="local input"))
+    assert b"Finding your Linq numbers" not in shown and b"Checking Telegram" not in shown
+    assert b"Finish Linq setup later" in shown and b"Finish Telegram setup later" in shown
+    sys.exit(0)
+
 if sys.argv[1:] == ["mixed-defer"]:
     # Block the bot locally and defer. Neither key order authorizes a client.
     for index, sequence in enumerate([down + b" " + down * 3 + mark, down * 4 + b" " + up * 3 + mark,
@@ -242,7 +255,7 @@ if sys.argv[1:] == ["mixed-defer"]:
         if index == 2:
             steps.append((b"Linq API token", b"\r"))
         _, shown = wizard(steps + [(b"How would you like to receive messages?", b"\r"),
-                         (b"Telegram bot token", typed), (b"Enter a different bot token", down + b"\r"),
+                         (b"Telegram bot token", typed), (b"Enter a different bot token", down + mark),
                          (b"Connect without the skill", down * 2 + mark), later],
                          env=dict(os.environ, JOBBER_HOME=str(home), COLUMNS="60" if index else "80"), exit_code=0)
         order = [b"Setup order   "]
@@ -316,7 +329,7 @@ if sys.argv[1:] == ["manual-clients"]:
     original = (private / "runtime.json").read_bytes()
     steps = [(b"Check live services", b"n")] + channels + [
         (optional, down * 2 + b" " + up + mark), (b"Save settings and check live services", b"\r"),
-        (b"Finish connecting your MCP app", down + b"\r"), (b"Finish connecting your A2A app", down + b"\r")]
+        (b"Finish connecting your MCP app", down + mark), (b"Finish connecting your A2A app", down + mark)]
     previous = json.loads((private / "config.json").read_text())["connections"]
     if [item["id"] for item in previous[-2:]] == ["mcp", "a2a"]:
         menu = b"Finish a connection"
@@ -456,7 +469,7 @@ if sys.argv[1:] == ["mixed-return"]:
     files = [home / name for name in ("runtime.json", "connection.json", "config.json", ".env")] + [user]
     before = [(path.stat().st_mtime_ns, path.read_bytes()) for path in files]
     steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r"),
-             (b"Set up this account", up + b"\r")]
+             (b"Set up this account", up + mark)]
     _, stopped = wizard(steps + [(b"How would you like to receive messages?", b"\x1b")], step_timeout=20)
     assert b"Jobber remains running" in stopped
     _, deferred = wizard(steps + [(b"How would you like to receive messages?", down * 2 + b"\r"),
@@ -480,7 +493,7 @@ if sys.argv[1:] == ["assistant-stopped"]:
     pending = channels + [(optional, up * 2 + mark)]
     _, before = wizard(pending + [cancel], step_timeout=35)
     assert b"Setup order   A2A app" in before and b"Resume a saved assistant" in before
-    _, shown = wizard(pending + [(b"Save and start Jobber", b"\r"), (b"Finish connecting your A2A app", down + b"\r")],
+    _, shown = wizard(pending + [(b"Save and start Jobber", b"\r"), (b"Finish connecting your A2A app", down + mark)],
                       step_timeout=240, exit_code=0)
     assert b"Next   Check connections" in shown and b"Read the public Agent Card" in shown
     for unexpected in [b"Connect Claude Code", b"User settings", b"Adding Jobber to Claude", b"Add Jobber to Claude",
@@ -970,11 +983,11 @@ if sys.argv[1:] == ["deferred-telegram"]:
     # This entry cannot pass local token syntax validation or reach Telegram.
     private = Path(os.environ["JOBBER_HOME"])
     bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
-           (b"Enter a different bot token", down + b"\r")]
+           (b"Enter a different bot token", down + mark)]
     pick = existing + reuse + [(optional, down + b" \r")] + bot
     _, result = wizard(pick + [later], exit_code=0)
     assert b"Check the BotFather token" in result and b"t.me/BotFather" in result and b"/newbot" in result and b"/token" in result
-    assert b"Press Enter to check the bot and its webhook settings with Telegram." in result
+    assert b"Jobber will check the bot and its webhook settings with Telegram." in result
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
     assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram"}
     repair = [change, (b"Back to review", down * 4 + b"\r")]
@@ -991,7 +1004,7 @@ if sys.argv[1:] == ["deferred-linq"]:
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
     _, result = wizard([change, (b"Back to review", down * 5 + b"\r"),
                         (b"Which connection", b"\r"),
-                        (b"Linq API token", typed), (b"Retry", up + b"\r"), later], exit_code=0)
+                        (b"Linq API token", typed), (b"Retry", up + mark), later], exit_code=0)
     assert b"dashboard.linqapp.com/api-tooling" in result and b"leave blank to set up later" in result
     assert result.index(b"Jobber will ask before listing participants") < result.index(b"Linq API token")
     assert b"Linq CLI" not in result and b"LINQ_API_KEY" not in (Path(os.environ["JOBBER_HOME"]) / ".env").read_bytes()
@@ -1172,7 +1185,7 @@ mode = cancel_at(bot_only + [(b"Set up later", b"\x1b")])
 assert "● On this computer (recommended)".encode() in mode
 assert b"Through an existing HTTPS webhook" in mode
 bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
-       (b"Enter a different bot token", down + b"\r")]
+       (b"Enter a different bot token", down + mark)]
 phone = cancel_at(bot_only + bot + [cancel])
 assert b"Connection     telegram" in phone
 line = direct + [*search_key, (optional, b" \r"), (b"Linq API token", b"\r"), change,
