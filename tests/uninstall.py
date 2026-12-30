@@ -7,6 +7,15 @@ import shlex
 import subprocess
 
 
+def check_confirmation(result, full):
+    # Keep the decision visible after a long list of protected paths scrolls by.
+    message = result.split("Delete these files permanently? [y/N]", 1)[0]
+    action = "Remove Jobber and its data" if full else "Remove Jobber and keep my data"
+    lines = message.splitlines()[-6:]
+    assert any(line.startswith("── " + action + " ") for line in lines)
+    assert "Only items under “Delete permanently” will be deleted." in lines
+
+
 def check_preview(owner, app, entry, shell, terminal):
     private = owner / ".jobber"
     launcher = owner / ".local/bin/jobber"
@@ -46,6 +55,7 @@ def check_preview(owner, app, entry, shell, terminal):
             assert prompt not in result and "● Keep my data" in result
             assert "Start fresh next time." in result and "Remove Jobber." in result
         else:
+            check_confirmation(result, choice)
             assert ("remove the Jobber MCP server" in result) == choice
     assert snapshot() == before
     print("Preview, Esc and declining either decision kept the installed files unchanged.")
@@ -154,8 +164,9 @@ def check_running(owner, app, terminal, env):
         if "JOBBER_TEST_CATALOG" not in os.environ:
             assert "Downloaded application" in text or "Existing checkout" in text
         steps = [] if args else [(("Enter Review",), "\r")]
-        terminal(owner, shlex.quote(str(launcher)) + " uninstall" + (" --full" if args else ""),
-                 [*steps, (("Delete these files permanently?",), "\r")], code=0, **env)
+        result = terminal(owner, shlex.quote(str(launcher)) + " uninstall" + (" --full" if args else ""),
+                          [*steps, (("Delete these files permanently?",), "\r")], code=0, **env)
+        check_confirmation(result, bool(args))
     assert before == state()
     print("Both previews and declining removal preserved four processes, login, credentials and settings.")
 
@@ -310,6 +321,7 @@ def check_full(owner, app, install, options, terminal, env=None):
         steps = [(("Enter Review",), "\x1b[B \r")]
     result = terminal(owner, command, [*steps, (("Delete these files permanently? [y/N]",), "y\r")],
                       code=0, **(env or {}))
+    check_confirmation(result, True)
     assert "local input" not in result and "Sign Hindsight out" not in result
     assert "Jobber stopped" in result
     assert "remove the Jobber MCP server" in result.split("Jobber stopped", 1)[1]

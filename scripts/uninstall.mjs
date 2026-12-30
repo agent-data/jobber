@@ -62,7 +62,10 @@ export async function uninstall(args) {
       plan.logout = selected.includes('logout');
     }
     console.error(review(plan));
-    const { approve } = await import('./setup-prompts.mjs');
+    const { approve, say, section } = await import('./setup-prompts.mjs');
+    section(plan.full ? 'Remove Jobber and its data' : 'Remove Jobber and keep my data');
+    if (plan.logout) say('✓ ' + logout);
+    say('Only items under “Delete permanently” will be deleted.');
     if (await approve('Delete these files permanently? [y/N]') !== true) return cancel();
     const { executeRemoval } = await import('./uninstall-execute.mjs');
     await executeRemoval(plan);
