@@ -1,11 +1,11 @@
 // See docs/storage.md#removing-jobber for reservation order and retention.
 import { rmSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { locationIdentity } from './login.mjs';
+import { LoginRemovalIssue, locationIdentity } from './login.mjs';
 import { lockSettings, replacePrivate } from '../models/private-files.mjs';
 import { lockActivation } from './activation.mjs';
 import { identity, inspect } from './generated-files.mjs';
-import { stopForRemoval } from './runtime.mjs';
+import { ShutdownIssue, stopForRemoval } from './runtime.mjs';
 import { command } from './setup-commands.mjs';
 import { recheckRemoval } from './uninstall-plan.mjs';
 
@@ -66,7 +66,8 @@ export async function executeRemoval(plan) {
     unlock = lockSettings(plan.home);
     const reviewed = await recheckRemoval(plan, { stopped: true });
     retain(reviewed);
-  } catch {
+  } catch (error) {
+    if (error instanceof ShutdownIssue || error instanceof LoginRemovalIssue) issue = error.message;
     console.error('× ' + issue + '\nKept the installation and data. Check ' + command('status') + ' and retry with\n' + command('uninstall'));
     process.exitCode = 1;
   } finally {

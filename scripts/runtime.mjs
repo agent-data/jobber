@@ -634,11 +634,13 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
   catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
   if (memoryClosed) try {
     const recorded = receipt.postgres ?? receipt.hindsight.database;
-    if (recorded || receipt.hindsight.mode === 'managed') {
+    if (recorded || receipt.hindsight.mode === 'managed' || removing && receipt.hindsight.configuration) {
       // Older receipts stored storage under memory; use them without rewriting history.
       const storage = recorded?.configuration ?? { ...storageSettings({ hindsight: receipt.hindsight.configuration }),
         ...(recorded?.nativeBinary ? { nativeBinary: recorded.nativeBinary } : {}) };
-      const database = databaseProcess(databaseOperation(storage, 'info'));
+      const info = databaseOperation(storage, 'info');
+      if (removing && !recorded) verifyUnrecordedStorage(storage, info);
+      const database = databaseProcess(info);
       if (!database.running && recorded?.process && ownedProcess(recorded.process))
         throw new Error('The recorded PostgreSQL process is still running. Restore healthy storage before stopping it.');
       if (database.running) {
@@ -873,12 +875,21 @@ async function stopForeground(current, manager) {
   if (owner) return waitForService(() => !ownedProcess(current.foreground), 'shutdown', 610_000);
 }
 
+// A start can be interrupted after pg0 launches but before its ownership
+// record is published. Even external memory uses local scheduler storage.
+export class ShutdownIssue extends Error {}
+
+function verifyUnrecordedStorage(storage, info = databaseOperation(storage, 'info')) {
+  if (info.running || postmaster(info.dataDirectory ?? join(storage.pg0Home, 'instances/jobber/data')))
+    throw new ShutdownIssue('A PostgreSQL process has no verified Jobber owner. Inspect the pg0 instance before retrying. No database stop was sent.');
+}
+
 // Uninstall holds activation.lock through file removal. Leave the runtime
 // reservation with the caller until the matching registration is retired.
 export async function stopForRemoval({ app, runtime, login }) {
   const managed = runtime?.foreground && runtime.state !== 'stopped';
   if (!login.supported && (managed || readSettingsFile().login))
-    throw new Error('Cannot verify startup at login.');
+    throw new ShutdownIssue('Cannot verify startup at login. Return to the original user session and check the login service.');
   const foreground = login.supported && (login.installed || managed)
     ? await stopForeground(runtime, login) : undefined;
   const release = lockRuntime();
@@ -887,7 +898,7 @@ export async function stopForRemoval({ app, runtime, login }) {
     if (receipt?.startedAt !== runtime?.startedAt || Boolean(receipt) !== Boolean(runtime))
       throw new Error('Jobber changed while stopping.');
     if (!receipt && existsSync(credentialPath))
-      throw new Error('Restore the matching runtime record before removing Jobber.');
+      throw new ShutdownIssue('Restore the matching runtime record before removing Jobber.');
     // A foreground stop already attempted remote cleanup. A new attempt
     // requires a new approval, even when the local processes have exited.
     if (receipt && !foreground) {
@@ -899,10 +910,12 @@ export async function stopForRemoval({ app, runtime, login }) {
     if (receipt) {
       const { scheduler, postgres, shutdownErrors = [] } = receipt;
       const pending = ownedListeners(receipt).filter(item => !item.removal);
+      if (receipt.state === 'stopped' && scheduler && (scheduler.lifecycle?.state !== 'closed' ||
+          scheduler.lifecycle.pid !== scheduler.process.pid || !(scheduler.lifecycle.at >= scheduler.startedAt) ||
+          scheduler.connectionsRemaining !== 0 || shutdownErrors.some(error => error.stage.startsWith('scheduler '))))
+        throw new ShutdownIssue('Scheduler shutdown or zero connections could not be verified. Check the private scheduler and database logs.\n' +
+          'After fixing the cause, a new approved start and clean stop can establish closure. Starting can resume paid work and deliveries.');
       if (receipt.state !== 'stopped' || postgres && postgres.running !== false ||
-          scheduler && (scheduler.lifecycle?.state !== 'closed' ||
-            scheduler.lifecycle.pid !== scheduler.process.pid || !(scheduler.lifecycle.at >= scheduler.startedAt) ||
-            scheduler.connectionsRemaining !== 0) ||
           shutdownErrors.some(error => !pending.some(item => item.cleanupPending && error.stage === 'Linq shutdown ' + item.id)))
         throw new Error('Shutdown remains unverified.');
       if (runtime.state === 'stopped' || foreground) {
@@ -913,8 +926,11 @@ export async function stopForRemoval({ app, runtime, login }) {
           if (service?.process && groupMembers(service.process).length)
             throw new Error('A recorded service group is still present.');
         }
-        if (postmaster((postgres ?? receipt.hindsight?.database)?.dataDirectory))
-          throw new Error('PostgreSQL is still present.');
+        const database = postgres ?? receipt.hindsight?.database;
+        if (!database && receipt.hindsight?.configuration)
+          verifyUnrecordedStorage(storageSettings(receipt));
+        if (postmaster(database?.dataDirectory))
+          throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
       }
     }
     const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt) : false;

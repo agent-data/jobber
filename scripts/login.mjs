@@ -88,6 +88,8 @@ function call(file, args, { input, discard = false, timeout = 5000 } = {}) {
 }
 const manual = reason => ({ supported: false, reason, next: 'Start Jobber manually after you log in.' });
 
+export class LoginRemovalIssue extends Error {}
+
 // Keep the native definition as the authority for registration. A saved Yes
 // alone cannot tell us that an OS manager has accepted this installation.
 export function loginManager(home, { removal = false } = {}) {
@@ -138,7 +140,7 @@ export function loginManager(home, { removal = false } = {}) {
   };
   function inspect() {
     const installed = check();
-    let loaded, registered, pid, pending = false;
+    let loaded, registered, pid, failed, pending = false;
     if (mac) {
       loaded = ctl('print', target) !== undefined;
       // Neither the file nor a loaded job proves permission at next login.
@@ -156,7 +158,8 @@ export function loginManager(home, { removal = false } = {}) {
         }
       }
     } else {
-      const props = ctl('show', label, '--property=FragmentPath,ActiveState,MainPID,UnitFileState,LoadState,DropInPaths');
+      const fields = '--property=FragmentPath,ActiveState,MainPID,UnitFileState,LoadState';
+      const props = ctl('show', label, removal ? fields + ',DropInPaths,Job' : fields);
       if (props === undefined && (installed || removal)) throw new Error('Cannot inspect the login unit. Check the user manager.');
       const state = Object.fromEntries((props ?? '').split('\n').map(line => {
         const index = line.indexOf('=');
@@ -168,6 +171,12 @@ export function loginManager(home, { removal = false } = {}) {
       registered = installed && state.UnitFileState === 'enabled';
       pid = Number(state.MainPID || 0);
       pending = state.ActiveState === 'activating' || state.ActiveState === 'deactivating';
+      // systemctl prints a scheduled Job as its nonzero ID and an idle
+      // Job as empty. A failed unit can remain loaded even after unlink.
+      if (removal) {
+        pending ||= Boolean(state.Job);
+        failed = state.ActiveState === 'failed';
+      }
       if (removal && (state.DropInPaths || !Number.isSafeInteger(pid) ||
           (installed ? !loaded || !['enabled', 'disabled'].includes(state.UnitFileState) ||
             !pid && !pending && !['failed', 'inactive'].includes(state.ActiveState)
@@ -177,7 +186,7 @@ export function loginManager(home, { removal = false } = {}) {
         throw new Error('Cannot verify ownership of this systemd definition. Check the user manager.');
     }
     if (loaded && !installed) throw new Error('The login service belongs to another definition. Check your user service manager.');
-    return { supported: true, installed, registered, loaded, active: Boolean(pid), pid, pending, file,
+    return { supported: true, installed, registered, loaded, active: Boolean(pid), pid, pending, file, ...(failed && { failed }),
       manager: mac ? 'LaunchAgent' : 'systemd user service' };
   }
   const requireSuccess = (...args) => {
@@ -230,6 +239,9 @@ export function loginManager(home, { removal = false } = {}) {
       if (removal && (current.active || current.pending || mac && current.loaded))
         throw new Error('The login service is still active. Check status.');
       if (!current.installed) return;
+      if (current.failed)
+        throw new LoginRemovalIssue('Inspect this failed user service. After resolving the failure, run\n' +
+          'systemctl --user reset-failed ' + label + '\nStartup at login may still be enabled.');
       if (!mac && current.registered) requireSuccess('disable', label, ...(removal ? ['--no-reload'] : []));
       if (check()) unlinkSync(file);
       if (!mac) requireSuccess('daemon-reload');
