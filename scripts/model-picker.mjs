@@ -78,7 +78,8 @@ export function modelLists() {
 
 // One public inventory and one provider-ID map. A successful empty list,
 // denied account or stale list cannot supply an automatic default.
-export async function findGatewayDefault(lists, memory, explain = () => {}) {
+export async function findGatewayDefault(lists, memory, report = () => {}) {
+  function explain(message) { report(message); }
   const target = { provider: 'gateway', credential: providers.gateway.key, scope: 'public' };
   const account = lists.get({ ...target, scope: 'account' });
   if (account?.error) return explain('Gateway could not check your account. Try again or choose a model.');
@@ -181,7 +182,10 @@ async function browse(io, provider, options, current) {
         if (plan) {
           if (!lists.signedIn) {
             try { await login(); }
-            catch (error) { throw new ModelDiscoveryError(error.message); }
+            catch (error) {
+              if (error.name === 'AbortError') throw error;
+              throw new ModelDiscoveryError(error.message);
+            }
             lists.signedIn = true;
             say('✓ Signed in to ChatGPT for Jobber.');
           }
@@ -241,8 +245,14 @@ export async function pickModelChoice(current, { input = process.stdin, output =
     const provider = memory?.route ?? await choiceList('Model provider', choices, { ...io, confirm: providerAction });
     if (isCancel(provider)) return null;
     if (provider === 'keep') return { choice: current };
-    const row = await browse(io, provider, { lists, beforeList, memory, memoryList }, current);
-    if (!row || (row === 'back' && memory)) return null;
+    let row;
+    try { row = await browse(io, provider, { lists, beforeList, memory, memoryList }, current); }
+    catch (error) {
+      if (error.name === 'AbortError') return null;
+      throw error;
+    }
+    if (!row) return null;
+    if (row === 'back' && memory) return { back: true };
     if (row === 'back') continue;
     const model = row.id;
     const choice = current?.provider === provider && current.model === model ? current : {

@@ -102,6 +102,7 @@ export function privateInputs() {
     // Resolve sign-in against this writer's committed configuration. Check
     // again after any prompt, without holding a lock across owner input.
     committed: () => settings(baseline).values,
+    checklistPending: () => baseline.checklistPending === true,
     verify: () => withSave(home, checkCurrent),
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {

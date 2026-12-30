@@ -185,7 +185,7 @@ function readManagedGeneration(hindsight) {
   let info;
   try { info = JSON.parse(result.stdout); } catch { throw failure; }
   if (info?.provider !== (provider === 'gateway' ? 'openai' : provider) || typeof info.model !== 'string' || !info.model.trim()) throw failure;
-  if (!info.hasDefault && !(hindsight.model && info.explicitOnly)) throw new Error(`No supported Hindsight selection for ${provider}. Set HINDSIGHT_API_LLM_PROVIDER to a supported memory provider and supply its credentials or use JOBBER_HINDSIGHT_MODE=external.`);
+  if (!info.hasDefault && !info.explicitOnly) throw new Error(`No supported Hindsight selection for ${provider}. Set HINDSIGHT_API_LLM_PROVIDER to a supported memory provider and supply its credentials or use JOBBER_HINDSIGHT_MODE=external.`);
   return { ...info, ...memoryConnection(provider), provider };
 }
 
@@ -220,10 +220,14 @@ export function memorySetup(hindsight, main) {
   const provider = hindsight.provider ?? memoryProvider(main.provider);
   const info = readManagedGeneration({ ...hindsight, provider });
   const mapDefault = provider === 'gateway' && !hindsight.model;
+  // Some supported Hindsight routes inherit a generic model string even
+  // though the provider has no default. Require the owner's actual ID.
+  const requiresModel = !hindsight.model && !info.hasDefault && info.explicitOnly;
   const message = [
+    requiresModel ? 'Choose an exact memory model with --memory-model for ' + provider + '.' :
     mapDefault ? 'Resolve the installed default ' + info.model + ' in the public Gateway catalog or choose --memory-model with a complete Gateway ID.' :
       `Managed Hindsight ${info.version} generation: ${provider} / ${info.model}${info.effort ? ' (' + info.effort + ')' : ''}.`,
-    mapDefault ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
+    mapDefault || requiresModel ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
     authentication(info, info.credential),
     ...info.overrides,
     info.chatgpt ? memoryPlan : '',
@@ -232,6 +236,6 @@ export function memorySetup(hindsight, main) {
     'Access and inference are unverified.',
   ].filter(Boolean).join(' ');
   return { provider, route: info.route, custom: info.custom, maxCompletion: info.maxCompletion,
-    ...(mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
+    ...(requiresModel ? { requiresModel } : mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? info.credential ?? dedicated : undefined, missing: info.missing };
 }

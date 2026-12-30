@@ -1,6 +1,8 @@
 // Never return raw login errors or provider responses to a conversation.
 // These classifications follow Eve's credential owners in docs/model-controls.md.
 export function chatGptRecovery(error) {
+  if (error.message?.startsWith('ChatGPT sign-in was declined')) return 'ChatGPT sign-in was declined.';
+  if (error.message?.startsWith('ChatGPT sign-in timed out')) return 'ChatGPT sign-in timed out.';
   let reason = 'Check your connection and eligibility for ChatGPT plan usage.';
   if (error.message?.includes('OS secret store'))
     reason = 'Eve cannot use the OS credential store. Unlock the login Keychain on macOS. On Linux check /usr/bin/secret-tool, session D-Bus and an unlocked Secret Service keyring.';

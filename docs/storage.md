@@ -73,6 +73,8 @@ The private [Node build](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.m
 
 Choose **Review or change settings** for the full review, including **Heartbeat and notification preferences**. Use **View technical details** for credential sources, model diagnostics and installation estimates. **Save and finish later** saves your answers and leaves software installation and startup for your return.
 
+The guided memory step can save before you have a search key. Jobber records `checklistPending: true` in the same [private settings](#interrupted-saves). This keeps a partial guided installation distinct from an existing contributor configuration. A standalone key or model edit leaves the question open. Finish the checklist in `jobber setup` or apply an explicit `--channel` choice in [structured setup](#structured-review) before starting. The [entry checks](../tests/setup-entry.test.mjs) cover both start commands and returning to finish setup.
+
 During a guided start, keep the terminal open for the next action. A [Node child process](https://nodejs.org/download/release/v24.24.0/docs/api/child_process.html#child_processforkmodulepath-args-options) reports the runtime’s existing readiness checks separately from logs and JSON. The [elapsed time](https://nodejs.org/download/release/v24.24.0/docs/api/perf_hooks.html#performancenow) measures the current step. It cannot predict the time remaining. A login service can skip visible stages between checks. Confirm readiness with `jobber status` before retrying an interrupted start. The [installer terminal checks](../tests/install-pty.py) exercise local startup, idle chat, resume and shutdown.
 
 To resume, use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
@@ -81,7 +83,7 @@ To resume, use the last command printed in your private terminal. It keeps your 
 | --- | --- |
 | Unsaved review | Enter unsaved choices again. A separate account sign-in or renewal can survive cancellation. |
 | Settings saved | Fix the reported problem and reopen setup. A credential or settings write can succeed before workspace creation or downloads fail. Review the saved selection. Repeat unfinished repairs or extra software choices only. |
-| Memory software installed | Check the actual [Hindsight generation model](managed-memory.md#choosing-a-connection). Choose **Change memory model** to edit it, **Finish later** to leave the choice open or **Save and finish later** to save edits. |
+| Memory software installed | Check the actual [Hindsight generation model](managed-memory.md#choosing-a-connection). Choose **Review or change settings** and **Change memory model** to edit it. **Finish later** at the memory permission prompt saves confirmed settings and leaves permission pending. |
 | Prepared | Check remaining account permissions. Choose the action labeled **start Jobber** to build and launch, or defer to leave services stopped. |
 | Startup in progress | When `jobber status` shows `starting`, wait for the launch to finish and run the command again. Services can still be loading. |
 | Startup interrupted | Check live status before retrying. Inspect private logs and [uncertain Linq registrations](linq.md#listener-ownership). Stop an incomplete instance before rebuilding. |

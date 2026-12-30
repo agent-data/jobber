@@ -25,7 +25,7 @@ Keep login links and codes private. Use the same OS account and login session wh
 
 With no Codex, Eve opens your browser. Over SSH or when port 1455 is busy, follow the device-code prompt. Enable device authorization in ChatGPT settings if needed. Eve needs an unlocked login Keychain on macOS. On Linux, check `/usr/bin/secret-tool`, session D-Bus and an unlocked Secret Service keyring. Retry the login after fixing access.
 
-A completed sign-in remains if you cancel model selection. Listing models can renew the login. Run the list again after an interruption. A passive setup review leaves the credential store alone. [ChatGPT and OpenAI API billing are separate](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). Hindsight has its own authorization. Verify a reply, both reviews and background use separately.
+If you decline sign-in or the attempt times out, select ChatGPT again to retry. If only the model list fails, retry the list or enter the exact ID. A completed sign-in remains if you cancel model selection. Listing models can renew the login. Run the list again after an interruption. A passive setup review leaves the credential store alone. [ChatGPT and OpenAI API billing are separate](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). Hindsight has its own authorization. Verify a reply, both reviews and background use separately.
 
 ## Change a selection
 
@@ -53,6 +53,8 @@ A result reports `saved` or `unchanged`, shared scope, and subsequent-turn timin
 ## Provider discovery and exact IDs
 
 Choose a provider first. Jobber lists models after sign-in or key entry. Choose **Enter a model ID** on the model screen for manual entry, including when listing fails. A custom address goes directly to manual entry. Selecting an existing choice keeps it offline. For [Anthropic](https://platform.claude.com/docs/en/api/overview#headers), use a workspace-scoped Developer key. An organization-scoped key needs a workspace ID which this connection does not send.
+
+For plain list announcements, set `ACCESSIBLE=1` before starting setup. [Clack Core](https://bomb.sh/docs/clack/packages/core/) handles input and cancellation. Jobber announces the focused row and selection separately so moving down the list cannot start a provider request.
 
 Type a model name or part of its ID. Spaces are part of your search until you move into the results with an arrow key. Press Space to select, then Enter to confirm. Changing your search clears the selection. Filtering stays local. Choose **More options** to refresh or see the full catalog.
 

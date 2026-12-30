@@ -101,7 +101,7 @@ export async function runStage(operation, progress, target) {
   return checkedResult(operation, result);
 }
 
-export async function startPrepared(review, completed, inputs, { interactive = false, next } = {}) {
+export async function startPrepared(review, completed, inputs, { interactive = false, next, memoryPermission } = {}) {
   if (review.missing.length || review.services.issue) return review;
   const values = inputs.committed();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
@@ -109,7 +109,9 @@ export async function startPrepared(review, completed, inputs, { interactive = f
       next: review.services.install.length ? review.next : `Resolve the memory model in your own terminal.\n${command('setup')}` };
   if (review.runtime !== 'stopped')
     return { ...review, status: 'stop-required', next: `Check ${command('status')}. Stop the running instance with ${command('stop')} before rebuilding. A running service can still use earlier settings or credentials.` };
-  if (review.memory.chatgpt) {
+  // Reuse only an observed, enabled grant from this visit and this
+  // interpreter. Hindsight owns its own account, independent of Eve.
+  if (review.memory.chatgpt && memoryPermission !== values.hindsight.python) {
     inputs.verify();
     const pending = await checkMemorySignIn(review, values.hindsight, { interactive });
     if (pending) return pending;

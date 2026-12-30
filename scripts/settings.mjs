@@ -226,7 +226,9 @@ export function hindsightAddressIssue(address) {
 
 function resolveSettings(saved, preview) {
   const values = defaults();
-  validateSettingPaths(saved, { ...values, login: null, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  validateSettingPaths(saved, { ...values, login: null, checklistPending: null, connections: null, setupChannel: null, models: { ...values.models, main: null, deep: null } }, '');
+  if (saved.checklistPending !== undefined && saved.checklistPending !== true)
+    throw new Error('Check the unanswered connection checklist in config.json.');
   if (saved.login !== undefined && typeof saved.login !== 'boolean') throw new Error('Check the login setting in config.json.');
   if (!preview || saved.models?.main) Object.assign(values.models, modelsFromSettings(saved), { importedFrom: saved.models?.importedFrom ?? null });
   const sources = {};
@@ -325,6 +327,10 @@ export function setupCandidate(saved, selection, edits = {}, proposedConnections
   // time recompute it from the current file for the conflict checks.
   const proposed = proposedConnections ?? (editingConnections ? connectionChanges(saved, edits) : saved);
   const candidate = { ...proposed, models };
+  // Legacy contributor saves need no checklist. Only guided memory setup
+  // opens this question. Maintenance and credential writes leave it alone.
+  if (edits.memoryOnly) candidate.checklistPending = true;
+  else if (edits.checklistAnswered || edits.json && edits.channel?.length) delete candidate.checklistPending;
   if (edits.login !== undefined) candidate.login = edits.login === 'yes';
   if (edits.timezone) candidate.scheduling = { ...saved.scheduling, timezone: edits.timezone };
   if (edits.memory || edits['memory-url'] || edits['memory-provider'] || edits['memory-model']) {
@@ -379,6 +385,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     workspace = values.workspace;
     address = values.hindsight.url;
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
+    if (!resolvedMemory && memory.requiresModel) throw new Error(memory.message);
     if (!resolvedMemory && memory.defaultModel)
       throw new Error('Choose a qualified gateway model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
     message = memory.message;

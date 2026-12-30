@@ -79,6 +79,9 @@ if sys.argv[1:] == ["provider"]:
                            (b"Anthropic API key", b"\x1b")], env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
         assert "› ○ OpenAI (API key)".encode() in shown and "● Anthropic".encode() in shown
         assert b"Enter a model ID" not in shown and b"Reading" not in shown
+    _, accessible = wizard([(b"Model provider", down + b" "), (b"Selected", b"\x1b")],
+                           env=dict(os.environ, COLUMNS="60", NO_COLOR="1", ACCESSIBLE="1"))
+    assert b"Anthropic" in accessible and b"\x1b[" not in accessible
     sys.exit(0)
 
 if sys.argv[1:] == ["models"]:
@@ -102,13 +105,21 @@ if sys.argv[1:] == ["first"]:
     assert b"Save settings and install Hindsight locally" in result
     assert b"Settings saved" in result and b"Building Jobber" not in result
     saved = json.loads((root / "config.json").read_text())
-    assert "connections" not in saved and "login" not in saved
+    assert "connections" not in saved and "login" not in saved and saved["checklistPending"] is True
     assert saved["hindsight"]["provider"] == "openai" and saved["models"]["main"]["model"] == "gpt-4.1"
     assert not (root / "runtime.json").exists()
     _, resumed = wizard([(b"install Hindsight locally", b"\x1b")])
     assert b"Model provider" not in resumed and b"Checking agent-data access" not in resumed
     checked = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json", "--start"]))
     assert checked["missing"] == ["AGENT_DATA_API_KEY"] and "start" not in checked["completed"]
+    # A contributor can supply a key separately. That does not answer the checklist.
+    command = ["node", "scripts/jobber.mjs"]
+    env = dict(os.environ, AGENT_DATA_API_KEY="local input")
+    blocked = subprocess.run(command + ["start"], env=env, capture_output=True)
+    assert blocked.returncode == 1 and b"checklist" in blocked.stderr and b"setup" in blocked.stderr
+    report = json.loads(subprocess.check_output(command + ["setup", "--json", "--start"], env=env))
+    assert report["status"] == "needs-preparation" and "checklist" in report["next"]
+    assert not (root / "runtime.json").exists()
     sys.exit(0)
 
 if sys.argv[1:] == ["chat"]:
@@ -235,13 +246,13 @@ if sys.argv[1:] == ["memory-back"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()
     env = dict(os.environ, HINDSIGHT_API_LLM_API_KEY="local input")
-    gateway = [exact[0], (b"Provider for exact ID", down * 2 + b"\r"), (b"Exact model ID", b"openai/gpt-4.1\r"),
+    gateway = [(provider, down * 2 + mark), enter_id[0], (b"Exact model ID", b"openai/gpt-4.1\r"),
                (b"Vercel AI Gateway API key", typed)]
     prior = b"http://127.0.0.1:8889"
-    _, result = wizard(gateway + [skip, *search_key, (b"Memory service", down + b"\r"),
-        (b"Hindsight API URL", prior + b"\r"), change, (b"Change memory service", down * 4 + b"\r"),
-        (b"Memory service", up + b"\r"), (b"Provider for memory generation", b"7\r"),
-        (b"Memory service", b"\r"), (b"Hindsight API URL", b"\r"), cancel], env=env)
+    _, result = wizard(gateway + [(b"Memory service", down + mark),
+        (b"Hindsight API URL", prior + b"\r"), *search_key, skip, change, (b"Change memory service", down * 4 + b"\r"),
+        (b"Memory service", up + mark), (b"Provider for memory generation", up + mark),
+        (b"Memory service", mark), (b"Hindsight API URL", b"\r"), cancel], env=env)
     assert prior in result.rpartition(b"Hindsight API URL")[2] and not root.exists()
     sys.exit(0)
 
@@ -250,18 +261,20 @@ if sys.argv[1:] == ["memory-draft"]:
     assert not root.exists()
     env = dict(os.environ, OPENAI_API_KEY="local input", OPENAI_BASE_URL="http://127.0.0.1:1/v1",
                AGENT_DATA_BASE_URL="http://127.0.0.1:1")
-    setup = [*existing, skip, (b"agent-data API key", typed), (b"Memory service", b"\r"),
-             (b"HINDSIGHT_API_LLM_API_KEY", typed), change]
+    setup = [(provider, mark), enter_id[1], (b"Use your existing OpenAI API key?", b"\r"),
+             (b"Memory service", mark), (b"HINDSIGHT_API_LLM_API_KEY", typed),
+             (b"agent-data API key", typed), skip, change]
     for route, steps in [
-        ("memory", [(b"Change memory service", down * 4 + b"\r"), (b"Memory service", down * 2 + b"\r"),
-                    (b"Provider for memory generation", down + b"\r")]),
-        ("chat", [(b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
-                  (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r")])]:
+        ("memory", [(b"Change memory service", down * 4 + b"\r"), (b"Memory service", down * 2 + mark),
+                    (b"Provider for memory generation", down + mark), (b"Anthropic API key", typed)]),
+        ("chat", [(b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+                  (b"Anthropic API key", typed), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r")])]:
         private = root / route
         check = [(b"Approve these destinations", b"y")]
-        _, result = wizard(setup + steps + [(b"Anthropic API key", typed), later, *check],
-                           env=dict(env, JOBBER_HOME=str(private)), exit_code=0)
-        assert b"Checking agent-data access" not in result and b"Reading Anthropic" not in result
+        _, result = wizard(setup + steps + [later, *check],
+                           env=dict(env, JOBBER_HOME=str(private)), exit_code=0, step_timeout=30)
+        assert b"Checking agent-data access" not in result
+        assert result.count(b"Reading Anthropic") == (1 if route == "chat" else 0)
         assert b"HINDSIGHT_API_LLM_API_KEY=" not in (private / ".env").read_bytes()
         review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"],
                             env=dict(os.environ, JOBBER_HOME=str(private))))
@@ -340,23 +353,51 @@ if sys.argv[1:] == ["memory-install"]:
     review = json.loads(subprocess.check_output(command + ["--json"], env=env))
     assert review["memory"]["provider"] == "chatgpt" and review["memory"]["model"]
     assert not review["services"]["hindsightInstalled"]
-    _, result = wizard([change, (b"Change memory service", b"\x1b")], env=env)
-    assert b"Install Hindsight before browsing memory models" in result
+    _, result = wizard([(b"Save settings and install Hindsight", b"\x1b")], env=env)
+    assert b"Memory service" in result and b"agent-data API key" not in result
     assert b"Change memory model" not in result and b"Checking ChatGPT" not in result
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-plan"]:
-    # Decline the browser action after both cold Python imports. The test
-    # uses an absent grant so no OAuth refresh or browser work can occur.
+    # Hindsight reads a genuinely absent grant in a disposable home.
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()
     env = dict(os.environ, JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt",
-               HINDSIGHT_API_LLM_CHATGPT_HOME="absent-grant")
-    _, result = wizard(direct + [(b"Memory service", mark), (b"Sign in with ChatGPT", b"\r"),
-                                      (b"Press Space", up + mark)], env=env, step_timeout=45)
+               HINDSIGHT_API_LLM_CHATGPT_HOME=str(root / "absent-grant"))
+    choose = direct + [(b"Memory service", mark), (b"Sign in with ChatGPT", b"\r")]
+    _, result = wizard(choose + [(b"Press Space", b"\x1b")], env=env, step_timeout=45)
     assert b"separate permission" in result and b"Settings saved" not in result
     assert b"agent-data API key" not in result and b"Checking ChatGPT sign-in" not in result
     assert not root.exists()
+    _, result = wizard(choose + [(b"Press Space", up + mark)], env=env, step_timeout=45, exit_code=0)
+    assert b"Settings saved" in result and b"agent-data API key" not in result
+    saved = json.loads((root / "config.json").read_text())
+    assert saved["models"]["main"]["model"] == "gpt-4.1" and saved["hindsight"]["provider"] == "chatgpt"
+    assert "login" not in saved and "connections" not in saved
+    _, result = wizard([(b"Sign in with ChatGPT", b"\x1b")], env=env, step_timeout=45)
+    assert b"Model provider" not in result and b"agent-data API key" not in result
+    sys.exit(0)
+
+if sys.argv[1:] == ["memory-consent"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    env = dict(os.environ, OPENAI_BASE_URL="http://127.0.0.1:1/v1", OPENAI_API_KEY="local input")
+    env.pop("JOBBER_HINDSIGHT_PYTHON", None)
+    choose = [(provider, mark), (b"Exact model ID", b"gpt-4.1\r"),
+              (b"Use your existing OpenAI API key?", b"\r"), (b"Memory service", up + mark)]
+    _, result = wizard(choose + [(b"Approve these destinations", b"n")], env=env)
+    assert b"OPENAI_BASE_URL" in result and not root.exists()
+    _, result = wizard(choose + [(b"Approve these destinations", b"y")], env=env, exit_code=0)
+    assert b"Settings saved" in result and b"agent-data API key" not in result
+    assert (root / "config.json").exists() and (root / ".env").exists()
+    sys.exit(0)
+
+if sys.argv[1:] == ["memory-manual"]:
+    env = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellmrouter")
+    _, result = wizard(direct + [(b"Memory service", mark), (b"Exact model ID", b"gpt-4.1\r"),
+                       (b"agent-data API key", b"\x1b")], env=env, step_timeout=30)
+    assert b"Memory model   gpt-4.1" in result and b"(Hindsight default)" not in result
+    assert b"No supported Hindsight" not in result
     sys.exit(0)
 
 if sys.argv[1:] == ["running-account"]:
@@ -578,7 +619,7 @@ if sys.argv[1:] == ["linq-withdraw"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["withdraw"]:
-    _, result = wizard([change, (b"Terminal updates", down * 5 + b"\r"),
+    _, result = wizard([change, (b"Terminal updates", down * 6 + b"\r"),
                         (b"Allow updates in authenticated terminal chats?", b"n"), later], exit_code=0)
     assert b"updates off" in result and b"Remove on save  terminal" in result
     assert b"Checking agent-data access" not in result
@@ -588,13 +629,20 @@ if sys.argv[1:] == ["memory"]:
     _, result = wizard([*search_key, skip, change, (b"Change memory model", down * 5 + b"\r"),
         (b"Back to memory", down + mark), (b"Exact model ID", b"gpt-4.1-mini\r"), later], exit_code=0, step_timeout=45)
     assert result.count(b"Checking agent-data access") == 1
+    assert "checklistPending" not in json.loads((Path(os.environ["JOBBER_HOME"]) / "config.json").read_text())
     for item in [b"Hindsight installed", b"(Hindsight default)", b"agent-data", optional, finish]:
         assert item in result, item
     assert result.index(b"(Hindsight default)") < result.index(b"agent-data") < result.index(optional)
     assert b"Use this model and start" not in result and b"gpt-4.1-mini" in result
     assert b"Settings saved" in result and b"Building Jobber" not in result
-    _, again = wizard([cancel])
+    edit = [change, (b"Change memory model", down * 5 + b"\r")]
+    _, again = wizard(edit + [(b"Back to memory", up + mark), cancel], step_timeout=30)
     assert optional not in again and b"Checking agent-data" not in again
+    assert again.count(b"Review or change settings") >= 2
+    for key in (b"\x1b", b"\x03"):
+        _, closed = wizard(edit + [(b"Back to memory", key)], step_timeout=30)
+        assert b"Setup cancelled" in closed
+        assert b"Review or change settings" not in closed.rpartition(b"Back to memory")[2]
     sys.exit(0)
 
 if sys.argv[1:] == ["custom"]:

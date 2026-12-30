@@ -18,6 +18,7 @@ export async function accountProgress(message, operation, signal) {
   const interrupted = Promise.withResolvers();
   const progress = spinner({ output: process.stderr, accessible: true, signal, onCancel() {
     const reason = new Error(`Interrupted. Check ChatGPT access with ${command('models', 'list --provider chatgpt')}.`);
+    reason.name = 'AbortError';
     controller.abort(reason);
     // Codex's initial account check has no signal and cannot keep Node alive.
     interrupted.reject(reason);

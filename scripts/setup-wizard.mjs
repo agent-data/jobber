@@ -99,8 +99,9 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   if (services.managed && !services.hindsightInstalled && !memory.chatgpt)
     say('               Setup will check memory access after installation and ask for any missing key.');
   if (services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
-  if (memory.chatgpt) say('Hindsight needs a separate ChatGPT sign-in and plan permission.');
-  if (memory.missing?.length || (memory.chatgpt && memory.chatgptRequired === false)) say(memory.message);
+  if (memory.missing?.length) say('Memory needs ' + memory.missing.join(', ') + '.');
+  if (memory.chatgpt && !memory.chatgptRequired)
+    say('Other configured providers may handle memory and charge separately.');
   say('Time zone      ' + review.timezone);
   say(lastHeartbeat(review));
   const preferences = await readNotificationPreferences(review.host.workspace);
@@ -286,6 +287,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   let main = saved.models?.main;
   let explainedKeys = false;
   let prepared = false;
+  let memoryPermission;
   async function loginChoice() {
     say('Jobber can run after the terminal closes either way. Starting at login can resume scheduled work and charges.');
     say('You can turn this off later in setup. Login may lack your terminal’s environment variables.');
@@ -306,9 +308,21 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (!await inputs.collect(name, { replace, address })) throw cancel;
     return true;
   }
+  // Reuse a decision only within this visit and for the same actual destination.
+  // Keep private paths out of the review and out of persistent approvals.
+  const acceptedEndpoints = new Map();
   async function confirmEndpoints(view) {
-    say('Check these destinations privately before sending data or credentials. ' + view.endpoints.join(', '));
-    return ask(approve('Approve these destinations for this step?'));
+    const pending = new Map();
+    for (const name of view.endpoints) {
+      const target = name === 'HINDSIGHT_API_URL' ? previewSettings(setupCandidate(saved, main, edits)).values.hindsight.url :
+        name === 'the new Hindsight provider' ? view.memory.provider : privateInput(name);
+      if (!acceptedEndpoints.has(name) || acceptedEndpoints.get(name) !== target) pending.set(name, target);
+    }
+    if (!pending.size) return true;
+    say('Check these destinations privately before sending data or credentials. ' + [...pending.keys()].join(', '));
+    if (!await ask(approve('Approve these destinations for this setup?'))) return false;
+    for (const [name, target] of pending) acceptedEndpoints.set(name, target);
+    return true;
   }
   const lists = modelLists();
   let metadata;
@@ -527,16 +541,16 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const picked = await pickModelChoice(undefined, { lists, beforeList: key, memory: view.memory,
       memoryList: signal => memoryPlanModels(hindsight.python, signal,
         () => checkMemorySignIn(view, hindsight, { interactive: true, standalone: true, draft: true })) });
-    if (picked) {
-      suggested = false;
-      edits['memory-model'] = picked.choice.model;
-      if (!edits['memory-provider'] && !saved.hindsight?.provider) edits['memory-provider'] = view.memory.provider;
-    }
-    return Boolean(picked);
+    if (!picked) throw cancel;
+    if (picked.back) return false;
+    suggested = false;
+    edits['memory-model'] = picked.choice.model;
+    if (!edits['memory-provider'] && !saved.hindsight?.provider) edits['memory-provider'] = view.memory.provider;
+    return true;
   }
 
   async function collectMemoryKey(memory, credentials) {
-    say('Hindsight needs a key for ' + memory.provider + ' / ' + memory.model + '.');
+    say('Hindsight needs a key for ' + memory.provider + (memory.model ? ' / ' + memory.model : '') + '.');
     say(credentialHelp[memory.credential] ?? 'Use the API key for your memory provider.');
     say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
     return credentials.collect(memory.credential);
@@ -559,10 +573,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (view.services.issue || view.manualInputs.length) return paused(view.services.issue ?? view.next, 'incomplete');
     for (const missing of view.missing) if (Object.hasOwn(view.credentials, missing)) await key(missing);
     if (view.missing.some(name => Object.hasOwn(view.credentials, name))) view = await inspect();
-    if (view.services.managed && (view.downloads.length || choice === 'defer')) {
+    async function saveMemory(defer) {
+      if (!await confirmEndpoints(view)) throw cancel;
       const { channel, ...confirmed } = edits;
       const result = await prepare({ ...confirmed, memoryOnly: true, approved: view,
-        defer: choice === 'defer', 'accept-endpoints': true },
+        defer, 'accept-endpoints': true },
         current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
@@ -573,31 +588,40 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
       view = result;
     }
+    if (view.services.managed && (view.downloads.length || choice === 'defer')) {
+      const pending = await saveMemory(choice === 'defer');
+      if (pending) return pending;
+    }
     if (!view.services.managed) {
       say('✓ Existing Hindsight service · Its operator manages memory generation.');
       return;
     }
     say('✓ Hindsight installed');
-    if (view.memory.defaultModel) {
+    let explicit = Boolean(previewSettings(setupCandidate(saved, main, edits)).values.hindsight.model);
+    if (view.memory.defaultModel || view.memory.requiresModel) {
       resolveGateway = false;
-      const model = await findGatewayDefault(lists, view.memory, line => { say(line); });
+      const model = view.memory.defaultModel && await findGatewayDefault(lists, view.memory, say);
       if (model) edits['memory-model'] = model;
       else {
-        if (!await changeMemoryModel(view)) throw cancel;
+        if (!await changeMemoryModel(view)) return initialMemory(true);
+        explicit = true;
       }
       view = await inspect();
     }
     if (view.memory.model) {
-      const explicit = saved.hindsight?.model || process.env.HINDSIGHT_API_LLM_MODEL || !suggested;
       say('  Memory model   ' + view.memory.model + (explicit ? '' : ' (Hindsight default)'));
       if (!explicit && !edits['memory-model']) edits['memory-model'] = view.memory.model;
     }
     if (view.memory.chatgpt) {
       const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
-      const pending = await checkMemorySignIn(view, hindsight, { interactive: true, draft: !prepared,
+      const pending = await checkMemorySignIn(view, hindsight, { interactive: true, draft: !prepared, deferredSave: true,
         changeable: !process.env.JOBBER_HINDSIGHT_MODE || !process.env.HINDSIGHT_API_LLM_PROVIDER });
       if (pending?.status === 'change') return initialMemory(true);
+      if (pending?.status === 'deferred') return saveMemory(true);
+      if (pending?.status === 'cancelled') throw cancel;
       if (pending) return paused(pending.next, pending.status);
+      const grant = view.memory.authorization;
+      if (grant?.signedIn && grant.planUsage) memoryPermission = hindsight.python;
     }
   }
   try {
@@ -613,6 +637,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const pending = await initialMemory();
       if (pending) return pending;
       await key('AGENT_DATA_API_KEY');
+      edits.channel = ['terminal'];
     }
     let checklist = initial;
     let afterInstall;
@@ -644,6 +669,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
           continue;
         }
       }
+      if (view.memory.requiresModel) {
+        if (!await changeMemoryModel(view)) await memory();
+        continue;
+      }
       const canSave = !view.services.issue && !view.missing.length;
       const askLogin = view.login.supported && view.login.selected === undefined && !view.previousLaunch;
       if (canSave && (checklist || askLogin)) {
@@ -657,9 +686,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       }
       if (checklist && canSave) {
         checklist = false;
-        edits.channel = ['terminal'];
         await pickChannel(true);
-        continue;
+        edits.checklistAnswered = true;
+        // No edits since the assessment. An empty checklist keeps the
+        // terminal and needs no second Hindsight configuration subprocess.
+        if (askLogin || edits.channel.length !== 1 || edits.channel[0] !== 'terminal') continue;
       }
       const old = saved.models?.main?.provider;
       const share = old && old !== main.provider && view.services.managed && !independent &&
@@ -807,8 +838,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       }
       const extra = result.connections.some(item => item.channel !== 'terminal');
       const next = extra ? 'Check connections' : !result.previousLaunch && canOpenTerminal() ? 'Open chat' : 'Check status';
-      const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current),
-        result, { next });
+      const started = await start(confirmEndpoints, result, { next, memoryPermission });
       if (!started) return paused('Startup deferred.', 'prepared');
       if (['needs-memory-login', 'cancelled'].includes(started.status)) return paused(started.next, started.status);
       if (!started.live) return unfinished(started);

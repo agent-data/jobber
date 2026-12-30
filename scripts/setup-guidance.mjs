@@ -43,7 +43,8 @@ export function setupGuidance(values, services, downloads) {
     'Trusted callers can use your files outside the workspace, run commands and access the network. Register assistants separately. Updates need a destination.',
     'Verify a conversation and a visible update separately after startup. Each can work without the other.',
     'Your model receives prompts and tool context. ChatGPT plan usage and API billing are separate. Gateway uses credits.',
-    `ChatGPT  Sign in on this computer with ${command('models', 'login')} in your private terminal.`,
+    ...(!values.models.main || values.models.main.provider === 'chatgpt' ?
+      [`ChatGPT  Sign in on this computer with ${command('models', 'login')} in your private terminal.`] : []),
     credentialHelp.OPENAI_API_KEY,
     credentialHelp.ANTHROPIC_API_KEY,
     credentialHelp.AI_GATEWAY_API_KEY,
@@ -53,7 +54,7 @@ export function setupGuidance(values, services, downloads) {
     'Telegram  https://core.telegram.org/bots/tutorial#obtain-your-bot-token',
     privateEntry,
     'Required Hindsight receives conversation content and saved job evidence. Local retrieval can still use paid memory generation.',
-    services.managed ? 'Managed Hindsight runs locally. Choose ChatGPT with separate plan permission, a provider such as OpenAI or Anthropic with its own API billing, or an external Hindsight service.'
+    services.managed ? 'Managed Hindsight runs locally. Its memory provider can charge for processing conversations and job evidence.'
       : 'External Hindsight is selected. Its operator controls storage, model access and billing.',
     ...services.guidance,
     ...(downloads.length ? ['Software to install  ' + downloads.join(', ')] : []),

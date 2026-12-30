@@ -935,7 +935,13 @@ export async function operate(operation, appRoot) {
   if (!existsSync(home) && operation === 'stop') { console.log('Jobber is stopped.'); return; }
   const current = runtimeRecord();
   const managed = current?.state !== 'stopped' && current?.foreground;
-  const startAtLogin = !managed && readSettingsFile().login;
+  const saved = !managed && readSettingsFile();
+  if (operation === 'start' && saved.checklistPending) {
+    console.error('Finish the connection checklist before starting Jobber.\n' + command('setup'));
+    process.exitCode = 1;
+    return;
+  }
+  const startAtLogin = saved.login;
   const register = operation === 'start' && (managed ? !ownedProcess(managed) :
     (!current || current.state === 'stopped') && startAtLogin);
   if (register || managed && operation !== 'start' || startAtLogin && operation === 'stop') {

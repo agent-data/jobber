@@ -51,6 +51,8 @@ test('a separate memory account offers terminal key consent before and after ins
   if (!python) return t.skip('Requires Python with Hindsight installed');
   const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python });
   walkthrough(t, env, 'memory-key');
+  walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'consent') }, 'memory-consent');
+  walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'manual') }, 'memory-manual');
   walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'absent-grant') }, 'memory-plan');
 });
 
@@ -425,22 +427,16 @@ test('a saved standard connection survives a different key and server in the nex
   }
 });
 
-test('fresh setup can skip all extras, check search access once and return before downloads', t => {
+test('fresh setup can defer memory before search and resume the pending checklist', t => {
   const { env, home, setup } = installation({ TERM: 'xterm-256color' });
   const initial = JSON.parse(setup('--json').stdout);
   if (initial.services.memoryIssue) return t.skip(initial.services.memoryIssue);
   walkthrough(t, env, 'first');
   const review = JSON.parse(setup('--json').stdout);
-  assert.deepEqual(review.missing, []);
-  assert.equal(review.terminalUpdates, true);
-  assert.equal(review.nextAction, 'install');
+  assert.deepEqual(review.missing, ['AGENT_DATA_API_KEY']);
+  assert.equal(review.checklistPending, true);
+  assert.equal(review.nextAction, 'input');
   for (const name of ['runtime.json', 'connection.json', 'hindsight']) assert.equal(existsSync(join(home, name)), false);
-  walkthrough(t, env, 'withdraw');
-  const withdrawn = JSON.parse(setup('--json').stdout);
-  assert.equal(withdrawn.terminalUpdates, false);
-  assert.deepEqual(withdrawn.connections, []);
-  assert.deepEqual(withdrawn.destinations, []);
-  assert.equal(withdrawn.nextAction, 'install');
 });
 
 test('custom model and search endpoints get private guidance without a public lookup', t => {
@@ -467,4 +463,10 @@ test('the installed memory model can be deferred, changed and saved before launc
   const repair = JSON.parse(setup('--json').stdout);
   assert.equal(repair.memory.model, resumed.memory.model);
   assert.equal(repair.nextAction, 'install-start');
+  walkthrough(t, prepared.env, 'withdraw');
+  const withdrawn = JSON.parse(prepared.setup('--json').stdout);
+  assert.equal(withdrawn.terminalUpdates, false);
+  assert.deepEqual(withdrawn.connections, []);
+  assert.deepEqual(withdrawn.destinations, []);
+  assert.equal(withdrawn.nextAction, 'start');
 });

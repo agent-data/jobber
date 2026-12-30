@@ -90,7 +90,7 @@ function status(python) {
   return { signedIn: null, planUsage: null };
 }
 
-export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false, changeable = false } = {}) {
+export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false, deferredSave = false, changeable = false } = {}) {
   if (!review.memory.chatgpt) return;
   let grant = status(hindsight.python);
   if (interactive && grant.signedIn !== null && !(grant.signedIn && grant.planUsage)) {
@@ -103,6 +103,7 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
       ['later', 'Finish later'],
     ]);
     if (accepted === 'change') return { status: 'change' };
+    if (accepted === 'later' && deferredSave) return { status: 'deferred' };
     if (isCancel(accepted)) return { ...review, status: 'cancelled',
       next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
     if (accepted === 'login') {

@@ -37,7 +37,7 @@ function recordedState() {
 // A saved model can precede both the search key and the optional checklist.
 // Never infer an answer from the legacy terminal connection projection.
 function needsChecklist(saved, record) {
-  return saved.connections === undefined && !saved.setupChannel && !saved.linq && !record;
+  return saved.checklistPending || (saved.connections === undefined && !saved.setupChannel && !saved.linq && !record);
 }
 
 async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
@@ -131,7 +131,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       `Hindsight will resolve the model for ${provider} after installation. Review it before starting.`;
     if (memory.chatgpt) memory.message += ' ' + memoryPlan;
   }
-  if (memory.defaultModel) missing.push('memory-model');
+  if (memory.defaultModel || memory.requiresModel) missing.push('memory-model');
   // The wizard already covers general access, billing and storage at
   // the corresponding steps. Preserve the self-contained JSON review.
   const notices = options.json ? [...overview.notices,
@@ -421,7 +421,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       completed.push(...privateInputs.save([credential]));
       review = accountStatus(await inspect(remaining, privateInputs));
     }
-    if (!options.json && review.memory.defaultModel && !review.services.issue)
+    if (!options.json && (review.memory.defaultModel || review.memory.requiresModel) && !review.services.issue)
       return { ...review, status: 'memory-model' };
     if (review.services.issue || review.missing.length) return review;
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
@@ -477,6 +477,8 @@ export async function runSetup(operation, values, completed) {
   }
   const start = async (approve, prepared, progress) => {
     const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
+    if (!review.missing.length && privateInputs.checklistPending())
+      return { ...review, status: 'needs-preparation', next: 'Finish the connection checklist with ' + command('setup') + '.' };
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
     return confirmation(review, confirmed) ?? startPrepared(review, completed, privateInputs, { interactive: Boolean(approve), ...progress });

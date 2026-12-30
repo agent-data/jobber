@@ -131,13 +131,13 @@ test('launch isolates the ChatGPT base while keeping direct discovery and memory
   const local = 'http://localhost:11434';
   writeFileSync(join(checkout, '.env.local'), 'OPENAI_BASE_URL=http://localhost:11434/v1\n');
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { eveEnvironment } from './scripts/settings.mjs';
+    import { defaults, eveEnvironment } from './scripts/settings.mjs';
     import { generationEnvironment } from './scripts/managed-memory.mjs';
     import { spawnSync } from 'node:child_process';
     import assert from 'node:assert/strict';
     const local = process.argv[1];
     assert.equal(generationEnvironment({ provider: 'openai' }).OPENAI_BASE_URL, undefined);
-    assert.equal(eveEnvironment().OPENAI_BASE_URL, 'https://api.openai.com/v1');
+    assert.equal(eveEnvironment(defaults().hindsight).OPENAI_BASE_URL, 'https://api.openai.com/v1');
     const server = spawnSync(process.execPath, ['--input-type=module', '-e', \`
       import assert from 'node:assert/strict';
       import { loadDevelopmentEnvironmentFiles } from './node_modules/eve/dist/src/internal/development-environment.js';
@@ -145,7 +145,7 @@ test('launch isolates the ChatGPT base while keeping direct discovery and memory
       const { listModels } = await import('./models/discovery.mjs');
       assert.equal(process.env.OPENAI_BASE_URL, 'https://api.openai.com/v1');
       assert.match((await listModels('openai')).next, /Custom OPENAI_BASE_URL/);
-    \`, process.argv[2]], { env: eveEnvironment(), encoding: 'utf8' });
+    \`, process.argv[2]], { env: eveEnvironment(defaults().hindsight), encoding: 'utf8' });
     assert.equal(server.status, 0, server.stderr);
   `, local, checkout], { cwd: appRoot, env: { JOBBER_HOME: home, OPENAI_BASE_URL: local }, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
@@ -154,8 +154,8 @@ test('launch isolates the ChatGPT base while keeping direct discovery and memory
 test('a project override cannot supply a private API key while Jobber pins the public base for ChatGPT', () => {
   const home = mkdtempSync(join(tmpdir(), 'jobber-no-openai-key-'));
   const launch = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { eveEnvironment } from './scripts/settings.mjs';
-    const env = eveEnvironment();
+    import { defaults, eveEnvironment } from './scripts/settings.mjs';
+    const env = eveEnvironment(defaults().hindsight);
     console.log(JSON.stringify([env.OPENAI_BASE_URL, env.OPENAI_API_KEY === '']));
   `], { cwd: appRoot, env: { JOBBER_HOME: home }, encoding: 'utf8' });
   assert.equal(launch.status, 0, launch.stderr);
