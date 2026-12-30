@@ -883,6 +883,41 @@ class Full(InstallerCheck):
 
 
 class Install(InstallerCheck):
+    @unittest.skipIf("JOBBER_TEST_MANAGED" in os.environ, "Use two stopped homes.")
+    def test_checkout_preinstalled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            first, second = root / "first", root / "second"
+            app = root / "preinstalled"
+            first.mkdir()
+            second.mkdir()
+            env = dict(HOME=str(first), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file",
+                       GIT_CONFIG_NOSYSTEM="1", npm_config_cache=cache, npm_config_offline="true",
+                       EVE_TELEMETRY_DISABLED="1", JOBBER_HINDSIGHT_MODE="external", NODE_USE_ENV_PROXY="1",
+                       HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1")
+            subprocess.run(["git", "clone", "-q", "--depth=1", candidate.as_uri(), app], check=True, env=env)
+            subprocess.run(["npm", "ci", "--include=dev", "--no-audit", "--no-fund"],
+                           check=True, cwd=app, capture_output=True, env=env)
+            command = f"cd {shlex.quote(str(app))} && bash setup.sh"
+            for owner in (first, second):
+                output = terminal(owner, command, [*prepare, *cancel])
+                self.assertNotIn("Installing Jobber packages", output)
+            launcher = first / ".local/bin/jobber"
+            subprocess.run([launcher, "setup", "--provider", "openai", "--model", "gpt-5.4"],
+                           check=True, cwd=first, capture_output=True, env=env)
+            subprocess.run(["npm", "run", "build"], check=True, cwd=app, capture_output=True, env=env)
+            for owner in (first, second):
+                preview = shlex.quote(str(owner / ".local/bin/jobber")) + " uninstall --full --dry-run"
+                output = shell(owner, preview, path=env["PATH"]).stdout
+                self.assertNotIn("Generated build", output)
+                self.assertNotIn("Installed packages", output)
+            terminal(first, shlex.quote(str(launcher)) + " uninstall --full",
+                     [(("Delete these files permanently?",), "y\r")], code=0)
+            self.assertFalse(launcher.exists())
+            for name in ("node_modules/eve", ".jobber-build/config.json", ".output/jobber-config.json"):
+                self.assertTrue((app / name).exists(), name)
+            print("A second selection before the first build protected reused dependencies and new build output.")
+
     def test_checkout_cancel(self):
         with tempfile.TemporaryDirectory() as tmp:
             owner = Path(tmp).resolve()

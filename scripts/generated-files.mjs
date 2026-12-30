@@ -121,6 +121,10 @@ export function generatedFiles(root = app, heldWriter) {
     (saved.owner === null || /^\d+:\d+$/.test(saved.owner)) &&
     Object.keys(saved).length === 3 && saved.groups && typeof saved.groups === 'object' &&
     !Array.isArray(saved.groups) && Object.values(saved.groups).every(group => /^[a-f0-9]{64}$/.test(group));
+  // A supplied checkout can serve several homes before its first build.
+  // Only a known producer can establish ownership. Observe packages before
+  // npm ci, since an initially empty checkout will have packages afterward.
+  const preinstalled = root === app && !saved && inspect(packages);
   const exclusive = valid && saved.owner === owner;
   const groups = exclusive ? saved.groups : {};
   function publish(owner, groups) {
@@ -151,7 +155,7 @@ export function generatedFiles(root = app, heldWriter) {
       catch { return false; }
     },
     record(paths) {
-      if (!owner || saved && !exclusive) return;
+      if (!owner || preinstalled || saved && !exclusive) return;
       for (const path of paths) groups[relative(root, path)] = fingerprint(path);
       if (paths.length) publish(owner, groups);
     },
