@@ -46,6 +46,11 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('a mixed checklist finishes messaging in display order before asking for assistant access', t => {
+  const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_MODE: 'external', NO_COLOR: '1' });
+  walkthrough(t, env, 'mixed-defer');
+});
+
 test('Claude access needs an explicit mark and deferral leaves the client alone', t => {
   const { env } = installation({ TERM: 'xterm-256color', COLUMNS: '60', NO_COLOR: '1' });
   walkthrough(t, env, 'assistant-defer');

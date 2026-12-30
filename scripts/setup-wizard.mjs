@@ -183,7 +183,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   if (!view.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of view.connections) if (item.channel !== 'terminal') {
     const checked = edits.checked?.get(item.id);
-    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) : item.conversation === 'setup needed' ? 'Set up later' : item.conversation;
+    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) : item.conversation === 'setup needed' ? visiting.has(item.id) ? 'Next after startup' : 'Set up later' : item.conversation;
     say('Connection     ' + item.id + ' · ' + summary + (item.updates === false ? ' · Updates off' : ''));
   }
   if (view.runtime === 'stopped' && view.connections.some(item =>
@@ -239,7 +239,7 @@ function paused(reason, status = 'cancelled') {
 
 // A fresh status after an approved launch and an explicit return to a running
 // installation share this handoff. Review alone never contacts services.
-async function finishRunning(result, check, inputs, selected, approvals, firstStart = false) {
+async function finishRunning(result, check, inputs, configurePhone, selected, approvals, firstStart = false) {
   if (result.runtime === 'starting') return result;
   const { live, modelReadiness } = result;
   say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
@@ -261,7 +261,7 @@ async function finishRunning(result, check, inputs, selected, approvals, firstSt
   if (result.status !== 'ready' || modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Inspect status privately before stopping or retrying.\n' + ownerCommand(home, 'status') };
   const invited = new Set();
-  try { result = await guideConnections(result, check, selected, { inputs, approvals, invited }); }
+  try { result = await guideConnections(result, check, selected, { inputs, approvals, invited, configurePhone }); }
   catch (error) {
     if (error !== cancel) throw error;
     return { status: 'cancelled', next: 'Jobber remains running. Resume connections privately with\n' + ownerCommand(home) };
@@ -272,7 +272,7 @@ async function finishRunning(result, check, inputs, selected, approvals, firstSt
   say('Stop background work from your shell with\n' + ownerCommand(home, 'stop'));
   const extra = result.connections.some(item => item.channel !== 'terminal');
   if (result.connections.some(item => item.conversation === 'setup needed'))
-    say('To finish a deferred account, stop Jobber and reopen setup. Choose Change settings, then Repair a saved connection.');
+    say('To finish a deferred account, reopen setup and choose the live check, then select that account.');
   if (invited.size) {
     const apps = new Intl.ListFormat('en', { type: 'disjunction' }).format(invited);
     return { status: 'ready', next: 'Open a new ' + apps + ' session and paste this message.\n\n' +
@@ -399,11 +399,15 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const line = await prepareLinqSetup(id, { config, accounts: lineChecks, inputs, interactive: true });
       result = line.checked;
       if (result) (edits.participants ??= new Map()).set(id, line.participant);
-      else say(line.next);
+      else if (line.next !== 'Set up later') {
+        say(line.next);
+        if (await choose('Linq', [['retry', 'Retry'], ['later', 'Finish later']]) === 'retry') return editPhone(id);
+      }
     }
     if (!result) {
       discardPhone(id);
       deferredPhones.add(id);
+      say('Finish ' + (entry.channel === 'linq' ? 'Linq' : 'Telegram') + ' setup later.');
       return;
     }
     deferredPhones.delete(id);
@@ -425,10 +429,54 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     // A single checklist edit can drop a draft line and add a phone.
     // editPhone validates the whole selection before asking for its details.
     if (!first) retainSelectedLines();
-    for (const id of selected) if (!previous.includes(id)) await editPhone(id);
-    const firstVisit = selected.find(id => id !== 'terminal' && !deferredPhones.has(id));
-    if (edits.assistants.get(firstVisit)?.app === 'claude' && !previous.includes(firstVisit))
-      edits.assistants.set(firstVisit, await chooseClaude(launchShell));
+    // A verified receiver gets the next launch. Save later account names
+    // as intent only. The live handoff will visit each in the same order.
+    for (const id of selected) {
+      if (id === 'terminal' || deferredPhones.has(id)) continue;
+      const assistant = edits.assistants.get(id);
+      if (assistant?.deferred) continue;
+      if (assistant) {
+        if (assistant.app === 'claude' && assistant.skill === undefined)
+          edits.assistants.set(id, await chooseClaude(launchShell));
+        if (edits.assistants.get(id).deferred) continue;
+      } else if (!edits.checked?.has(id)) await editPhone(id);
+      if (!deferredPhones.has(id)) break;
+    }
+  }
+  // The previous save retained later IDs without granting access. Only
+  // the current account can supply new inputs or trigger a second launch.
+  async function configurePhone(id) {
+    saved = readSettingsFile();
+    main = saved.models.main;
+    for (const name of Object.keys(edits)) delete edits[name];
+    Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
+    await editPhone(id);
+    if (deferredPhones.has(id)) return;
+    const view = await review(edits);
+    const checked = edits.checked.get(id);
+    say(id + ' · ' + phoneSummary(checked, edits.participants?.get(id), checked.updates));
+    for (const notice of view.notices) say(notice);
+    const restart = view.nextAction === 'restart-jobber';
+    if (restart) say('Other chats, managed memory and scheduled work pause during the restart.');
+    if (view.downloads.length) say('Software to install before restart   ' + view.downloads.join(', '));
+    const possible = restart || view.nextAction === 'save';
+    if (!possible) say(view.next);
+    const choice = await choose('Next for ' + id, [
+      ...(possible ? [['apply', restart ? 'Save and restart Jobber' : 'Save and check this account']] : []),
+      ['later', 'Finish later'],
+    ]);
+    if (choice === 'later' || !await confirmEndpoints(view)) {
+      discardPhone(id);
+      say('The saved account and running services are unchanged.');
+      return;
+    }
+    const result = await prepare({ ...edits, approved: view, restart: view.restart, 'accept-endpoints': true });
+    if (result.status === 'saved') return check();
+    if (!result.live) {
+      say(result.next);
+      return { ...result, status: 'incomplete' };
+    }
+    return result;
   }
   async function timeZone() {
     edits.timezone = await ask(text({ output, message: 'IANA time zone', initialValue: edits.timezone ?? saved.scheduling?.timezone ?? defaults().scheduling.timezone,
@@ -642,7 +690,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (runtime !== 'stopped') {
       say('A local record suggests Jobber may already be running. A live check can contact your external Hindsight service with its saved credentials.');
       if (await ask(approve('Check live services and connections without restarting? Choose No for local review.')))
-        return finishRunning(check(), check, inputs);
+        return finishRunning(check(), check, inputs, configurePhone);
     }
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
@@ -729,6 +777,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
           say('Listed output limit ' + capacity + ' may be below Hindsight’s ' + maxCompletion + ' token request. You can change the memory model.');
       }
       if ((view.missing.length || view.nextAction === 'review') && view.next !== view.services.issue) say(view.next);
+      if (view.restart === 'jobber' && edits.checked?.size)
+        say('Other chats, managed memory and scheduled work pause during the restart.');
       if (view.nextAction === 'save' && visiting.size)
         say('Jobber will keep running. Checking live services can contact your Hindsight service with its saved credentials.');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
@@ -740,9 +790,18 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
           (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
         ['change', 'Review or change settings'],
+        ...(view.restart && edits.checked?.size ? [['defer-phone', 'Finish this connection later']] : []),
         ...(canSave && label && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
+      if (action === 'defer-phone') {
+        for (const id of edits.checked.keys()) {
+          discardPhone(id);
+          deferredPhones.add(id);
+        }
+        say('Jobber is still running. Save the account name to finish later.');
+        continue;
+      }
       if (action === 'lookup') resolveGateway = true;
       if (action === 'share') {
         suggested = false;
@@ -824,10 +883,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const allowed = current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current);
       const result = await prepare({ ...edits, approved: view, restart: view.restart, defer: action === 'defer', 'accept-endpoints': true }, allowed, collectMemoryKey);
       if (view.runtime !== 'stopped' && result.status === 'saved' && visiting.size && action === 'apply')
-        return finishRunning(check(), check, inputs, visiting, approvals);
+        return finishRunning(check(), check, inputs, configurePhone, visiting, approvals);
       if (view.runtime !== 'stopped' && !result.live) return result;
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
-      if (result.live) return finishRunning(result, check, inputs, visiting, approvals);
+      if (result.live) return finishRunning(result, check, inputs, configurePhone, visiting, approvals);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.
@@ -872,7 +931,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (!started) return paused('Startup deferred.', 'prepared');
       if (['needs-memory-login', 'cancelled'].includes(started.status)) return paused(started.next, started.status);
       if (!started.live) return unfinished(started);
-      return finishRunning(started, check, inputs, visiting, approvals, !result.previousLaunch);
+      return finishRunning(started, check, inputs, configurePhone, visiting, approvals, !result.previousLaunch);
     }
   } catch (error) {
     if (error !== cancel) throw error;

@@ -233,6 +233,33 @@ reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
 claude = (optional, down * 4 + mark)
+if sys.argv[1:] == ["mixed-defer"]:
+    # Block the bot locally and defer. Neither key order authorizes a client.
+    for index, sequence in enumerate([down + b" " + down * 3 + mark, down * 4 + b" " + up * 3 + mark,
+                                      down * 4 + b" " + up * 3 + b" " + up + mark]):
+        home = Path(os.environ["JOBBER_HOME"]) / str(index)
+        steps = direct + search_key + [(optional, sequence)]
+        if index == 2:
+            steps.append((b"Linq API token", b"\r"))
+        _, shown = wizard(steps + [(b"How would you like to receive messages?", b"\r"),
+                         (b"Telegram bot token", typed), (b"Enter a different bot token", down + b"\r"),
+                         (b"Connect without the skill", down * 2 + mark), later],
+                         env=dict(os.environ, JOBBER_HOME=str(home), COLUMNS="60" if index else "80"), exit_code=0)
+        order = [b"Setup order   "]
+        if index == 2:
+            order += [b"Connect Linq", b"Finish Linq setup later."]
+        order += [b"How would you like to receive messages?", b"Check the BotFather token",
+                  b"Finish Telegram setup later.", b"Connect Claude Code", b"Save and finish later"]
+        assert [shown.index(label) for label in order] == sorted(shown.index(label) for label in order)
+        assert "Telegram → Claude Code".encode() in shown and b"Start within five minutes" not in shown
+        assert b"Jobber added" not in shown and not (home / "runtime.json").exists()
+        settings = json.loads((home / "config.json").read_text())
+        assert [item["id"] for item in settings["connections"]] == ["terminal"] + (["linq"] if index == 2 else []) + ["telegram", "mcp:claude"]
+        assert settings["connections"][-1]["assistant"]["deferred"]
+        assert "telegram" not in settings["connections"][-2]
+        assert b"TELEGRAM" not in (home / ".env").read_bytes()
+    sys.exit(0)
+
 if sys.argv[1:] == ["assistant-defer"]:
     root = Path(os.environ["JOBBER_HOME"])
     env = dict(os.environ, JOBBER_HINDSIGHT_MODE="external", COLUMNS=os.environ.get("COLUMNS", "60"), NO_COLOR="1")
@@ -253,12 +280,30 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
+if sys.argv[1:] in (["mixed-first"], ["mixed-return"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
     for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
         if qa not in Path(os.environ[key]).resolve().parents:
             raise RuntimeError("Use a separate test home, installation and Claude profile under JOBBER_TEST_ASSISTANTS.")
+
+if sys.argv[1:] == ["mixed-return"]:
+    # Start mixed-first before this check. Leave the service and the
+    # earlier registration alone on both cancellation and deferral.
+    home = Path(os.environ["JOBBER_HOME"])
+    user = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    files = [home / name for name in ("runtime.json", "connection.json", "config.json", ".env")] + [user]
+    before = [(path.stat().st_mtime_ns, path.read_bytes()) for path in files]
+    steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r"),
+             (b"Set up this account", up + b"\r")]
+    _, stopped = wizard(steps + [(b"How would you like to receive messages?", b"\x1b")], step_timeout=20)
+    assert b"Jobber remains running" in stopped
+    _, deferred = wizard(steps + [(b"How would you like to receive messages?", down * 2 + b"\r"),
+                         (b"Finish a connection", up + b"\r")], step_timeout=20, exit_code=0)
+    assert b"Finish Telegram setup later." in deferred and b"Connect Claude Code" not in deferred
+    assert before == [(path.stat().st_mtime_ns, path.read_bytes()) for path in files]
+    print("Cancelled and deferred Telegram on live return. Registration, service receipt, settings and credentials unchanged.")
+    sys.exit(0)
 
 if sys.argv[1:] == ["assistant-stopped"]:
     # Start a stopped installation to set up another app. No previously
@@ -377,16 +422,23 @@ if sys.argv[1:] == ["assistant-add"]:
           for name in ("eve", "hindsight", "postgres", "scheduler")], "pendingBuild", current["pendingBuild"])
     sys.exit(0)
 
-if sys.argv[1:] == ["assistant-first"]:
+if sys.argv[1:] in (["assistant-first"], ["mixed-first"]):
     # Disposable prepared managed environment only. Use a fresh UTC
     # schedule and the same blocked provider access as the installer.
     root = Path(os.environ["JOBBER_HOME"])
     profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
     assert not root.exists() and not profile.exists() and os.environ["JOBBER_TIMEZONE"] == "UTC"
     assert 14400 - time.time() % 14400 > 3600
-    _, shown = wizard(direct + [(b"Memory service", mark)] + search_key + [claude,
+    choices = [claude]
+    if sys.argv[1] == "mixed-first":
+        choices = [(optional, down * 4 + b" " + up * 3 + mark),
+                   (b"How would you like to receive messages?", down * 2 + b"\r")]
+    _, shown = wizard(direct + [(b"Memory service", mark)] + search_key + choices + [
                    (b"Connect without the skill", mark), (b"Save and start Jobber", b"\r")],
                    step_timeout=180, exit_code=0, chat=True)
+    if sys.argv[1] == "mixed-first":
+        assert shown.index(b"Finish Telegram setup later.") < shown.index(b"Connect Claude Code")
+        assert shown.count(b"Next   Add Jobber to Claude Code") == 1 and b"Pair Telegram" not in shown
     evidence = [optional, b"Connect Claude Code", b"Save and start Jobber", b"Next   Add Jobber to Claude Code",
                 b"Jobber is running.", b"Jobber added to Claude Code", b"Jobber skill installed",
                 b"Open a new Claude Code session"]

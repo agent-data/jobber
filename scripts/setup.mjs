@@ -19,7 +19,8 @@ import { configPath, defaults, directKeyIssue, envPath, home, memoryBinding, mem
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
 import { memoryConnection, memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
-import { run, runningSetup, startPrepared } from './setup-start.mjs';
+import { startupProgress } from './setup-progress.mjs';
+import { run, runStage, runningSetup, startPrepared } from './setup-start.mjs';
 import { inspectLinqSetup, prepareLinqSetup } from './linq-setup.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { connectionReview, connectionChanges, connectionImpact, selectedConnections } from './connections.mjs';
@@ -276,6 +277,16 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   if (review.nextAction === 'review' || options.restart !== review.restart || options.defer && review.restart ||
       options.approved && !sameApproval(options.approved, review))
     return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
+  // Install only the reviewed listener before touching a running service.
+  // Reuse the standalone installer, then recheck the activation target.
+  if (active && review.downloads.length && options.approved && !review.services.install.length &&
+      review.downloads.every(label => options.approved.downloads.includes(label)) &&
+      [...options.checked?.values() ?? []].some(item => item.linq && !item.linq.manual)) {
+    installSoftware(review.software, completed, command('setup'));
+    review = await inspect(options, privateInputs);
+    if (!sameApproval(options.approved, review) || confirmation(review, options['accept-endpoints']))
+      return { ...review, status: 'needs-confirmation', next: 'Review the current settings before restarting.' };
+  }
   if (active && review.downloads.length)
     return { ...review, status: 'needs-install', next: 'Stop Jobber and review the required software before applying this change.' };
   if (active && review.restart && review.memory.chatgpt) {
@@ -372,19 +383,25 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     if (!restart) return { ...review, status: 'saved', next: review.modelReadiness.main.status === 'blocked'
       ? 'Settings saved. Check the main model before starting a new turn. ' + review.modelReadiness.main.next
       : 'Settings saved. Active work keeps its model. The next turn uses your saved choice.' };
+    let current;
     if (restart === 'jobber') {
       const { buildState } = await import('./runtime.mjs');
       let build = true;
       try { build = buildState(import.meta.dirname + '/..').pendingBuild; } catch { /* A changed route requires a build. */ }
-      if (build) {
-        run('build', true);
-        completed.push('build');
-      }
-      privateInputs.verify();
+      const next = [...options.checked?.values() ?? []].some(item => item.telegram) ? 'Pair Telegram' : 'Check connections';
+      const progress = options.json ? undefined : startupProgress(next);
+      try {
+        if (build) {
+          await runStage('build', progress);
+          completed.push('build');
+        }
+        privateInputs.verify();
+        current = JSON.parse(await runStage('start', progress));
+      } finally { progress?.finish(Boolean(current)); }
+    } else {
+      const target = review[activationTarget];
+      current = JSON.parse(run('refresh-memory', true, { startedAt: target.startedAt, generation: target.inputs.generation }));
     }
-    const target = review[activationTarget];
-    const current = JSON.parse(restart === 'jobber' ? run('start', true) :
-      run('refresh-memory', true, { startedAt: target.startedAt, generation: target.inputs.generation }));
     completed.push('restarted ' + restart);
     return runningSetup(review, { current, interactive: !options.json });
   }

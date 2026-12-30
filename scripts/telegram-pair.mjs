@@ -2,7 +2,7 @@ import { command } from './setup-commands.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
-import { approve } from './setup-prompts.mjs';
+import { approve, cancel } from './setup-prompts.mjs';
 import { Pool } from 'pg';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { telegramBindings } from '../notifications/telegram-bindings.mjs';
@@ -30,6 +30,10 @@ export async function pairTelegram(id, expectedRegistration) {
   const { uri } = databaseOperation(receipt.postgres.configuration, 'connection');
   const pool = new Pool({ connectionString: schedulerDatabaseUri(uri), application_name: 'jobber-telegram-pair', max: 1 });
   const pairs = telegramBindings(pool);
+  function accepted(answer) {
+    if (isCancel(answer) && expectedRegistration) throw cancel;
+    if (!answer || isCancel(answer)) throw new TelegramIssue('Telegram pairing cancelled. You can retry or finish later.');
+  }
   let challenge;
   try {
     challenge = await pairs.issue(account);
@@ -40,7 +44,7 @@ export async function pairTelegram(id, expectedRegistration) {
       const ready = await confirm({ output, message: 'Did you press Start in your own private chat?' });
       // Keep cancellation distinct from a confirmed pairing. The finally
       // block still retires this attempt. https://bomb.sh/docs/clack/packages/prompts/
-      if (isCancel(ready) || !ready) throw new TelegramIssue('Telegram pairing cancelled. You can retry or finish later.');
+      accepted(ready);
       const claim = await pairs.claimant(account, challenge.hash);
       if (!claim) throw new TelegramIssue('This link expired or is no longer active. Retry pairing for a new link.');
       if (claim.waiting) {
@@ -51,7 +55,7 @@ export async function pairTelegram(id, expectedRegistration) {
       const name = claim.username ? '@' + claim.username + ' ' : '';
       const approved = await approve('Allow ' + name + 'user ' + ownerId + ' in private chat ' + chatId +
           (threadId ? ' topic ' + threadId : '') + ' to use Jobber and receive updates via @' + account.telegram.username + '?');
-      if (isCancel(approved) || !approved) throw new TelegramIssue('Telegram pairing cancelled. You can retry or finish later.');
+      accepted(approved);
       if (!await pairs.confirm(account, challenge.hash, claim.destination))
         throw new TelegramIssue('That link expired or is no longer active. Retry pairing for a new link.');
       output.write('Paired. When ready, check a private reply. Model use can cost money. Verify updates separately.\n');

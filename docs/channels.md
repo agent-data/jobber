@@ -25,9 +25,11 @@ Follow the private next step for each task. Preparing software leaves services, 
 
 ## Check each connection
 
-After startup, setup walks through new and repaired connections. Follow the instructions for each account. Choose **Check live status again** after a step or **Finish this connection later** to move on. Setup skips phones you deferred and chats already paired or bound.
+Setup shows the order before asking for account details. When adding both phone services, finish [Linq](linq.md) first, then [Telegram](telegram.md). Complete each account or choose to finish it later. Setup can save a name without activating its receiver. A second receiver may require another restart, which pauses conversations, managed memory and scheduled work. Verify the new account before approving the restart or choose **Finish later** to keep Jobber running.
 
-To return while Jobber runs, reopen setup and approve the live check. This can contact your external Hindsight service. Under **Finish a connection**, choose the account you want to revisit. You can go back to the list or choose **Finish later and continue**.
+Choose **Check live status again** to check a receiver. An existing pairing or direct chat needs no new link or message. The [Telegram start link](https://core.telegram.org/bots/features#deep-linking) appears only after you choose to pair a ready receiver. Cancelling the prompt ends setup and retires the link. Earlier saves remain. The [terminal checks](../tests/wizard-pty.py) cover blocked inputs, deferral and return. A real pairing and delivery need separate checks in the intended chat.
+
+To return while Jobber runs, reopen setup and approve the live check. This can contact your external Hindsight service. Under **Finish a connection**, choose the account you want to revisit. For a pending phone, choose **Set up this account**. You can go back to the list or choose **Finish later and continue**.
 
 - For [Telegram](telegram.md#set-up-a-local-bot), wait for the selected receiver and pair privately. For [Linq](linq.md#choose-your-direct-chat), check the line and direct chat separately. A paired or bound chat needs no repeat enrollment.
 - For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. For [Claude Code](mcp.md#private-claude-registration), setup can save the user registration and optional skill. Check effective access in the intended client. A caller needs a separate receiver to get updates.

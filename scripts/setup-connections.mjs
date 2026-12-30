@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
 import { home, launchShell, readSettingsFile } from './settings.mjs';
-import { choose, connectionSummary, say } from './setup-prompts.mjs';
+import { cancel, choose, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { assistantAccess, assistantGuide } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
@@ -11,7 +11,7 @@ import { visitClaude } from './claude-code.mjs';
 import { visitOrder } from './setup-channels.mjs';
 
 function repair(id) {
-  say('When ready to interrupt service, stop Jobber. Reopen setup, open Change settings, choose Repair a saved connection for ' + id + ', then rebuild and start.');
+  say('To change a saved receiver, open Change settings → Repair a saved connection for ' + id + '. Review any restart before proceeding.');
 }
 
 // A long poll can take 30 seconds. Only the existing poller consumes updates.
@@ -100,7 +100,7 @@ export function finished(item, live) {
     (line.destinationRef || line.listener?.destinationRef);
 }
 
-export async function guideConnections(result, check, remaining, { inputs, approvals, invited }) {
+export async function guideConnections(result, check, remaining, { inputs, approvals, invited, configurePhone }) {
   const access = assistantAccess();
   let id;
   // Show shared access once at registration, including after delayed startup.
@@ -109,7 +109,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     const accounts = result.connections.filter(item => item.channel !== 'terminal');
     if (!accounts.length) return result;
     if (remaining) {
-      const next = visitOrder(accounts).find(item => remaining.has(item.id) && !finished(item, result.live));
+      const next = visitOrder(accounts).find(item => remaining.has(item.id));
       if (!next) break;
       id = next.id;
     } else {
@@ -147,34 +147,65 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       for (const notice of assistantNotices) say(notice);
       needsAccessNotice = false;
     }
+    if (remaining && finished(item, result.live)) {
+      say(item.channel === 'telegram' ? '✓ Telegram is paired.' :
+        item.updates === false ? 'Linq updates are off.' : '✓ Linq direct chat saved. Check delivery separately.');
+      remaining.delete(id);
+      continue;
+    }
+    const pending = !assistant && item.conversation === 'setup needed';
     let registration;
-    if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
-    else if (item.channel === 'linq') await linqGuide(item, result.live);
-    else {
-      await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id), result.live, saved, access);
-      remaining?.delete(id);
-      id = undefined;
-      continue;
-    }
-    const actions = [['check', 'Check live status again']];
-    if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);
-    if (remaining) actions.push(['defer', 'Finish this connection later']);
-    else actions.push(['back', 'Back to connections']);
-    const action = await choose('Next for ' + id, actions);
-    if (action === 'defer' || action === 'back') {
-      remaining?.delete(id);
-      id = undefined;
-      continue;
-    }
-    if (action === 'pair') {
-      const { pairTelegram } = await import('./telegram-pair.mjs');
-      try { await pairTelegram(id, registration); }
-      catch (error) {
-        say(error instanceof TelegramIssue ? error.message : 'Pairing could not be confirmed. Check storage and live status before retrying.');
+    if (!pending || !remaining) {
+      if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
+      else if (item.channel === 'linq') await linqGuide(item, result.live);
+      else {
+        await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id), result.live, saved, access);
+        remaining?.delete(id);
+        id = undefined;
+        continue;
+      }
+      const actions = [['check', 'Check live status again']];
+      if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);
+      if (remaining) actions.push(['defer', 'Finish this connection later']);
+      else actions.push(['back', 'Back to connections']);
+      if (pending) actions.push(['setup', 'Set up this account']);
+      const action = await choose('Next for ' + id, actions);
+      if (action === 'pair') {
+        const { pairTelegram } = await import('./telegram-pair.mjs');
+        try { await pairTelegram(id, registration); }
+        catch (error) {
+          if (error === cancel) throw error;
+          say(error instanceof TelegramIssue ? error.message : 'Pairing could not be confirmed. Check storage and live status before retrying.');
+        }
+      }
+      if (action === 'defer' || action === 'back') {
+        remaining?.delete(id);
+        id = undefined;
+        continue;
+      }
+      if (action !== 'setup') {
+        result = check();
+        if (result.status !== 'ready') return result;
+        continue;
       }
     }
-    result = check();
-    if (result.status !== 'ready') return result;
+    const updated = await configurePhone(id);
+    if (!updated) {
+      remaining?.delete(id);
+      id = undefined;
+      continue;
+    }
+    if (updated.status !== 'ready') return updated;
+    if (updated.live.startedAt !== result.live.startedAt) {
+      if (!updated.heartbeatVerified) say('Check the heartbeat schedule with ' + ownerCommand(home, 'status'));
+      for (const earlier of result.connections.filter(row => finished(row, result.live))) {
+        const current = updated.connections.find(row => row.id === earlier.id);
+        if (!current || !finished(current, updated.live))
+          say(earlier.id + ' needs a live check after restart. Verify the receiver in status before relying on it.');
+        else say(connectionSummary(current));
+      }
+    }
+    result = updated;
   }
   say('Reopen setup and choose the live check to return without restarting.\n' + ownerCommand(home));
   return result;
