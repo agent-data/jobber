@@ -100,7 +100,7 @@ test('saving a chat key cannot displace an independent memory account on return'
   walkthrough(t, env, 'memory-conflict');
 });
 
-test('deferring a bot or its repair saves only the account name', t => {
+test('deferring a bot or its repair saves the preference without a credential', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with pg0 installed');
   const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python,
@@ -156,7 +156,7 @@ test('replacing an unsaved Linq line drops only its draft withdrawal', t => {
   assert.equal(initial.status, 0, initial.stderr);
   walkthrough(t, env, 'replace-draft-line');
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'))).connections,
-    [{ id: 'terminal', channel: 'terminal' }, { id: 'telegram', channel: 'telegram' }]);
+    [{ id: 'terminal', channel: 'terminal' }, { id: 'telegram', channel: 'telegram', deferred: true }]);
   assert.equal(existsSync(join(home, 'runtime.json')), false);
 });
 

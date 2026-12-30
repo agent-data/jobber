@@ -92,7 +92,9 @@ export function buildSettings(values) {
   // Eve's Hindsight adapter uses the service address and bank. A new
   // memory process consumes the saved generation settings at launch.
   const { provider, model, reasoning, ...hindsight } = values.hindsight;
-  const connections = values.connections?.filter(item => serviceConnection(item, values.linq));
+  // A postponed setup step cannot change receiver authority or force a restart.
+  const connections = values.connections?.filter(item => serviceConnection(item, values.linq))
+    .map(({ deferred, ...connection }) => connection);
   return { ...values, models: {}, hindsight, connections };
 }
 

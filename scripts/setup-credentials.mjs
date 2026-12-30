@@ -98,26 +98,39 @@ export function privateInputs() {
     }
     return { changed, fields };
   }
+  // Keep post-launch edits on the same guarded baseline as initial setup.
+  // Saving intent never replays a credential edit or reconfigures a receiver.
+  function updateConnection(id, edit) {
+    const index = baseline.connections?.findIndex(item => item.id === id);
+    const current = baseline.connections?.[index];
+    if (!current) throw new Error('The selected connection changed. Reopen setup before continuing.');
+    const next = edit(current);
+    if (isDeepStrictEqual(current, next)) return;
+    const candidate = { ...baseline, connections: baseline.connections.with(index, next) };
+    settings(candidate);
+    withSave(home, () => {
+      checkCurrent();
+      replacePrivate(configPath, JSON.stringify(candidate, null, 2) + '\n');
+      baseline = candidate;
+    });
+  }
   return {
     // Resolve sign-in against this writer's committed configuration. Check
     // again after any prompt, without holding a lock across owner input.
     committed: () => settings(baseline).values,
     verify: () => withSave(home, checkCurrent),
-    // A live connection visit has no outstanding draft. This guarded edit
-    // changes just the selected intent, even if authentication or skill
-    // installation later fails. It never replays earlier credential edits.
     assistant(id, expected, choice) {
-      const index = baseline.connections?.findIndex(item => item.id === id);
-      const current = baseline.connections?.[index];
-      if (!current || !isDeepStrictEqual(current.assistant, expected))
-        throw new Error('The selected assistant changed. Reopen setup before continuing.');
-      if (isDeepStrictEqual(expected, choice)) return;
-      const candidate = { ...baseline, connections: baseline.connections.with(index, { ...current, assistant: choice }) };
-      settings(candidate);
-      withSave(home, () => {
-        checkCurrent();
-        replacePrivate(configPath, JSON.stringify(candidate, null, 2) + '\n');
-        baseline = candidate;
+      updateConnection(id, current => {
+        if (!isDeepStrictEqual(current.assistant, expected))
+          throw new Error('The selected assistant changed. Reopen setup before continuing.');
+        return { ...current, assistant: choice };
+      });
+    },
+    deferPhone(id, deferred) {
+      updateConnection(id, current => {
+        if (deferred) return { ...current, deferred: true };
+        const { deferred: prior, ...connection } = current;
+        return connection;
       });
     },
     source: name => pending.has(name) ? 'entered' : credentialSource(name),

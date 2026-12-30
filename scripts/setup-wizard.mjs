@@ -81,7 +81,7 @@ function phoneSummary({ telegram, linq }, participant, updates) {
   return '@' + telegram.username + ' · ' + (telegram.mode === 'poll' ? 'Local polling' : 'HTTPS webhook') + ' · Check private pairing after startup';
 }
 
-async function showReview(review, { notificationPreferences: draft, deferredPhones, channel, checked, participants }) {
+async function showReview(review, { notificationPreferences: draft, channel, checked, participants }) {
   const { main, quick, deep } = review.models;
   function model(choice) {
     if (!choice) return 'Unavailable';
@@ -116,18 +116,18 @@ async function showReview(review, { notificationPreferences: draft, deferredPhon
   for (const item of review.connections) {
     let note;
     if (checked?.has(item.id)) note = phoneSummary(checked.get(item.id), participants?.get(item.id), item.updates);
-    else if (deferredPhones.has(item.id)) note = item.mode || item.listenerMode ? 'Keep saved connection · repair later' : 'Set up later';
+    else if (item.deferred && ['telegram', 'linq'].includes(item.channel)) note = item.mode || item.listenerMode ? 'Keep saved connection · repair later' : 'Set up later';
     else if (item.channel === 'terminal') note = 'Updates enabled for authenticated chats';
     else if (item.channel === 'telegram') {
       const mode = item.mode === 'poll' ? 'Local polling' : 'HTTPS webhook';
-      note = item.mode ? mode + ' · Check pairing after startup' : 'Set up later';
+      note = item.mode ? mode + ' · Check pairing after startup' : 'Setup pending';
     } else if (item.channel === 'linq') {
       note = item.conversation;
     } else note = 'Check registration in your assistant';
     say('Connection     ' + item.id + ' · ' + note + (item.updates === false ? ' · Updates off' : ''));
   }
   if (review.connections.some(item => item.conversation === 'setup needed' &&
-      !channel.includes(item.id) && !deferredPhones.has(item.id) && !review.repairing.includes(item.id)))
+      !channel.includes(item.id) && !item.deferred && !review.repairing.includes(item.id)))
     say('Use Change settings → Repair a saved connection to finish an earlier setup.');
   for (const item of review.destinations)
     say([item.connectionId, item.kind, item.destination_ref, item.delivery, item.next].filter(Boolean).join('  '));
@@ -184,7 +184,9 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   if (!view.terminalUpdates) say('Terminal chat available · updates off');
   for (const item of view.connections) if (item.channel !== 'terminal') {
     const checked = edits.checked?.get(item.id);
-    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) : item.conversation === 'setup needed' ? visiting.has(item.id) ? 'Next after startup' : 'Set up later' : item.conversation;
+    const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) :
+      item.deferred ? 'Set up later' : item.conversation !== 'setup needed' ? item.conversation :
+      visiting.has(item.id) ? 'Next after startup' : 'Setup pending';
     say('Connection     ' + item.id + ' · ' + summary + (item.updates === false ? ' · Updates off' : ''));
   }
   if (view.runtime === 'stopped' && view.connections.some(item =>
@@ -469,7 +471,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       ]);
       if (choice === 'later') {
         discardPhone(id);
-        say('The saved account and running services are unchanged.');
+        say('Finish setup later. The saved receiver and running services are unchanged.');
         return;
       }
       if (await confirmEndpoints(view)) break;

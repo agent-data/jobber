@@ -42,6 +42,7 @@ export function selectedConnections(saved, edits = {}) {
       validateAssistant(entry.channel, item.assistant);
       fields.push('assistant');
     }
+    if (['linq', 'telegram'].includes(entry.channel) && item.deferred === true) fields.push('deferred');
     if (entry.channel === 'linq' && item.updates === false) fields.push('updates');
     if (entry.channel === 'linq' && item.linq) {
       validateLinqConnection(item, [...selected.values()], saved.linq);
@@ -132,7 +133,10 @@ export function connectionChanges(saved, edits) {
       item.assistant = assistant;
     }
     const checked = edits.checked?.get(item.id);
-    if (checked) Object.assign(item, checked);
+    if (checked) {
+      Object.assign(item, checked);
+      if (checked.linq || checked.registration) delete item.deferred;
+    } else if (edits.deferredPhones?.has(item.id)) item.deferred = true;
   }
   const candidate = { ...saved, connections };
   delete candidate.setupChannel;
@@ -207,7 +211,7 @@ export function receiverCredentials(authority, eve, worker) {
 export function connectionReview(settings, runtime, retained) {
   const connections = settings.connections.map(connection => {
     const { id, channel, linq } = connection;
-    if (channel === 'telegram') return telegramReview(connection, runtime, retained?.has(id));
+    if (channel === 'telegram') return { ...telegramReview(connection, runtime, retained?.has(id)), deferred: connection.deferred };
     const choice = choices.find(item => item.channel === channel);
     if (channel === 'linq') {
       const config = linq ?? (id === 'linq' && settings.linq);
@@ -222,7 +226,7 @@ export function connectionReview(settings, runtime, retained) {
       const conversation = connected ? 'listener connected' : issue || listener && !listener.ready ? 'unavailable'
         : manual ? 'manual webhook, unverified' : config ? 'configured, unverified' : 'setup needed';
       if (connection.updates === false)
-        return { id, channel, conversation, delivery: 'off', updates: false,
+        return { id, channel, deferred: connection.deferred, conversation, delivery: 'off', updates: false,
           next: issue || 'Updates are off. Keep this connection for replies or restore updates in setup.',
           listenerMode: config ? (manual ? 'manual' : 'local') : undefined };
       const delivery = bound ? 'bound, unverified' : status?.deliveryIssue ? 'unavailable'
@@ -231,7 +235,7 @@ export function connectionReview(settings, runtime, retained) {
         : connected ? 'Send a message to check for a reply.' : manual ? 'Check the manual webhook and message delivery.'
         : listener ? 'Check the private Linq log. Stop Jobber before restarting.'
         : config ? 'Start Jobber and check the listener in status.' : choice.prerequisite);
-      return { id, channel, conversation, delivery, next, listenerMode: config ? (manual ? 'manual' : 'local') : undefined };
+      return { id, channel, deferred: connection.deferred, conversation, delivery, next, listenerMode: config ? (manual ? 'manual' : 'local') : undefined };
     }
     if (channel === 'mcp' || channel === 'a2a') {
       const url = callerUrl(channel, runtime);

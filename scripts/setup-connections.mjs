@@ -154,7 +154,9 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       for (const notice of assistantNotices) say(notice);
       needsAccessNotice = false;
     }
-    if (remaining && finished(item, result.live)) {
+    const complete = !assistant && finished(item, result.live);
+    if (complete && item.deferred) inputs.deferPhone(id, false);
+    if (remaining && complete) {
       say(item.channel === 'telegram' ? '✓ Telegram is paired.' :
         item.updates === false ? 'Linq updates are off.' : '✓ Linq direct chat saved. Check delivery separately.');
       remaining.delete(id);
@@ -174,8 +176,8 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       }
       const actions = [['check', 'Check live status again']];
       if (registration) actions.unshift(['pair', 'Pair a private chat with this bot']);
-      if (remaining) actions.push(['defer', 'Finish this connection later']);
-      else actions.push(['back', 'Back to connections']);
+      if (!remaining) actions.push(['back', 'Back to connections']);
+      if (!complete) actions.push(['defer', 'Finish this connection later']);
       if (pending) actions.push(['setup', 'Set up this account']);
       const action = await chooseExplicit(phoneHeading(id), actions);
       if (action === 'pair') {
@@ -186,6 +188,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
           say(error instanceof TelegramIssue ? error.message : 'Pairing could not be confirmed. Check storage and live status before retrying.');
         }
       }
+      if (action === 'defer') inputs.deferPhone(id, true);
       if (action === 'defer' || action === 'back') {
         remaining?.delete(id);
         id = undefined;
@@ -199,6 +202,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     }
     const updated = await configurePhone(id);
     if (!updated) {
+      inputs.deferPhone(id, true);
       remaining?.delete(id);
       id = undefined;
       continue;

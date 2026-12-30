@@ -269,7 +269,7 @@ if sys.argv[1:] == ["mixed-defer"]:
         settings = json.loads((home / "config.json").read_text())
         assert [item["id"] for item in settings["connections"]] == ["terminal"] + (["linq"] if index == 2 else []) + ["telegram", "mcp:claude"]
         assert settings["connections"][-1]["assistant"]["deferred"]
-        assert "telegram" not in settings["connections"][-2]
+        assert "telegram" not in settings["connections"][-2] and settings["connections"][-2]["deferred"]
         assert b"TELEGRAM" not in (home / ".env").read_bytes()
     home = Path(os.environ["JOBBER_HOME"]) / "profiles"
     _, shown = wizard(direct + search_key + [(optional, down * 3 + b" " + up + mark),
@@ -989,7 +989,7 @@ if sys.argv[1:] == ["deferred-telegram"]:
     assert b"Check the BotFather token" in result and b"t.me/BotFather" in result and b"/newbot" in result and b"/token" in result
     assert b"Jobber will check the bot and its webhook settings with Telegram." in result
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
-    assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram"}
+    assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram", "deferred": True}
     repair = [change, (b"Back to review", down * 4 + b"\r")]
     _, result = wizard(repair + [(b"Which connection", b"\r"), *bot, later], exit_code=0)
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()

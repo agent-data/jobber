@@ -267,9 +267,17 @@ export async function status(password, recorded = runtimeRecord()) {
   // Keep that failure, never substitute a newer saved phone or terminal grant.
   const launchedConnections = notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq });
   const connections = launchedConnections.filter(item => item.channel !== 'mcp' && item.channel !== 'a2a');
-  const activeIds = new Set(connections.map(item => item.id));
-  for (const item of resolved?.connections ?? [])
-    if (!serviceConnection(item, resolved.linq) && !activeIds.has(item.id)) connections.push(item);
+  const activeIds = new Map(connections.map((item, index) => [item.id, index]));
+  for (const item of resolved?.connections ?? []) {
+    const index = activeIds.get(item.id);
+    if (index === undefined) {
+      if (!serviceConnection(item, resolved.linq)) connections.push(item);
+    } else if (item.deferred) {
+      // Overlay setup intent only on the same launched receiver.
+      const { deferred, ...receiver } = item;
+      if (isDeepStrictEqual(receiver, connections[index])) connections[index] = item;
+    }
+  }
   const active = connectionStatus({ notifications, linq: notifications?.linq, connections },
     { ...receipt, state, receiverCredentials: launched });
   return { ...receipt, login, modelSettings, modelReadiness: readiness, memoryReadiness: memoryReadiness(saved, receipt.hindsight), state, ...active,
