@@ -22,7 +22,7 @@ import { providers, providerKeys } from '../models/native.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
-import { guideConnections } from './setup-connections.mjs';
+import { guideConnections, phoneHeading } from './setup-connections.mjs';
 import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, launchShell, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate } from './settings.mjs';
@@ -461,7 +461,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (view.downloads.length) say('Software to install before restart   ' + view.downloads.join(', '));
     const possible = restart || view.nextAction === 'save';
     if (!possible) say(view.next);
-    const choice = await choose('Next for ' + id, [
+    const choice = await choose(phoneHeading(id), [
       ...(possible ? [['apply', restart ? 'Save and restart Jobber' : 'Save and check this account']] : []),
       ['later', 'Finish later'],
     ]);

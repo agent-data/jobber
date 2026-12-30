@@ -56,14 +56,14 @@ async function linqGuide({ id, updates }, live) {
     return repair(id);
   }
   if (line.issue || line.deliveryIssue) say(line.issue ?? line.deliveryIssue);
-  if (line.destinationRef || line.listener?.destinationRef) {
-    say('Your direct chat is already bound. Check delivery there separately.');
-    return;
-  }
   if (line.issue || line.deliveryIssue) return repair(id);
   if (live.linqStatusIssue) return say(live.linqStatusIssue);
   if (!line.manual && !line.listener?.ready) {
     say('Wait for this listener to connect. Check its private log if it stays unavailable.');
+    return;
+  }
+  if (line.destinationRef || line.listener?.destinationRef) {
+    say('Your direct chat is already bound. Check delivery there separately.');
     return;
   }
   // Only this private prompt needs the number. Verify that the same launch
@@ -92,12 +92,18 @@ async function linqGuide({ id, updates }, live) {
 export function finished(item, live) {
   if (item.channel === 'telegram') {
     const bot = live.telegram?.find(receiver => receiver.id === item.id);
-    return bot?.paired && !bot.issue && !bot.pairingIssue;
+    return bot?.ready && bot.paired && !bot.issue && !bot.pairingIssue;
   }
   const line = live.linq?.[item.id];
-  if (item.updates === false) return line && !line.issue && (line.manual || line.listener?.ready);
-  return line && !line.issue && !line.deliveryIssue && !live.linqStatusIssue &&
+  if (!line || line.issue || live.linqStatusIssue || !(line.manual || line.listener?.ready)) return false;
+  if (item.updates === false) return true;
+  return !line.deliveryIssue &&
     (line.destinationRef || line.listener?.destinationRef);
+}
+
+export function phoneHeading(id) {
+  const [type, account] = id.split(':');
+  return 'Finish ' + (type === 'linq' ? 'Linq' : 'Telegram') + ' setup' + (account ? ' · ' + account : '');
 }
 
 export async function guideConnections(result, check, remaining, { inputs, approvals, invited, configurePhone }) {
@@ -169,7 +175,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       if (remaining) actions.push(['defer', 'Finish this connection later']);
       else actions.push(['back', 'Back to connections']);
       if (pending) actions.push(['setup', 'Set up this account']);
-      const action = await choose('Next for ' + id, actions);
+      const action = await choose(phoneHeading(id), actions);
       if (action === 'pair') {
         const { pairTelegram } = await import('./telegram-pair.mjs');
         try { await pairTelegram(id, registration); }
