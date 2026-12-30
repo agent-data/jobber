@@ -9,6 +9,7 @@ import { app, administration, evidence, tools, generatedFiles, identity, inspect
 import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
+import { receiverFiles } from './receiver.mjs';
 import { generatedChannels } from './channel-build.mjs';
 
 const base = join(homedir(), '.jobber');
@@ -205,8 +206,19 @@ function reviewApplication({ copy, full, values, runtime, data, keep, remove, re
 function reviewPrivateFiles({ full, standard, values, runtime, data, keep, remove }) {
   const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
     ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
-  for (const name of readdirSync(home))
+  const receivers = receiverFiles(home, values.notifications);
+  for (const name of readdirSync(home)) {
+    if (/^(claude-channel|mcp-events)(-[a-f0-9]{64})?\.json$/.test(name)) {
+      const path = join(home, name);
+      let matches = false;
+      try {
+        checkPrivate(path);
+        matches = receivers.has(path) && readFileSync(path, 'utf8') === receivers.get(path);
+      } catch { /* Preserve unreadable or unowned files. */ }
+      (matches ? data : keep).push({ path, label: matches ? 'Prepared receiver' : 'Unverified receiver' });
+    }
     if (/^(scheduler-worker\.\d+|telegram-[a-f0-9]+-[a-f0-9]{12})\.json$/.test(name)) files.push([name, 'Worker record']);
+  }
   for (const [name, label] of files) {
     const path = join(home, name);
     if (!inspect(path)) continue;

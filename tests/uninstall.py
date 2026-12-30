@@ -1,5 +1,8 @@
 """Inspect removal through the installed launchers on a disposable account."""
+import json
 import os
+import shutil
+from pathlib import Path
 import shlex
 import subprocess
 
@@ -221,6 +224,26 @@ def check_git_history(owner, app, shell, *, stash):
     print("Uninstall protected " + ("a stash." if stash else "a local commit even after returning to the downloaded revision."))
 
 
+def prepare_events(owner, app):
+    # Private, user-authored destination names. The public preparation
+    # command writes the real file, without starting or registering a host.
+    private = owner / ".jobber"
+    config = private / "config.json"
+    settings = json.loads(config.read_bytes())
+    settings["notifications"]["destination"] = {"kind": "mcp-events", "destinationId": "local-updates"}
+    settings["notifications"]["destinations"] = [{"kind": "mcp-events", "destinationId": "other-updates"}]
+    config.write_text(json.dumps(settings))
+    env = dict(HOME=str(owner), PATH=os.environ["PATH"], npm_config_offline="true", EVE_TELEMETRY_DISABLED="1")
+    result = subprocess.check_output([owner / ".local/bin/jobber", "setup", "--json"], cwd=owner, env=env)
+    selected = json.loads(result)["destinations"][1]["destination_ref"]
+    for args in [[], ["--", "--destination", selected]]:
+        subprocess.run(["npm", "run", "setup:events", *args], check=True, capture_output=True, env=env, cwd=app)
+    default = private / "mcp-events.json"
+    extra = private / ("mcp-events-" + selected.split(":")[1] + ".json")
+    assert default.is_file() and extra.is_file()
+    return default, extra
+
+
 def check_full(owner, app, install, options, terminal, env=None):
     """Exercise direct and interactive full removal against an installed copy."""
     home = owner / ".jobber"
@@ -231,8 +254,6 @@ def check_full(owner, app, install, options, terminal, env=None):
     files = [home / name for name in ("config.json", ".env", "installation", "installation-tools",
                                       "workspace/notification-preferences.md")]
     if env:
-        import json
-        from pathlib import Path
         status = json.loads(subprocess.check_output([launcher, "status"], cwd=owner, env=env))
         assert status["state"] == "ready" and status["dailyWakeUp"]["status"] == "active"
         pids = [status[name]["process"]["pid"] for name in ("eve", "scheduler", "hindsight", "postgres")]
@@ -246,6 +267,14 @@ def check_full(owner, app, install, options, terminal, env=None):
             catalog = app / ".eve/cache/model-catalog.json"
             saved[catalog] = catalog.read_bytes()
         assert all((app / name).is_dir() for name in (".output", ".jobber-build"))
+    else:
+        original, additional = prepare_events(owner, app)
+        copy = owner / "assistant" / "skill"
+        shutil.copytree(app / "skills/jobber", copy)
+        registration = Path(shutil.copy(original, copy.parent))
+        protected = {path: path.read_bytes() for path in (registration, copy / "SKILL.md")}
+        (home / "workspace/assistant").symlink_to(copy.parent)
+        files.extend([original, additional])
     assert all(path.is_file() for path in files)
     locks = {path: path.stat().st_ino for path in home.glob("*.lock")}
     assert (home / ".env").stat().st_size and locks
@@ -278,6 +307,10 @@ def check_full(owner, app, install, options, terminal, env=None):
         else:
             assert not (home / "hindsight/pg0/installation").exists()
         print("Four processes exited. Local conversations, logs, build settings and database were removed.")
+    else:
+        assert all(path.read_bytes() == before for path, before in protected.items())
+        assert "local-updates" not in result and "other-updates" not in result
+        print("Both generated Events commands were removed. An external copy and skill survived unchanged.")
     if downloaded and not (env and "JOBBER_TEST_CATALOG" in os.environ):
         assert not app.exists()
     else:

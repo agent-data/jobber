@@ -1,16 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { receiver } from './receiver.mjs';
 
 if(process.env.JOBBER_HOME==='')throw new Error('JOBBER_HOME must name a directory.');
 const home=resolve(process.env.JOBBER_HOME ?? join(homedir(),'.jobber'));
-const { destination, path } = receiver(home, 'mcp-events', 'mcp-events');
-const entry={command:process.execPath,args:[fileURLToPath(new URL('./events.mjs',import.meta.url)),
-  '--home',home,'--destination-id',destination.destinationId,
-  ...(destination.connectionId ? ['--connection', destination.connectionId] : [])]};
+const { path, entry } = receiver(home, 'mcp-events');
 if(existsSync(path)){
   if(!isDeepStrictEqual(JSON.parse(readFileSync(path,'utf8')),entry))
     throw new Error(`The existing ${path} selects different settings. Preserve and review it before replacement.`);
