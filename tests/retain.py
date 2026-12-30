@@ -49,7 +49,6 @@ def check_retained(owner, app, command, options, env, terminal, resume):
     assert "PostgreSQL" in output and str(launcher) + "' uninstall" in output
     print("Unavailable pg0 kept the live database, application, launcher, credentials and two unresolved checks.")
 
-
     output = uninstall(0)
     assert "Jobber stopped" in output and str(private) in output
     stopped = json.loads(record.read_bytes())
@@ -121,14 +120,30 @@ def check_download(owner, drive, command, options, shell, terminal):
     for flags in ("", "--full"):
         preview = shell(owner, "jobber uninstall --dry-run " + flags, path=path).stdout
         assert "Downloaded application" in preview and str(app) in preview
-    terminal(owner, "jobber uninstall", [(("Enter Review",), "\r"), (("Delete these files permanently?",), "y")],
-             PATH=path, code=0)
+    def approve(answer, code):
+        return terminal(owner, "jobber uninstall", [(("Enter Review",), "\r"),
+                        (("Delete these files permanently?",), answer)], PATH=path, code=code)
+
+    # The owner modifies a reviewed download before answering the final question.
+    note = app / ".env.local"
+
+    def change():
+        note.write_text("My own notes")
+        return "y"
+
+    assert "review" in approve(change, 1).lower()
+    assert note.read_text() == "My own notes" and launcher.exists()
+    note.unlink()
+    assert "Jobber removed" in approve("y", 0)
     assert not app.exists() and not launcher.exists() and config.read_bytes() == saved
     retained = record.read_bytes()
     assert str(private) in run([(choose, "2\r")]) and record.read_bytes() == retained
     offline = drive.rename(drive.with_suffix(".offline"))
     try:
         assert "Reconnect" in run([]) and not drive.exists()
+        drive.mkdir()
+        assert "Reconnect" in run([]) and not list(drive.iterdir())
+        drive.rmdir()
     finally:
         offline.rename(drive)
     failed = run([install], "ulimit -f 64; " + command, code=None)
@@ -136,6 +151,7 @@ def check_download(owner, drive, command, options, shell, terminal):
     assert record.read_bytes() == retained and not app.exists()
     returned = run([install, (("Memory service",), "\x1b")])
     assert "Install Jobber with saved data" in returned and str(private) in returned
+    assert subprocess.check_output(["git", "-C", app, "rev-parse", "HEAD"], text=True).strip() in returned
     assert launcher.exists() and app.exists() and config.read_bytes() == saved
     assert json.loads(shell(owner, "jobber status", path=path).stdout)["state"] == "stopped"
     print("Kept settings through cancellation, a missing drive, an interrupted transfer and a fresh download.")
