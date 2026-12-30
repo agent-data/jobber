@@ -379,7 +379,7 @@ def check_setup_order(output, *, managed):
     return output[position:]
 
 
-def check_first_chat(output):
+def check_first_chat(output, warnings):
     start, _, chat = output.partition("Jobber session ")
     start = check_setup_order(start, managed=True)
     order = ["Save and start Jobber", "Next   Open chat", "Building Jobber", "Local database ready",
@@ -392,7 +392,7 @@ def check_first_chat(output):
     assert "Check status" in start and " status" in start
     assert "Stop background work" in start and "This conversation can receive updates." in start
     assert "Tell Jobber" in start and "/exit" in start and "Open a new" not in start
-    assert "Open a new" in chat and "⚠" not in chat
+    assert "Open a new" in chat and chat.count("⚠") == warnings
 
 
 def managed_return(owner, app, command, steps, options, full):
@@ -435,7 +435,16 @@ def managed_return(owner, app, command, steps, options, full):
                           code=0, **options, **env)
         assert "local input" not in output and output.count("Checking agent-data access") == 1
         assert output.count("Jobber session ") == 1 and "No model input recorded" in output
-        check_first_chat(output)
+        warnings = 0
+        if full and "JOBBER_TEST_CATALOG" not in os.environ and "⚠" in output.split("Jobber session ", 1)[1]:
+            # An offline unseeded build can lack only the public model catalog.
+            # Seeding it would intentionally preserve an owner-modified .eve.
+            diagnostics = json.loads((app / ".eve/discovery/diagnostics.json").read_bytes())
+            assert diagnostics["summary"] == dict(errors=0, warnings=1)
+            assert [item["code"] for item in diagnostics["diagnostics"]] == ["compile/model-metadata-unavailable"]
+            warnings = 1
+            print("Unseeded build reported the unavailable public catalog.")
+        check_first_chat(output, warnings)
         assert "Build and start Jobber now?" not in output and "Open Terminal now?" not in output
         session = output.split("Jobber session ", 1)[1].split()[0]
         resume = next(line for line in reversed(output.splitlines()) if line.endswith("--session " + session))
@@ -443,7 +452,7 @@ def managed_return(owner, app, command, steps, options, full):
         resumed = terminal(owner, resume, [key("end a message", "/exit\r")], code=0,
                            PATH="/usr/bin:/bin:/usr/sbin:/sbin")
         assert "Jobber session " + session in resumed and "No model input recorded" in resumed
-        assert "⚠" not in resumed
+        assert resumed.count("⚠") == warnings
         print("Reached an idle chat and resumed the same session through the printed command.")
         check_running(owner, app, terminal, env)
         if full:
