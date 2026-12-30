@@ -8,6 +8,8 @@ export const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 // Only fixed command names and validated option values belong in these hints.
 const entry = process.env.JOBBER_ENTRY;
 export function command(operation, options = '', silent = false) {
+  // Only the launcher selects the installation for uninstall. See docs/terminal.md.
+  if (!entry && operation === 'uninstall') return ['./scripts/jobber', operation, options].filter(Boolean).join(' ');
   if (!entry) return 'npm run ' + (silent ? '--silent ' : '') + operation + (options ? ' -- ' + options : '');
   const prefix = entry === 'jobber' ? entry : quote(entry);
   return [prefix, operation === 'connect' ? '' : operation, options].filter(Boolean).join(' ');

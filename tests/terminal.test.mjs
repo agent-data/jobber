@@ -15,6 +15,7 @@ for (const flag of ['-h', '--help']) test('terminal ' + flag + ' lists lifecycle
   const result = run(flag);
   assert.match(result.stdout, /start +Start.*\n.*stop +Stop.*\n.*status +Check/);
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^\.\/scripts\/jobber uninstall +Review removal/m);
   assert.match(result.stdout, /fresh/);
   assert.match(result.stdout, /--session ID/);
   assert.match(result.stdout, /disconnect/);
