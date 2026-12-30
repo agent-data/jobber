@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
-import { home, runtimeRecord, receiptPath } from './runtime-record.mjs';
+import { app, administration, evidence, tools, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
 
@@ -38,7 +39,7 @@ function matchingLauncher(command) {
 // index refresh, inherited overrides, transports or configured filter commands.
 // https://git-scm.com/docs/git-status/2.39.0#_background_refresh
 function cleanDownload(revision, generated) {
-  const dir = join(app, '.git');
+  const dir = administration;
   if (!inspect(dir)?.isDirectory() || !inspect(join(dir, 'config'))?.isFile() ||
       ['commondir', 'worktrees', 'objects/info/alternates'].some(name => inspect(join(dir, name)))) return false;
   const git = (...args) => {
@@ -62,7 +63,7 @@ function cleanDownload(revision, generated) {
 }
 
 async function serviceReview(runtime) {
-  const login = loginManager(home);
+  const login = loginManager(home, { removal: true });
   const stop = [];
   if (!runtime || runtime.state === 'stopped') stop.push('No active Jobber services recorded.');
   else {
@@ -81,7 +82,7 @@ async function serviceReview(runtime) {
   }
   stop.push(login.installed ? 'Startup at login   ' + login.file :
     login.supported ? 'No startup at login' : 'Startup at login unavailable');
-  return stop;
+  return { login, stop };
 }
 
 // Private data may contain a separate checkout. Inspect directory entries
@@ -96,10 +97,49 @@ function containsOtherStorage(path, device) {
   return false;
 }
 
+function ownedDirectory(path, device, full) {
+  const info = inspect(path);
+  return info?.isDirectory() && realpathSync(path) === path && info.uid === BigInt(process.getuid()) &&
+    info.dev === device && !app.startsWith(path + sep) && app !== path &&
+    (!full || !containsOtherStorage(path, device));
+}
+
+// pg0 permits other named instances and a separate data directory. A
+// matching root alone never grants authority over either one.
+function managedInstance(runtime, path) {
+  const postgres = runtime?.postgres;
+  const data = join(path, 'data');
+  if (postgres?.instance !== 'jobber' || postgres.mode !== 'managed' || postgres.dataDirectory !== data ||
+      !inspect(data)?.isDirectory()) return false;
+  const instance = readOwnership(join(path, 'instance.json'));
+  const password = join(path, 'bootstrap.password');
+  checkPrivate(password);
+  return instance?.data_dir === data && instance.username === 'postgres' && instance.database === 'hindsight' &&
+    inspect(password)?.isFile() && instance.password === readFileSync(password, 'utf8');
+}
+
+async function signOutOption(values) {
+  const { hindsight } = values;
+  if (hindsight.mode !== 'managed' || !hindsight.provider) return {};
+  const uncertain = { signOutIssue: 'Hindsight sign-in unverified. Check the installed memory tools before removing them.' };
+  try {
+    const { readManagedGeneration } = await import('./managed-memory.mjs');
+    const info = readManagedGeneration(hindsight);
+    if (!info.chatgpt) return {};
+    if (info.version !== '1.3.1') return uncertain;
+    const { memoryGrantStatus } = await import('./setup-memory.mjs');
+    const { signedIn } = memoryGrantStatus(hindsight.python);
+    if (signedIn === null) return uncertain;
+    return signedIn ? { signOut: hindsight.python } : {};
+  } catch {
+    return hindsight.provider === 'chatgpt' ? uncertain : {};
+  }
+}
+
 export async function removalPlan({ full }) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
-  const stop = await serviceReview(runtime);
+  const { stop, login } = await serviceReview(runtime);
   const { readSettingsFile, previewSettings, defaults } = await import('./settings.mjs');
   const saved = readSettingsFile();
   const { values } = previewSettings(saved);
@@ -112,13 +152,15 @@ export async function removalPlan({ full }) {
   }
   const generated = generatedFiles();
   const verified = new Set();
+  if (generated.exclusive) verified.add(evidence);
   if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
     verified.add(packages);
   const native = inspect(eve)?.isDirectory() ? inspect(workflow) : undefined;
   const binding = native?.isSymbolicLink() && runtime?.workflowData === values.runtime.workflowData &&
     resolve(eve, readlinkSync(workflow)) === runtime.workflowData;
   if (native && !binding) {
-    const actual = native.isDirectory() && workflow === values.runtime.workflowData;
+    const actual = workflow === values.runtime.workflowData && runtime?.workflowData === workflow &&
+      generated.exclusive && ownedDirectory(workflow, inspect(app).dev, full);
     (actual ? data : keep).push({ path: workflow, label: actual ? 'Local conversations' : 'Unverified Workflow storage' });
   }
   for (const path of buildOutputs) {
@@ -126,14 +168,16 @@ export async function removalPlan({ full }) {
     if (generated.matches(path)) verified.add(path);
   }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
-  if (download && identity(inspect(app)) === download[2] && cleanDownload(download[1], verified))
+  if (download && identity(inspect(app)) === download[2] &&
+      generated.matches(administration) && cleanDownload(download[1], verified))
     remove.push({ path: app, label: 'Downloaded application' });
   else {
-    const reason = copy?.startsWith('checkout ') ? 'Existing checkout' :
+    const reason = generated.shared ? 'Shared application' : copy?.startsWith('checkout ') ? 'Existing checkout' :
       download ? 'Changed or shared download' : 'Unverified application';
     keep.push({ path: app, label: reason + ' (may contain private files)' });
     for (const path of verified)
-      remove.push({ path, label: path === packages ? 'Installed packages' : 'Generated build' });
+      remove.push({ path, label: path === packages ? 'Installed packages' :
+        path === evidence ? 'Generated file record' : 'Generated build' });
   }
   const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
     ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
@@ -147,8 +191,7 @@ export async function removalPlan({ full }) {
   }
   const stores = [[standard.workspace, values.workspace, 'Workspace'],
     [standard.runtime.workflowData, values.runtime.workflowData, 'Conversations'],
-    [standard.hindsight.pg0Home, values.hindsight.pg0Home, 'Local memory, schedules and pending updates'],
-    [standard.hindsight.cache, values.hindsight.cache, 'Local model files'],
+
     [join(home, 'logs'), null, 'Service logs'], [join(home, 'linq-listener'), null, 'Listener records']];
   const device = inspect(home).dev;
   for (const [path, selected, label] of stores) {
@@ -156,13 +199,37 @@ export async function removalPlan({ full }) {
       keep.push({ path: selected, label: label + ' (custom location)' });
     const info = inspect(path);
     if (!info) continue;
-    const owned = info.isDirectory() && realpathSync(path) === path && info.uid === BigInt(process.getuid()) &&
-      info.dev === device && (!selected || selected === path) && !app.startsWith(path + sep) && app !== path &&
-      (!full || !containsOtherStorage(path, device));
+    const owned = (!selected || selected === path) && ownedDirectory(path, device, full);
     (owned ? data : keep).push({ path, label: label + (owned ? '' : ' (unverified)') });
   }
+  const pg = standard.hindsight.pg0Home;
+  const instance = join(pg, 'instances/jobber');
+  const database = 'Local memory, schedules and pending updates';
+  if (values.hindsight.pg0Home !== pg) keep.push({ path: values.hindsight.pg0Home, label: database + ' (custom storage)' });
+  if (inspect(pg)) {
+    if (values.hindsight.pg0Home === pg && runtime?.postgres?.configuration?.pg0Home === pg &&
+        ownedDirectory(instance, device, full) && managedInstance(runtime, instance)) {
+      data.push({ path: instance, label: database });
+      if (readdirSync(join(pg, 'instances')).some(name => name !== 'jobber'))
+        keep.push({ path: join(pg, 'instances'), label: 'Other database instances' });
+    } else keep.push({ path: pg, label: 'Unverified local database storage' });
+  }
+  const { cache, python, pg0Installation } = values.hindsight;
+  if (inspect(cache) || cache !== standard.hindsight.cache)
+    keep.push({ path: cache, label: 'Hugging Face cache and shared credentials' });
+  if (python !== standard.hindsight.python) keep.push({ path: python, label: 'Existing Python' });
+  if (inspect(pg0Installation) || pg0Installation !== standard.hindsight.pg0Installation)
+    keep.push({ path: pg0Installation, label: 'Shared PostgreSQL installation' });
   if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
-  if (inspect(evidence)) remove.push({ path: evidence, label: 'Software record' });
+  const privateTools = generatedFiles(home);
+  for (const [name, label] of [['node', 'Private Node and npm'], ['uv', 'Private uv'], ['python', 'Private Python'],
+    ['hindsight/venv', 'Hindsight environment']]) {
+    const path = join(home, name);
+    if (!inspect(path)) continue;
+    if (privateTools.matches(path)) remove.push({ path, label });
+    else keep.push({ path, label: label + ' (unverified)' });
+  }
+  if (privateTools.exclusive) remove.push({ path: tools, label: 'Private software record' });
   for (const [label, override] of [['Hindsight sign-in', process.env.HINDSIGHT_API_LLM_CHATGPT_HOME],
     ['Codex home', process.env.CODEX_HOME]]) {
     if (!override) continue;
@@ -176,5 +243,23 @@ export async function removalPlan({ full }) {
       keep.push({ ...item, label: item.label + ' (contains protected files)' });
     }
   }
-  return { app, home, record, full, stop, remove, keep };
+  const roots = [app, home, record].map(path => identity(inspect(path)));
+  for (const item of remove) item.identity = identity(inspect(item.path));
+  return { app, home, record, roots, full, stop, remove, keep, runtime, login,
+    ...(full ? await signOutOption(values) : {}) };
+}
+
+// The service manager and worker replace their own receipts during shutdown.
+// Compare the approved scope again after those changes, before any deletion.
+export async function recheckRemoval(plan, { stopped = false } = {}) {
+  const next = await removalPlan(plan);
+  function reviewed(current) {
+    const { roots, remove, stop, runtime, signOut } = current;
+    return { roots, signOut, stop: stopped ? undefined : stop, start: stopped ? undefined : runtime?.startedAt,
+      remove: remove.map(item => stopped && [receiptPath, runtime?.scheduler?.receipt,
+        ...(runtime?.telegram ?? []).map(bot => bot.receipt)].includes(item.path) ? item.path : item) };
+  }
+  if (!isDeepStrictEqual(reviewed(plan), reviewed(next)))
+    throw new Error('The installation changed. Review uninstall again before removing files.');
+  return next;
 }
