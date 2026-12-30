@@ -102,6 +102,7 @@ test('an unsuccessful first login leaves setup pending and creates no credential
   assert.equal(existsSync(join(home, 'connection.json')), false);
   const manual = invoke('scripts/jobber.mjs', 'start');
   assert.equal(manual.status, 1);
-  assert.match(manual.stderr, /agent-data/);
+  assert.equal(manual.stdout, '');
+  assert.match(manual.stderr, /^Set the agent-data search key before starting Jobber\.\nnpm run setup\n$/);
   assert.equal(existsSync(join(home, 'connection.json')), false);
 });

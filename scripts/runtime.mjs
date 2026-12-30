@@ -353,9 +353,15 @@ Diagnostics:    ${command('status')}`);
 // Settings resolves the private file against this process's environment.
 // The manager and its child can have different environments. Neither check
 // makes an account request. See docs/storage.md#review-and-resume-setup.
-function requireSearchKey() {
-  if (!process.env.AGENT_DATA_API_KEY?.trim())
-    throw new Error('Set the agent-data search key before starting Jobber. Run ' + command('setup') + '.');
+function startupInputsReady(foreground) {
+  const configured = existsSync(modelSettingsPath());
+  if (configured && process.env.AGENT_DATA_API_KEY?.trim()) return true;
+  const reason = configured ? 'Set the agent-data search key before starting Jobber.' : 'Finish setup before starting Jobber.';
+  // The login service records this failure. The CLI needs a usable last line.
+  if (foreground) throw new Error(reason);
+  console.error(reason + '\n' + command('setup'));
+  process.exitCode = 1;
+  return false;
 }
 
 async function start(appRoot, previous, foreground) {
@@ -379,9 +385,9 @@ async function start(appRoot, previous, foreground) {
       throw new Error('The foreground service is already starting. Check status before retrying.');
     }
   }
-  requireSearchKey();
+  if (!startupInputsReady(foreground)) return;
   if (previous && previous.state !== 'stopped') await stop(appRoot, { recovering: true });
-  if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
+  if (!existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
     if (foreground) throw new Error('Finish setup before starting the login service.');
     console.error('Finish setup before starting Jobber.\n' + command('setup'));
     process.exitCode = 1;
@@ -836,7 +842,7 @@ export async function serve(appRoot) {
 // still has to prove actual launch and health under its own environment.
 async function registrationReady(appRoot) {
   verifyEvePatch(appRoot);
-  if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json')))
+  if (!existsSync(join(appRoot, '.output', 'jobber-config.json')))
     throw new Error('Finish setup and build Jobber before enabling startup at login.');
   const { pendingBuild, config } = buildState(appRoot);
   if (pendingBuild) throw new Error('Build the reviewed settings before enabling startup at login.');
@@ -973,7 +979,7 @@ export async function operate(operation, appRoot) {
   const startAtLogin = saved.login;
   const register = operation === 'start' && (managed ? !ownedProcess(managed) :
     (!current || current.state === 'stopped') && startAtLogin);
-  if (register) requireSearchKey();
+  if (register && !startupInputsReady()) return;
   if (register || managed && operation !== 'start' || startAtLogin && operation === 'stop') {
     const manager = loginManager(home);
     if (!manager.supported) throw new Error('Login service unavailable. ' + manager.reason + ' Reopen setup to choose manual startup.');
