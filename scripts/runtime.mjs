@@ -23,7 +23,7 @@ import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
 import { linqUpdateConnections } from '../notifications/destination.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
-import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
+import { confirmLinqRemoval, ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 
 const credentialPath = join(home, 'connection.json');
@@ -563,16 +563,22 @@ async function stopEve(receipt) {
   await availablePort(Number(new URL(eve.url).port), 'Eve');
 }
 
-async function stop(appRoot, { recovering = false } = {}) {
-  if (!existsSync(receiptPath)) { console.log('Jobber is stopped.'); return; }
-  const receipt = runtimeRecord();
+async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), removing = false } = {}) {
+  if (!receipt) { console.log('Jobber is stopped.'); return; }
   if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(appRoot))
     throw new Error('This runtime belongs to another installation. Check the recorded home and application. No signal sent.');
   const retryCleanup = receipt.state === 'stopped';
-  if (retryCleanup && !ownedListeners(receipt).some(item => !item.removal)) { console.log('Jobber is stopped.'); return; }
+  const pending = ownedListeners(receipt).filter(item => !item.removal);
+  if (retryCleanup && !pending.length) {
+    if (!removing) console.log('Jobber is stopped.');
+    return;
+  }
   delete receipt.startingProcess;
   const shutdownErrors = [];
-  receipt.shutdownErrors = [];
+  // A listener-only retry cannot establish anything about an earlier
+  // scheduler or storage failure. Preserve that evidence for uninstall.
+  receipt.shutdownErrors = retryCleanup ? (receipt.shutdownErrors ?? []).filter(
+    error => !pending.some(item => error.stage === 'Linq shutdown ' + item.id)) : [];
   function recordError(stage, error) {
     shutdownErrors.push(error);
     receipt.shutdownErrors.push({ stage, name: error.name, message: error.message, code: error.code, stack: error.stack });
@@ -581,7 +587,7 @@ async function stop(appRoot, { recovering = false } = {}) {
     await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError);
     saveReceipt(receipt);
     if (shutdownErrors.length) throw shutdownErrors[0];
-    console.log('Jobber is stopped. Linq cleanup verified.');
+    if (!removing) console.log('Jobber is stopped. Linq cleanup verified.');
     return;
   }
   // Stop long polling before Eve or PostgreSQL. Preserve ownership on timeout.
@@ -628,17 +634,20 @@ async function stop(appRoot, { recovering = false } = {}) {
   catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
   if (memoryClosed) try {
     const recorded = receipt.postgres ?? receipt.hindsight.database;
-    if (recorded || receipt.hindsight.mode === 'managed') {
+    if (recorded || receipt.hindsight.mode === 'managed' || removing && receipt.hindsight.configuration) {
       // Older receipts stored storage under memory; use them without rewriting history.
       const storage = recorded?.configuration ?? { ...storageSettings({ hindsight: receipt.hindsight.configuration }),
         ...(recorded?.nativeBinary ? { nativeBinary: recorded.nativeBinary } : {}) };
-      const database = databaseProcess(databaseOperation(storage, 'info'));
+      const info = databaseOperation(storage, 'info');
+      if (removing && !recorded) verifyUnrecordedStorage(storage, info);
+      const database = databaseProcess(info);
       if (!database.running && recorded?.process && ownedProcess(recorded.process))
         throw new Error('The recorded PostgreSQL process is still running. Restore healthy storage before stopping it.');
       if (database.running) {
         if (!recorded?.process) throw new Error(`Owned consumers exited but pg0 remains running at ${database.dataDirectory}. Its start was not fully recorded; inspect the runtime receipt before stopping this instance manually.`);
         if (database.process.pid !== recorded.process.pid || !ownedProcess(recorded.process)) throw new Error('The named database has changed process ownership; no stop was sent.');
-        databaseOperation(storage, 'stop');
+        const stopped = databaseOperation(storage, 'stop');
+        if (stopped.running) throw new Error('PostgreSQL still reports running. Check status before retrying.');
         const deadline = performance.now() + 90_000;
         while (ownedProcess(database.process)) {
           if (performance.now() >= deadline) throw new Error('PostgreSQL did not stop. Check the data directory and repeat stop.');
@@ -656,7 +665,7 @@ async function stop(appRoot, { recovering = false } = {}) {
   catch (error) { recordError('shutdown receipt', error); }
   if (shutdownErrors.length === 1) throw shutdownErrors[0];
   if (shutdownErrors.length > 1) throw new AggregateError(shutdownErrors, 'Jobber shutdown reported multiple failures. Inspect the retained shutdownErrors and service logs.');
-  if (!recovering) console.log('Jobber stopped. Saved state is preserved.');
+  if (!recovering && !removing) console.log('Jobber stopped. Saved state is preserved.');
 }
 export function lockRuntime() {
   // A still-running previous version may own the old operation receipt.
@@ -858,6 +867,77 @@ async function registrationReady(appRoot) {
     throw new Error('Finish preparing storage and memory before enabling startup at login.');
 }
 
+// The foreground needs runtime.lock to perform its own shutdown. Wait for
+// that process before taking the lock for survivor cleanup.
+async function stopForeground(current, manager) {
+  const owner = current?.foreground && current.state !== 'stopped' && ownedProcess(current.foreground);
+  manager.stop(owner?.pid);
+  if (owner) return waitForService(() => !ownedProcess(current.foreground), 'shutdown', 610_000);
+}
+
+// A start can be interrupted after pg0 launches but before its ownership
+// record is published. Even external memory uses local scheduler storage.
+export class ShutdownIssue extends Error {}
+
+function verifyUnrecordedStorage(storage, info = databaseOperation(storage, 'info')) {
+  if (info.running || postmaster(info.dataDirectory ?? join(storage.pg0Home, 'instances/jobber/data')))
+    throw new ShutdownIssue('A PostgreSQL process has no verified Jobber owner. Inspect the pg0 instance before retrying. No database stop was sent.');
+}
+
+// Uninstall holds activation.lock through file removal. Leave the runtime
+// reservation with the caller until the matching registration is retired.
+export async function stopForRemoval({ app, runtime, login }) {
+  const managed = runtime?.foreground && runtime.state !== 'stopped';
+  if (!login.supported && (managed || readSettingsFile().login))
+    throw new ShutdownIssue('Cannot verify startup at login. Return to the original user session and check the login service.');
+  const foreground = login.supported && (login.installed || managed)
+    ? await stopForeground(runtime, login) : undefined;
+  const release = lockRuntime();
+  try {
+    const receipt = runtimeRecord();
+    if (receipt?.startedAt !== runtime?.startedAt || Boolean(receipt) !== Boolean(runtime))
+      throw new Error('Jobber changed while stopping.');
+    if (!receipt && existsSync(credentialPath))
+      throw new ShutdownIssue('Restore the matching runtime record before removing Jobber.');
+    // A foreground stop already attempted remote cleanup. A new attempt
+    // requires a new approval, even when the local processes have exited.
+    if (receipt && !foreground) {
+      try { await stop(app, { receipt, removing: true }); }
+      catch (error) {
+        if (receipt.state !== 'stopped' || !receipt.shutdownErrors?.length) throw error;
+      }
+    }
+    if (receipt) {
+      const { scheduler, postgres, shutdownErrors = [] } = receipt;
+      const pending = ownedListeners(receipt).filter(item => !item.removal);
+      if (receipt.state === 'stopped' && scheduler && (scheduler.lifecycle?.state !== 'closed' ||
+          scheduler.lifecycle.pid !== scheduler.process.pid || !(scheduler.lifecycle.at >= scheduler.startedAt) ||
+          scheduler.connectionsRemaining !== 0 || shutdownErrors.some(error => error.stage.startsWith('scheduler '))))
+        throw new ShutdownIssue('Scheduler shutdown or zero connections could not be verified. Check the private scheduler and database logs.\n' +
+          'After fixing the cause, a new approved start and clean stop can establish closure. Starting can resume paid work and deliveries.');
+      if (receipt.state !== 'stopped' || postgres && postgres.running !== false ||
+          shutdownErrors.some(error => !pending.some(item => item.cleanupPending && error.stage === 'Linq shutdown ' + item.id)))
+        throw new Error('Shutdown remains unverified.');
+      if (runtime.state === 'stopped' || foreground) {
+        // A previous process recorded the shutdown. Check for survivors
+        // before relying on its evidence, without signaling an old PID.
+        for (const service of [receipt.scheduler, receipt.eve, receipt.hindsight,
+          ...(receipt.telegram ?? []), ...ownedListeners(receipt)]) {
+          if (service?.process && groupMembers(service.process).length)
+            throw new Error('A recorded service group is still present.');
+        }
+        const database = postgres ?? receipt.hindsight?.database;
+        if (!database && receipt.hindsight?.configuration)
+          verifyUnrecordedStorage(storageSettings(receipt));
+        if (postmaster(database?.dataDirectory))
+          throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
+      }
+    }
+    const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt) : false;
+    return { release, remotePending };
+  } catch (error) { release(); throw error; }
+}
+
 async function managedOperation(operation, appRoot, current, manager) {
   if (operation === 'start') {
     if (!manager.installed || !manager.loaded) await registrationReady(appRoot);
@@ -894,14 +974,9 @@ async function managedOperation(operation, appRoot, current, manager) {
     return;
   }
   if (operation === 'stop') {
-    const owner = current?.foreground && current.state !== 'stopped' && ownedProcess(current.foreground);
-    manager.stop(owner?.pid);
-    if (owner) {
-      await waitForService(() => !ownedProcess(current.foreground), 'shutdown', 610_000);
-      const closed = runtimeRecord();
-      if (closed.startedAt !== current.startedAt || closed.shutdownErrors?.length)
-        throw new Error('Cannot verify shutdown. Inspect the private service logs before replacing credentials.');
-    }
+    const owner = await stopForeground(current, manager);
+    if (owner && (owner.startedAt !== current.startedAt || owner.shutdownErrors?.length))
+      throw new Error('Cannot verify shutdown. Inspect the private service logs before replacing credentials.');
     const release = lockRuntime();
     try { await stop(appRoot, { recovering: !owner }); } finally { release(); }
     return;

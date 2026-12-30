@@ -13,7 +13,7 @@ if [[ $1 == --help || $1 == -h ]]; then
 fi
 unset CDPATH
 umask 077
-previous= saved= state= commit= download= acquisition=- launcher=-
+previous= saved= state= commit= download= acquisition=- launcher=- retained_revision=
 [[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
 section() {
@@ -78,7 +78,9 @@ inspect_target() {
     [[ $dir != "$app" && $dir != "$app/"* ]] || stop 'Keep the private home outside the application directory.'
   done
   download=
-  if [[ -n $commit && ! -e $app && ! -L $app && ( -z $state || $state == downloading* ) ]]; then
+  if [[ $state == retained-* && $acquisition == "download "* ]]; then
+    download=yes
+  elif [[ -n $commit && ! -e $app && ! -L $app && ( -z $state || $state == downloading* ) ]]; then
     if [[ -e $home/config.json || -e $home/.env || -d $home/workflow ]]; then
       stop 'Jobber already has private files. Run bash setup.sh in your existing Jobber folder.'
     fi
@@ -126,6 +128,21 @@ review_install() {
     else
       echo 'Jobber will run its package scripts if needed.' >&2
     fi
+    if [[ $state == retained-* ]]; then
+      if [[ $retained_revision =~ ^[a-f0-9]{40}$ ]]; then
+        printf 'Previous installation   %s\n' "$retained_revision" >&2
+        if [[ $download == yes && $retained_revision != "$commit" ]]; then
+          echo 'This download is a different revision. Changing Eve versions can prevent session resume.' >&2
+        fi
+      fi
+      printf '\n  1  Install Jobber with saved data\n  2  Cancel\n' >&2
+      read_choice
+      case $choice in
+        1) return ;;
+        2) stop 'Setup cancelled.' ;;
+        *) continue ;;
+      esac
+    fi
     printf '\n  1  Install\n' >&2
     if [[ -n $action ]]; then
       printf '  2  %s\n  3  Cancel\n' "$action" >&2
@@ -170,6 +187,43 @@ identity() {
   esac
 }
 
+# Mirror scripts/login.mjs before private Node is available. Use the device
+# fallback only when the original host could not supply a volume UUID.
+retained_identity() {
+  local pair device uuid
+  pair=$(identity "$1") || return 1
+  if [[ $2 =~ ^[0-9]+:[0-9]+$ ]]; then
+    [[ $pair == "$2" ]]
+    return
+  fi
+  case $OSTYPE in
+    darwin*)
+      device=$(/bin/df -P "$1") || return 1
+      device=${device##*$'\n'}
+      uuid=$(/usr/sbin/diskutil info -plist "${device%% *}" | /usr/bin/plutil -extract VolumeUUID raw -o - -) || return 1 ;;
+    *) uuid=$(/usr/bin/findmnt --noheadings --raw --output UUID --target "$1") || return 1 ;;
+  esac
+  [[ -n $uuid && $uuid:${pair#*:} == "$2" ]]
+}
+
+# Only a completed keep-data removal can permit an absent application
+# beside existing private data. Never recreate a missing drive or checkout.
+check_retained() {
+  local source="$previous"
+  if [[ $acquisition == "download "* ]]; then
+    source=$(dirname -- "$previous")
+    [[ -n $commit && ! -e $previous && ! -L $previous ]] ||
+      stop "Check $previous and use the original download command to reinstall."
+  elif [[ $acquisition != "checkout "* ]]; then
+    stop "Check the retained installation record in $record."
+  fi
+  [[ $home == "$saved" && $app == "$previous" && -d $home && -d $source &&
+     $(folder "$source") == "$source" && $(identity "$record") == "$reviewed" ]] &&
+     retained_identity "$source" "${acquisition#* }" && retained_identity "$home" "$launcher" ||
+    stop "Reconnect the original drive and check $previous and $saved before reinstalling." \
+         "If either identity changed, inspect $record before any manual changes."
+}
+
 install() {
   local staged
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
@@ -210,9 +264,10 @@ if [[ -e $record || -L $record ]]; then
   [[ -f $record && -O $record && ! -L $record ]] &&
     { IFS= read -r previous && IFS= read -r saved && IFS= read -r state &&
       { IFS= read -r acquisition || acquisition=-; } &&
-      { IFS= read -r launcher || launcher=-; }
+      { IFS= read -r launcher || launcher=-; } &&
+      { IFS= read -r retained_revision || retained_revision=; }
     } < "$record" &&
-    [[ $previous == /* && $saved == /* && $state =~ ^(installed|downloading|(downloading|preparing)-(add|skip))$ ]] ||
+    [[ $previous == /* && $saved == /* && $state =~ ^(installed|downloading|(downloading|preparing|retained)-(add|skip))$ ]] ||
     stop "Check the installation paths in $record before retrying."
 fi
 if [[ $1 == --jobber ]]; then
@@ -263,6 +318,11 @@ if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
 else
   app=$(cd -P -- "$(dirname -- "$0")" && pwd)
 fi
+if [[ $state == retained-* ]]; then
+  check_private "$record" file
+  reviewed=$(identity "$record")
+  check_retained
+fi
 inspect_target
 
 # Inspect the owner's PATH before changing directories or selecting private tools.
@@ -312,6 +372,10 @@ else
   echo >&2
   install_approved=yes
   # Recheck after the prompt. Never recreate a missing parent on another drive.
+  if [[ $state == retained-* ]]; then
+    check_retained
+    launcher=-
+  fi
   for dir in "$base" "$home"; do
     if [[ -d $dir ]]; then
       check_private "$dir"
@@ -327,9 +391,10 @@ else
   if [[ $offer == add ]]; then intent=add; fi
   if [[ $download == yes ]]; then
     acquisition=-
-    remember "downloading-$intent"
+    # Keep the confirmed return path intact if the transfer fails.
+    if [[ $state != retained-* ]]; then remember "downloading-$intent"; fi
     install
-  elif [[ $app != "$previous" || $state == downloading* ]]; then
+  elif [[ $app != "$previous" || $state == downloading* || $state == retained-* ]]; then
     # This includes an existing checkout selected through the download
     # command. A failed transfer never claims a copy placed there later.
     revision=-

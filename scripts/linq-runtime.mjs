@@ -7,7 +7,7 @@ import { LinqSoftwareError } from './optional-software.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { managedEnrollment } from './linq-setup.mjs';
 import { bindLinqSetup } from './linq-enrollment.mjs';
-import { listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
+import { confirmListenerAbsence, listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
 
 // Keep private subscription ownership even across removal or a stopped runtime.
 // The preview stored only one listener and kept its line in the authority.
@@ -15,6 +15,36 @@ export function ownedListeners(receipt) {
   if (receipt?.linqListeners) return receipt.linqListeners;
   if (!receipt?.listener) return [];
   return [Object.assign(receipt.listener, { id: 'linq', line: receipt.notifications?.linq?.line })];
+}
+
+// An older stop could report removal for an HTTP 404 without an API
+// code. Require positive evidence before retiring the original key.
+export function needsRemovalCheck(item) {
+  return !['target_absent', 'not_registered'].includes(item.removal) &&
+    !(item.removal === 'removed' && ['2010', 'account-list'].includes(item.removalProof));
+}
+
+// A foreground stop can finish with a bare 404 and exit. Confirm only
+// ambiguous observations, once per account, after local shutdown.
+export async function confirmLinqRemoval(receipt, save) {
+  const accounts = new Map();
+  const listeners = ownedListeners(receipt);
+  const ambiguous = listeners.filter(item => needsRemovalCheck(item) &&
+    (item.removal === 'removed' || item.ambiguousNotFound));
+  if (ambiguous.length) {
+    await Promise.all(ambiguous.map(async item => {
+      try { await confirmListenerAbsence(item, accounts); }
+      catch { return; }
+      item.removal = 'removed';
+      item.removalProof = 'account-list';
+      delete item.cleanupPending;
+      delete item.ambiguousNotFound;
+    }));
+    receipt.shutdownErrors = (receipt.shutdownErrors ?? []).filter(error =>
+      !ambiguous.some(item => item.removalProof && error.stage === 'Linq shutdown ' + item.id));
+    save(receipt);
+  }
+  return !listeners.some(needsRemovalCheck);
 }
 
 export function publicLinqStatus(receipt) {

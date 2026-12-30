@@ -104,6 +104,7 @@ export function listenerStopFailed(listener) {
 // creation receipt followed by same-key 404 is the removal check. See docs/linq.md.
 export async function verifyListenerRemoval(listener, line) {
   try {
+    delete listener.ambiguousNotFound;
     const outcome = await checkRemoval(listener, line);
     recordEvent(listener.log, listener.process.pid, outcome);
     return outcome;
@@ -146,7 +147,16 @@ async function checkRemoval(listener, line = listener.line) {
   async function retrieve() {
     try { return await subscriptions.retrieve(saved.id, options); }
     catch (error) {
-      if (error.status === 404 && (error.code === 2010 || error.code === undefined)) return null;
+      if (error.status === 404 && error.code === 2010) {
+        listener.removalProof = '2010';
+        return null;
+      }
+      // Preserve the original stop result. Uninstall additionally checks
+      // the account list for a missing code or the ambiguous GET example.
+      if (error.status === 404 && (error.code === undefined || error.code === 2001)) {
+        listener.ambiguousNotFound = true;
+        if (error.code === undefined) return null;
+      }
       recordEvent(listener.log, listener.process.pid, 'retrieve_failed', error.status);
       throw new Error('Cannot verify Linq removal' + (error.status ? ' (HTTP ' + error.status + ')' : '') +
         `. Check the connection and run ${command('stop')} again.`);
@@ -166,4 +176,19 @@ async function checkRemoval(listener, line = listener.line) {
   if (await retrieve()) throw new Error('The owned Linq subscription remains' + (failure ? ' (' + failure + ')' : '') +
     `. Verify the registration and run ${command('stop')} again.`);
   return 'removed';
+}
+
+// Only the exact subscription ID can settle an ambiguous or older 404.
+// The account list includes inactive entries. Never delete from this read.
+export async function confirmListenerAbsence(listener, accounts) {
+  const saved = lifecycle(listener)?.subscription;
+  if (!saved?.id || !saved.target?.startsWith('https://webhook.linqapp.com/relay/'))
+    throw new Error('Cannot verify the original managed subscription.');
+  const subscriptions = subscriptionClient(listener);
+  const key = listener.keyHash ?? listener.keyName;
+  if (!accounts.has(key)) accounts.set(key, subscriptions.list({ maxRetries: 0, timeout: 15_000 }));
+  const result = await accounts.get(key);
+  if (!result.subscriptions.every(item => item.id && item.id !== saved.id && item.target_url !== saved.target))
+    throw new Error('The original subscription or target is still listed.');
+  recordEvent(listener.log, listener.process.pid, 'absence_confirmed');
 }
