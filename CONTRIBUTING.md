@@ -43,7 +43,7 @@ Use a separate disposable checkout and home with [managed Hindsight](docs/manage
 
 Use a clean shell with the installed `JOBBER_HINDSIGHT_PYTHON`, `HINDSIGHT_API_LLM_PROVIDER=none`, `HF_HUB_OFFLINE=1`, `EVE_TELEMETRY_DISABLED=1`, the cached asset paths and your private `JOBBER_HOME`. Set `MODEL_ID` to an exact supported OpenAI ID. For the terminal alone, run the model-only setup above, build, then run `npm run test:operation`. Keep memory in managed mode for this check.
 
-To test additional named callers, use these local setup inputs only in that isolated shell. Restrict network access during setup and build. The input strings apply to that single command. Verify `npm run config` shows no provider credentials before starting.
+To test the manual handoff for additional MCP and A2A connection IDs, use these local setup inputs only in that isolated shell. Restrict network access during setup and build. The input strings apply to that single command. Verify `npm run config` shows no provider credentials before starting.
 
 ```sh
 OPENAI_API_KEY='local input' AGENT_DATA_API_KEY='local input' \
@@ -59,7 +59,7 @@ After a `prepared` result, successful build and credential check, compare the ex
 JOBBER_TEST_CONNECTIONS=terminal,mcp:home,mcp:work,a2a:first npm run test:operation
 ```
 
-The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per selected protocol on each launch. The test also opens setup through a pseudo-terminal. It defers the named clients, checks that returning and redirected setup leave conversations alone, opens one idle session and exits without a prompt. It checks the client instructions on return, compares registered destinations and verifies heartbeat identity, session resume and shutdown. To exercise an unfinished bot, include `--channel telegram:later` without a token or receiving mode in the preparation command, then add `,telegram:later` to the expected list. Keep all phone accounts unconfigured. To check removal, use the local setup inputs with `--json --remove mcp:work --apply`, rebuild and repeat with the remaining IDs. Check `npm run status` afterward and stop any services still running in this home. No host registration, answer or update delivery is exercised.
+The [live discovery check](docs/mcp.md#verify-local-behavior) runs once per selected protocol on each launch. The test also opens setup through a pseudo-terminal. These [structured selections](skills/jobber-setup/references/local-setup.md#create-personal-configuration) leave the client unspecified. The check defers the clients, checks that returning and redirected setup leave conversations alone, opens one idle session and exits without a prompt. It checks the client instructions on return, compares registered destinations and verifies heartbeat identity, session resume and shutdown. To exercise an unfinished bot, include `--channel telegram:later` without a token or receiving mode in the preparation command, then add `,telegram:later` to the expected list. Keep all phone accounts unconfigured. To check removal, use the local setup inputs with `--json --remove mcp:work --apply` and repeat with the remaining IDs. Check `npm run status` afterward and stop any services still running in this home. An [assistant selection alone](docs/mcp.md#setup-and-running-services) does not require a rebuild. No host registration, answer or update delivery is exercised.
 
 ## Send a focused change
 

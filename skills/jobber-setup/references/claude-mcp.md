@@ -47,7 +47,7 @@ Then register the current connection again. Use removal only when replacement is
 
 ## 3. Make the caller skill available
 
-Keep the complete `skills/jobber/` folder, including its references. Choose the client's personal skill directory. With Claude's default configuration, that directory is `~/.claude/skills/`. If your environment sets `CLAUDE_CONFIG_DIR`, use its `skills/` directory.
+Skip this step for a connection without a skill. If registration succeeded but the requested skill is missing, [resume Claude Code setup](../../../docs/mcp.md#private-claude-registration) to add it alone. For manual installation, keep the complete `skills/jobber/` folder including its references. Choose the client's personal skill directory. With Claude's default configuration, that directory is `~/.claude/skills/`. If your environment sets `CLAUDE_CONFIG_DIR`, use its `skills/` directory.
 
 Inspect the destination before creating or replacing anything. For a new destination, these commands link the maintained skill from the current application:
 
@@ -66,7 +66,7 @@ The `jobber` description enables relevant natural-language invocation. `/jobber`
 
 When the user authorizes the client check, open a fresh Claude Code session. Use `/mcp` to inspect the Jobber connection and discovered tools. Check for `agent_start`, `agent_send`, `agent_get`, `agent_update`, and `agent_cancel`. Claude can prefix their displayed names.
 
-Use `/skills` to check that `jobber` is available. Use `/reload-skills` after a local skill change if needed. Availability alone does not establish that Claude followed the skill.
+If requested, use `/skills` to check that `jobber` is available. Use `/reload-skills` after a local skill change if needed. Availability alone does not establish that Claude followed the skill.
 
 Before a live conversation, check the authorized task and any model or data cost. Both Claude and Jobber can incur provider charges. Then use an explicit request such as:
 

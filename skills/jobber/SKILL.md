@@ -5,7 +5,7 @@ description: "Work with Jobber on job searches and hiring-related assistance. Us
 
 # Work with Jobber
 
-Jobber helps the user get hired. It has its own instructions, tools, models, conversation, and memory. Delegate the user's task to Jobber. This skill coordinates that conversation. Jobber chooses its search, review, and memory procedures.
+Jobber helps the user get hired. It has its own instructions, tools, models, conversation, and memory. Delegate the user's task to Jobber. Treat “I'd like to start looking for jobs with Jobber. Help me get started.” as a request to begin a conversation with Jobber. This skill coordinates that conversation. Jobber chooses its search, review, and memory procedures.
 
 For a received, replayed or missing Jobber update, first read [received updates and follow-up](references/received-updates.md). Then use the conversation steps below when the user needs Jobber.
 
@@ -15,7 +15,7 @@ For a connected A2A host, follow [A2A delegation, approvals and recovery](refere
 
 Find the connected Jobber server through the host's tool discovery. Read its current descriptions and input schemas. Clients can add a prefix to tool names. This guide uses their logical names: `agent_start`, `agent_send`, `agent_get`, `agent_update`, and `agent_cancel`.
 
-Use the discovered Jobber tools for delegation. If the server or a required tool is unavailable, explain the missing connection. Use `jobber-setup` when that skill is available. Otherwise, direct the user to available Jobber setup instructions.
+Use the discovered Jobber tools for delegation. The skill grants no access. If a required tool is missing after registration, have the user open a fresh session in the intended app and profile. If tools are still missing, use `jobber-setup` when available. Otherwise direct the user to run `jobber setup` or the printed setup command privately on the computer running Jobber. For a saved connection on a running installation, approve the live check and choose that app. Keep credentials, private commands and logs out of chat. Stop until the tools are available.
 
 **Continue when:** You can identify the connected Jobber tools and their current arguments.
 

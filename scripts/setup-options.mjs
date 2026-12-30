@@ -58,7 +58,10 @@ function showHelp(json) {
   const notes = [
     'Use the wizard in your own terminal or add choices to the JSON review. Repeat ordinary choices with --apply to save.',
     'For a private check, --software-only leaves settings and running services alone. Preparing software grants no access.',
-    'Resume in the same checkout and JOBBER_HOME. Register clients separately and verify replies and updates in each chat.',
+    'Resume with the same checkout and JOBBER_HOME. Choose an app by name in the wizard to connect it.',
+    '--channel saves a choice with --apply. It does not register an assistant or install a skill.',
+    'To skip extras on a pending checklist, include --channel terminal with --apply.',
+    'Verify a reply and an update separately in each intended chat.',
     'For a contributor build, --provider and --model alone save config.json and create missing .env and notification-preferences.md files. Use external or prepared memory.',
   ];
   const options = Object.fromEntries(Object.entries(setupOptions).map(([name, spec]) =>

@@ -36,11 +36,11 @@ export function setupGuidance(values, services, downloads) {
   const guidance = [
     `Use a computer you can keep awake. This is ${host.name} (${host.platform} kernel ${host.release}, ${host.machine}).`,
     `Node ${host.node} (${host.nodeArchitecture}), npm ${host.npm ?? 'version unknown'}. Use Node 24+ on a POSIX host. Tested with npm 11.`,
-    'Startup and restart were checked on Apple silicon macOS 15.5. Emulated Linux x64 reached setup and build on Node 24. Native Linux and Linux startup remain unverified.',
+    'For Windows, run Jobber in a WSL2 Linux terminal. Keep the distribution running for background work. See README.md for platform checks.',
     'Checkout  ' + host.checkout, 'Private home  ' + host.home, 'Workspace  ' + host.workspace,
     // Host access and shared conversation data: ../docs/storage.md#paths-and-access
     'Saving updates config.json in your private home and adds notification-preferences.md to your workspace if missing.',
-    'Trusted callers can use your files outside the workspace, run commands and access the network. Register assistants separately. Updates need a destination.',
+    'Trusted callers can use your files outside the workspace, run commands and access the network. Choose each assistant by name in the wizard for private registration. Assistant updates need a separate receiver.',
     'Verify a conversation and a visible update separately after startup. Each can work without the other.',
     'Your model receives prompts and tool context. ChatGPT plan usage and API billing are separate. Gateway uses credits.',
     ...(!values.models.main || values.models.main.provider === 'chatgpt' ?

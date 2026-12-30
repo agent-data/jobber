@@ -2,7 +2,7 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-Use ordinary MCP for conversations. For proactive updates, set up a [separate Events watch](#subscribe-to-updates) in a compatible OpenCode session. Jobber needs no OpenCode package.
+For conversations choose [OpenCode in setup](../../../docs/mcp.md#codex-and-opencode), confirm the user profile and decide whether to add the caller skill. For proactive updates, set up a [separate Events watch](#subscribe-to-updates) in a compatible OpenCode session. Jobber needs no OpenCode package.
 
 ## Connect ordinary conversation tools
 
@@ -12,7 +12,7 @@ OpenCode can call Jobber over MCP without a delivery client or receiving session
 - Use [remote HTTP](https://github.com/anomalyco/opencode/blob/31406ccc51b4bd2a4e1e086b2bcaa5f7f804f26d/packages/opencode/src/mcp/index.ts#L225-L282) with `type: "remote"`, the current `url`, private `headers.Authorization` and `oauth: false`. Check the installed host’s [configuration and tool exposure](https://opencode.ai/docs/mcp-servers/#remote).
 - Make the complete `skills/jobber/` folder available through [native skill discovery](https://opencode.ai/docs/skills/). Its global location is `~/.config/opencode/skills/jobber`. Preserve an existing skill before replacement.
 
-Verify the five Jobber tools through discovery. Ask the caller to load `jobber` with its native skill tool. Report discovery and actual use separately. For an MCP-only request, stop here.
+Verify the five Jobber tools through discovery. If the owner chose the skill, ask the caller to load `jobber` with its native skill tool. Report discovery and actual use separately. For an MCP-only request, stop here.
 
 ## Subscribe to updates
 

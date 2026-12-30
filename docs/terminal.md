@@ -7,11 +7,13 @@ During [installation](storage.md#installation), accept the offer to add `jobber`
 | Task | From any folder | From the checkout with the original tools and `JOBBER_HOME` |
 | --- | --- | --- |
 | Review or finish setup | `jobber setup` | `npm run setup` |
-| Check the installation | `jobber status` | `npm run status` |
 | Start an existing build | `jobber start` | `npm run start` |
-| Open Terminal | `jobber` | `npm run connect` |
 | Stop background work | `jobber stop` | `npm run stop` |
+| Check services and schedules | `jobber status` | `npm run status` |
+| Open a new chat | `jobber` | `npm run connect` |
 | Repair optional software | `jobber setup --software-only` | `npm run setup -- --software-only` |
+
+Run `jobber -h` or `jobber --help` to see these commands and the session options.
 
 **Startup can resume scheduled work and deliveries and incur charges.** Checking status or trying to chat leaves a stopped installation stopped. If setup is incomplete, run `jobber setup`. If services are only partly running, check `jobber status` and the private logs before stopping or retrying.
 
@@ -27,7 +29,7 @@ When setup installs the command outside your shell’s search path, it shows the
 
 ## Start or resume a conversation
 
-Terminal chat is built in. Starting Jobber during fresh interactive setup with no extra channels opens an empty conversation. When you return to saved setup, run `jobber` after startup to open one. Keep input and output connected to the terminal. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
+Terminal chat is built in. A successful first interactive launch in setup opens an empty conversation if you skipped all optional connections. On later launches or with extra connections, run `jobber` after startup to open one. Keep input and output connected to the terminal. Jobber shows the return command when you open a chat and again after `/exit`. Keep it private. If you end the chat with `/new`, the original command no longer works. Opening the conversation requires no model call. Sending a prompt can incur charges.
 
 Replace `ID` with the exact ID from the same Jobber home.
 

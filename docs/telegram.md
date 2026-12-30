@@ -2,7 +2,7 @@
 
 Use a dedicated [BotFather bot](https://core.telegram.org/bots/features#botfather) to talk to Jobber and receive updates. Keep its token and the pairing link in your own private terminal. Anyone Jobber answers can ask it to use files and run commands under your account. **Only add this bot to groups you trust.** Pairing protects private chats. Groups keep [Eve's native triggers](https://eve.dev/docs/channels/telegram/reference#dispatch), including commands, mentions and replies. [Telegram privacy mode](https://core.telegram.org/bots/features#privacy-mode) affects which messages arrive.
 
-Create a bot with `/newbot` in [BotFather](https://t.me/BotFather) or use `/token` for an existing bot. **Set up later** discards unsaved token and webhook changes. It keeps a new bot’s name or leaves a saved receiver unchanged. To finish later, choose **Change settings**, then **Repair a saved connection**.
+Create a bot with `/newbot` in [BotFather](https://t.me/BotFather) or use `/token` for an existing bot. **Set up later** discards unsaved token and webhook changes. It keeps a new bot’s name or leaves a saved receiver unchanged. To finish a pending bot while Jobber runs, reopen setup, approve the live check and select that bot under **Finish a connection**. Choose **Set up this account**.
 
 [Phone replies](phone-presentation.md) can include a brief plan and progress during a longer search. Progress is sent in the background and can arrive after the answer.
 
@@ -18,7 +18,7 @@ If Start has not arrived, check the same link again. A second attempt leaves an 
 
 Before saving a new bot, open **Change settings**, choose **Repair a saved connection or edit an account** and select the bot. Its current [receiving mode](https://core.telegram.org/bots/api#getting-updates) is [preselected](https://bomb.sh/docs/clack/packages/prompts/#selection). Press Enter to keep it, switch modes or choose **Set up later**.
 
-Use **Add another account or assistant** for another bot. To repair one, stop Jobber, revisit its saved selection, update private credentials, then rebuild and restart. A new token for the same bot preserves its registration. Replacing the bot or removing and adding the connection requires pairing again. To withdraw that connection, stop Jobber, choose **Remove a saved connection or undo removal**, select it, then rebuild and restart. Saved updates and historical references remain in storage. Removing a connection does not erase its private credentials or cancel work already admitted.
+Use **Add another account or assistant** for another bot. To repair one, reopen setup, decline the live check if offered and choose **Review or change settings → Repair a saved connection or edit an account**. Select the bot, verify the new settings and review any [restart](storage.md#changing-a-running-installation) before approving it. A new token for the same bot preserves its registration. Replacing the bot or removing and adding the connection requires pairing again. To withdraw that connection, choose **Remove a saved connection or undo removal**, select the bot and review the change before saving. Saved updates and historical references remain in storage. Removing a connection does not erase its private credentials or cancel work already admitted.
 
 ## Keep an existing webhook
 

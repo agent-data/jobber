@@ -42,12 +42,12 @@ writeFileSync('inherited.json', JSON.stringify(${JSON.stringify(keys)}.filter(ke
 });
 
 test('a disconnected Linq account cannot leak its environment to an Eve launch', async () => {
-  const { eveEnvironment } = await import('../scripts/settings.mjs');
+  const { defaults, eveEnvironment } = await import('../scripts/settings.mjs');
   const keys = ['LINQ_API_KEY', 'LINQ_WEBHOOK_SECRET', 'LINQ_API_KEY_work', 'LINQ_WEBHOOK_SECRET_work',
     'LINQ_API_V3_API_KEY', 'LINQ_API_V3_CUSTOM_HEADERS', 'JOBBER_LINQ_OWNER_PHONE_work'];
   for (const name of keys) process.env[name] = 'private local input';
   try {
-    const environment = eveEnvironment();
+    const environment = eveEnvironment(defaults().hindsight);
     for (const name of keys) assert.ok(!environment[name], name);
   } finally {
     for (const name of keys) delete process.env[name];

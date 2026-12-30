@@ -2,7 +2,7 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-Use this reference for OpenClaw MCP setup, caller skills, notification binding, or delivery diagnosis.
+For ordinary calls, choose [OpenClaw in setup](../../../docs/mcp.md#prepare-private-access) and select the local profile. Verify the saved registration and optional skill there. Use this reference for manual checks, repair or separately approved delivery.
 This adapter sends finished text to an existing messaging channel through the native Gateway.
 It does not insert a turn into an arbitrary internal webchat or Control UI conversation.
 Direct sends were checked against v2026.12.7 and reviewed again with actions at v2026.12.18. For assistant processing use the [named hook](#5-bind-an-assistant-action). The full host journey remains unverified.
@@ -34,7 +34,7 @@ Read Jobber's current origin from its private runtime record.
 Use the origin's `/eve/v1/mcp` endpoint and explicit `transport: "streamable-http"`.
 An omitted transport selects native SSE instead.
 
-Ask the owner to [prepare private access](../../../docs/mcp.md#prepare-private-access) in Jobber setup before registration.
+For a saved MCP choice without an app, the [manual guide](../../../docs/mcp.md#manual-registration) can prepare private access before registration.
 The separately approved operation stores the complete Basic header in the selected profile only.
 Leave access pending if the profile or private storage is uncertain.
 Reference it in `headers.Authorization`, for example `${JOBBER_MCP_AUTHORIZATION}`.
@@ -58,7 +58,7 @@ Configuration inspection alone does not prove connectivity.
 
 ## 3. Make the caller skill available
 
-Install the complete `skills/jobber/` tree, including its references, in the selected agent workspace's `skills/jobber` directory.
+If requested, verify the complete `skills/jobber/` tree and its references. Setup can reuse a matching skill or install it in the default agent’s workspace.
 Use the selected state's managed skills directory when shared visibility is intended.
 Preserve an existing skill until its ownership and contents are clear.
 Inspect the winning `jobber` skill source and its policy eligibility through native skill controls.

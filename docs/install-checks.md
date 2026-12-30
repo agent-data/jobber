@@ -12,13 +12,13 @@ Prime the npm cache in this checkout with `npm ci --include=dev --no-audit --no-
 python3 -u tests/install-pty.py Install
 ```
 
-The `Install` suite includes a separate cancellation check with an existing shell profile. Both routes use 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Expect the following observations.
+The `Install` suite includes a separate cancellation check with an existing shell profile. Both routes default to 80 × 24 terminals and start without installed dependencies in fresh copies of the same commit. Repeat with `JOBBER_TEST_COLUMNS=60 NO_COLOR=1` and check color separately with `FORCE_COLOR=1` and `NO_COLOR` unset. Look for the following results.
 
 - Help, blank Enter and cancellation leave the installation untouched. One **Install** runs a real [offline npm installation](https://docs.npmjs.com/cli/v11/using-npm/config/#offline) and verifies the [Eve patch](../patches/README.md).
-- Enter leaves provider selection open. Skip all optional channels. Adding MCP changes the summary. Cancelling leaves settings and credentials unsaved.
+- Enter leaves provider selection open. Space and Enter confirm the provider. Check the order from chat model through existing memory service, agent-data, startup preferences, Messaging and Assistants. Enter skips extras. Adding **Other MCP app** changes the summary. Cancelling drops this unsaved draft. A separate local memory installation saves before downloading. Confirmed choices survive cancellation.
 - An independent login shell runs the printed full command and checks the suggested PATH change. Interrupting after save and declining on return preserves settings, local form inputs and notification preferences. Services stay stopped.
 
-The checkout case also declines a package replacement and retries after missing tools with the command added, skipped or occupied. Both entries check the assistant skill links and confirm that returning to the wizard leaves the location and tool records untouched. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
+The checkout case also declines a package replacement and retries after missing tools with the command added, skipped or occupied. Both entries check that the [setup skill](../skills/jobber-setup/SKILL.md) links resolve and confirm that returning to the wizard leaves the location and tool records untouched. The pipe case interrupts a real Git transfer and checks recovery, preserved edits and a missing drive. Keep [optional software repair](../optional/README.md#verify-the-installations) and [additional connections](../CONTRIBUTING.md#check-a-managed-restart) separate.
 
 For the separate ChatGPT launcher guidance check, run `python3 -u tests/install-pty.py AccountHelp` in the disposable checkout after `npm ci`. It checks the sign-in instructions and refusal with closed input. The hosted checkout job selects [all checkout cases](https://docs.python.org/3/library/unittest.html#cmdoption-unittest-k), including this check.
 
@@ -74,6 +74,10 @@ $port = Read-Host "Eve port shown by jobber status"
 With the owner's consent, test browser sign-in. Close the last terminal. Check distribution state and Windows access **before** running another Linux command that could wake it. Repeat around sleep, shutdown and reboot only when the owner can interrupt other work. After explicit restart, compare the saved schedule and session. [Systemd services alone do not keep WSL alive](https://devblogs.microsoft.com/commandline/systemd-support-is-now-available-in-wsl/).
 
 ### Publication and owner trials
+
+Try the [assistant request](../README.md#get-started) for a new install, an existing checkout and a return. Expect one command for the selected host, including the WSL2 terminal on Windows. Keep sign-in and grants in the owner’s terminal. Project links alone cannot demonstrate assistant invocation.
+
+For an independent walkthrough, follow both instructions from scratch. Change a choice, pause and resume from a fresh terminal. Check the [connection order](channels.md#check-each-connection), startup progress, private pairing or explicit deferral, and final instruction. In a disposable assistant profile, verify the saved entry, optional skill and current tools separately. Reopen the same installation after an interrupted registration. Confirm a matching entry stays untouched when only the skill remains. Keep service identities and the heartbeat stable when adding an assistant.
 
 After publication repeat both README commands without local rewrites. Check the served bootstrap and installed commit. Separately try the README assistant request without an installed skill.
 

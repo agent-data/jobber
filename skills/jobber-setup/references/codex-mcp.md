@@ -2,9 +2,7 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-Use this reference for Codex MCP registration, caller-skill loading, an existing notification destination, or Codex delivery diagnosis.
-
-Verify native registration and proactive delivery separately. Honor the user's stated review checkpoints and existing setup authorization.
+For ordinary calls, choose [Codex in setup](../../../docs/mcp.md#codex-and-opencode). Confirm the intended user profile. Approve the connection with or without the optional caller skill. Check `/mcp` in a fresh session in the intended project. Use the rest of this reference for private verification, repair or separately requested updates.
 
 ## 1. Identify the installation and selected host
 
@@ -30,42 +28,19 @@ The current adapter runs locally and has no remote-host or profile setting. Pres
 
 ## 2. Prepare the native MCP registration
 
-Read the current Jobber origin from `JOBBER_HOME/runtime.json` inside the private registration operation. Append `/eve/v1/mcp` to that origin. A saved ready state does not replace a live service check.
+[Jobber’s registration helper](../../../scripts/coding-clients.mjs) uses the local Codex [App Server](https://learn.chatgpt.com/docs/app-server#initialization). It checks the user and effective `mcp_servers.jobber` entry with `config/read`. For an absent entry it uses `config/value/write` with the observed version. It then checks the result. A conflicting or unverified entry needs private review. Preserve custom headers, permissions and other settings.
 
-Read the generated password from `JOBBER_HOME/connection.json` inside that same operation. Compose `Basic ` plus Base64 of UTF-8 `jobber-local:<password>`. Keep the credential and resulting header out of chat, command arguments, and normal output.
-
-Codex's native HTTP configuration accepts `url` and `http_headers.Authorization`. This static-header candidate stores a second credential copy in Codex's private configuration. Explain that consequence. Refresh only the intended entry if Jobber's origin or credential changes.
-
-`bearer_token_env_var` creates Bearer authentication, so it does not carry this Basic header. `env_http_headers` names environment variables available to the receiving process. A shell export does not configure an already running Desktop process.
-
-Use an exposed native configuration interface when available. If none is available, leave registration pending. Jobber has no Codex registration helper.
-
-For an authorized native configuration operation:
-
-1. Read `config/read` with `includeLayers` and the caller's `cwd`.
-2. Consume the response privately. Record the user-layer path and version without printing configuration secrets.
-3. Inspect the existing `mcp_servers.jobber` entry. Reuse a matching entry.
-4. Preserve intentional approvals, timeouts, disabled state, other headers, and unrelated servers. Resolve conflicting authentication explicitly.
-5. Apply only the intended fields through `config/batchWrite`, with the read `expectedVersion`.
-6. Use `upsert` to merge a table or `replace` for an intentionally replaced field. Preserve the rest of `mcp_servers`.
-7. On a version conflict, read again and reconcile the intervening edit.
-8. Re-read effective configuration for the caller's directory. An `okOverridden` result does not establish the effective connection.
-
-These are public App Server methods, not assumed host tool names or shell commands. The selected native interface must expose them. The researched `mcp add` command lacks a static-header option. It can also contact OAuth discovery. Invocation overrides are not a persistence mechanism.
-
-Print only nonsecret results: endpoint, credential presence, selected file/version, and effective status. `mcp get --json` and raw `config/read` replies can contain credentials. A saved entry is not an authenticated connection.
-
-**Continue when:** The intended entry is effective, or the missing native registration capability is explicit.
+The private user configuration stores the current Jobber URL and a copy of the complete Basic header in `http_headers.Authorization`. Keep both `config/read` and `mcp get --json` output private. For a manual connection, `env_http_headers` needs a variable in the actual client process. A shell export cannot configure an already running desktop app. The bearer-token option cannot supply Basic authentication. See [Codex HTTP settings](https://learn.chatgpt.com/docs/extend/mcp#streamable-http-servers).
 
 ## 3. Make the complete caller skill available
 
-Use the maintained `skills/jobber/` directory, including its references. Codex's personal location is `$HOME/.agents/skills/jobber`. Inspect an existing destination before changing it. Preserve unrelated skills.
+If the owner requested the skill, verify the installed `skills/jobber/` copy including its references. Codex's personal location is `$HOME/.agents/skills/jobber`. Inspect an existing destination before changing it. Preserve unrelated skills.
 
 A directory symlink keeps the maintained source authoritative while that source remains available. A complete folder copy suits a source that will move. Duplicate skill names do not merge.
 
 Use `$jobber` for explicit invocation. In CLI or IDE, `/skills` lists available skills. Native `skills/list` can inspect the caller's directory and request `forceReload` where the selected version supports it. Availability does not establish that a caller read the skill.
 
-**Continue when:** The selected caller can discover the intended skill path. Actual invocation remains a live-journey check.
+Check actual invocation separately. Stop here for ordinary calls. Continue only for an approved update destination.
 
 ## 4. Bind the real existing conversation
 

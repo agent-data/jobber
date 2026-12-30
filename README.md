@@ -40,22 +40,31 @@ Setup asks separately before [installing missing tools or replacing packages](do
 
 **Protect your checkout and [private home](docs/storage.md#paths-and-access).** Jobber saves keys in plaintext by default. People and assistants you [connect](docs/channels.md#choose-connections) share memory and schedules and can run commands and access files under your account. Only connect those you trust.
 
-1. Choose an [AI provider](docs/model-controls.md) and search for a model by name or enter its exact ID. Use an eligible ChatGPT plan, Vercel AI Gateway or an OpenAI, Anthropic, Google Gemini or OpenRouter key. API billing is separate from ChatGPT.
-2. Terminal chat is built in. Press Enter to skip extra [channels](#conversation-channels) or use Space to select them. **None** means no extra channels. Enter your agent-data key privately. Setup checks access without running a search.
-3. Choose [local memory](docs/managed-memory.md) or an existing Hindsight service. Hindsight needs separate permission to use ChatGPT. If offered [startup at login](docs/storage.md#starting-at-login), press Enter for Yes or type **n** for manual startup. Either choice lets you run Jobber now.
-4. Check the schedule and choose the action that starts Jobber. If you see **Save and install**, check the memory model after installation, then choose whether to start. To pause setup, choose **Save and finish later**. [Resume](docs/storage.md#review-and-resume-setup) with `jobber setup`.
+Use **↑/↓** to move, **Space** to select and **Enter** to confirm on lists with selection marks. For an action menu, follow the hint under the list.
 
-**Startup can resume scheduled work and deliveries.** Providers can charge for [quiet checks](docs/heartbeat-costs.md). Models receive prompts and tool context. Hindsight receives conversation details and job evidence. Searches send criteria to agent-data. Phone services handle contacts and messages.
+1. **Chat model.** Choose a [provider](docs/model-controls.md). Sign in to ChatGPT for Jobber or enter your provider key. Search the model list by name, move into the results with an arrow key and select a model. You can also choose **Enter a model ID**. A model listing alone cannot confirm access.
+2. **Memory.** [Hindsight](docs/managed-memory.md) remembers preferences and past searches. Install it locally or use an existing service. Local installation saves your choices before downloading. Check the memory model shown. Hindsight needs its own permission if it uses your ChatGPT plan.
+3. **agent-data.** Enter your [search key](https://agent-data.motie.dev/settings/account#api-key) to find current openings. Setup checks a new key on the public service without running a search.
+4. **Startup preferences.** A new heartbeat checks for useful work every four hours. If offered [startup at login](docs/storage.md#starting-at-login), press Enter for Yes or type **n** for manual startup. Either lets you start now.
+5. **Optional connections.** Press Enter with nothing checked for terminal chat alone. Or select your [messaging apps and assistants](#conversation-channels) by name. Setup shows the order. Finish each connection or choose to finish it later. For an assistant, check the profile and decide whether to add the optional Jobber skill.
+
+Approve the action that starts Jobber when prompted. Keep the terminal open and follow **Next** through startup. To pause, choose **Save and finish later** and [resume](docs/storage.md#review-and-resume-setup) with `jobber setup`. Cancelling discards unsaved edits. Earlier saves and sign-ins remain.
+
+**Startup can resume scheduled work and deliveries.** Providers can charge for [quiet checks](docs/heartbeat-costs.md). Models receive prompts and tool context. Hindsight can send conversation details and job evidence to its provider. Searches send criteria to agent-data. Phone services handle contacts and messages.
 
 ### Start a conversation
 
-If you start Jobber during fresh interactive setup with no extra channels, type your first request in the empty chat that opens. If you saved and returned later, run `jobber` after startup to open a chat. For extra channels, follow the pairing or registration steps below.
+- **Terminal only.** On the first interactive start, type in the empty chat that opens. If Jobber is already running, use `jobber` to open a new chat.
+- **Phone.** Use the private chat you paired in Telegram or the direct chat you chose for your Linq line.
+- **Assistant.** Once setup reports that it added Jobber, open a new session in that app. If setup gave you a manual step, finish it there first. [Check the connection](docs/mcp.md#connect-a-trusted-assistant) if the tools are missing.
 
-> Find technical leadership roles where I’d still design software. Compare jobs with and without direct reports.
+Send this message yourself in the app you chose.
 
-Ask about one posting it finds. To check delivery separately, ask Jobber to schedule one update in that chat. Verify that you see it once there and nowhere else.
+> I'd like to start looking for jobs with Jobber. Help me get started.
 
-**Keep the printed resume command private.** Use `/exit` to leave Jobber running. Run the resume command in a new terminal to return to that conversation. Running `jobber` alone opens a new chat.
+Continue in that conversation. Tell Jobber what you’d like to do next, or ask why a posting fits. [Check updates separately](docs/channels.md#check-each-connection).
+
+**Keep the printed terminal resume command private.** Use `/exit` to leave Jobber running. Run the resume command in a new terminal to return to that conversation.
 
 ## Conversation channels
 
@@ -64,7 +73,7 @@ Ask about one posting it finds. To check delivery separately, ask Jobber to sche
 | [Terminal](docs/terminal.md) | Resume with `jobber --session ID` to see updates for that session. Use `/new` only when you want to end it. |
 | [Linq](docs/linq.md) | Choose your direct chat for each line. If needed, text the line while Jobber listens. Linq selects iMessage, RCS or SMS as available. |
 | [Telegram](docs/telegram.md) | Choose a dedicated polling bot or your existing webhook. Pair your private chat and confirm the account and topic locally. Group access remains separate. |
-| [Trusted assistants](docs/mcp.md) | Register each MCP or A2A client privately. Receiving updates also needs an [authorized receiver](skills/jobber-setup/references/notifications.md). |
+| [Trusted assistants](docs/mcp.md) | Choose OpenClaw, Hermes, Claude Code, Codex, OpenCode, Other MCP app or A2A app. Receiving updates also needs an [authorized receiver](skills/jobber-setup/references/notifications.md). |
 
 ## Background updates
 

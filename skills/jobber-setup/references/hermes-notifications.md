@@ -2,13 +2,13 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-Use this reference for Hermes MCP access, caller-skill loading, notification routing, or missed updates.
+For ordinary calls, choose [Hermes in setup](../../../docs/mcp.md#prepare-private-access) and confirm the local profile. Check the registration and optional skill in a new session. Use this reference for manual checks, repair or separately approved delivery.
 Hermes delivery remains experimental. Check each conversation and receiver separately.
 
 ## 1. Select the native conversation
 
 Read the installed Hermes version and its selected home/profile.
-The implementation research covers Hermes v1.0.8. Check the actual version before changing configuration.
+The delivery research covers Hermes v1.0.8. Local registration was checked with 1.1.2. Check the actual version before changing configuration.
 Resolve a required upgrade with the user. Preserve existing configuration and services.
 
 For direct delivery, select the actual messaging platform, chat and optional thread with the user. For assistant work, confirm the intended processing and result policy.
@@ -30,7 +30,7 @@ Check its actual service status and selected origin before registration.
 Use that origin plus `/eve/v1/mcp`. An automatically selected port can change after restart.
 
 Inspect any existing `mcp_servers.jobber` entry in the selected Hermes `config.yaml`.
-Ask the owner to [prepare private access](../../../docs/mcp.md#prepare-private-access) in Jobber setup before registration.
+For a saved MCP choice without an app, use the [manual guide](../../../docs/mcp.md#manual-registration) to prepare private access.
 The separately approved operation stores the complete Basic header in that profile. Leave access pending if uncertain.
 Preserve unrelated entries and settings. Set this entry's `url` to the current Jobber endpoint.
 Set its `headers.Authorization` to `${JOBBER_MCP_AUTHORIZATION}`.
@@ -39,18 +39,18 @@ Preserve the credential value without displaying it in chat, logs or command arg
 Hermes resolves `${VAR}` in MCP headers at connection time.
 Its interactive Bearer-token prompt does not accept this Basic credential correctly.
 
-Use `hermes mcp test jobber` when connection inspection is authorized.
+When authorized, use `hermes -p NAME mcp test jobber` with the selected profile name in place of `NAME`.
 Start a new session or use `/reload mcp` to load a changed entry.
 Check the actual five conversation tools: `agent_start`, `agent_send`, `agent_get`, `agent_update`, and `agent_cancel`.
 
-Install the complete `skills/jobber/` folder from the selected Jobber application, including its references.
+If requested, check the complete `skills/jobber/` folder including its references.
 Use the selected Hermes home's `skills/` directory, or an intentional `skills.external_dirs` location.
 Inspect an existing copy before replacement. Preserve unrelated skills.
 Check the winning `jobber` skill through native listing and viewing.
 Project, local, creation-directory and external copies have different precedence.
 A project-only skill does not establish availability in a messaging conversation elsewhere.
 
-**Continue when:** The ordinary connection and actual caller skill are available, or their blocker is explicit.
+**Continue when:** The ordinary connection and any requested skill are available, or their blocker is explicit.
 These checks do not establish notification delivery or a model-driven conversation.
 
 ## 3. Choose a route

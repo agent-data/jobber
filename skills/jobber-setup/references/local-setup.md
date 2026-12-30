@@ -50,6 +50,10 @@ Set `MODEL_ID` to your selection. Add [memory options](#choose-memory) as needed
 npm run --silent setup -- --json --provider "$PROVIDER" --model "$MODEL_ID" --channel "$CHANNEL"
 ```
 
+An assistant ID such as `mcp:work` selects a connection for manual setup. Even `mcp:claude` alone identifies no app or profile. Applying it grants no access and installs no skill. To register a supported client, use the [wizard’s named app](../../../docs/mcp.md#connect-a-trusted-assistant). Keep an existing registration intact while checking it.
+
+When `nextAction` is `checklist`, an earlier memory save left optional connections unanswered. Resume the wizard, or review and apply explicit `--channel` choices. Include `--channel terminal` to skip extras. Adding a key alone leaves the checklist open.
+
 For [Telegram](../../../docs/telegram.md#structured-setup-and-repair), include a receiving mode per bot in both review and apply, or leave it pending. For [Linq](linq.md), review each line and intended direct chat privately.
 
 Review `featureChoices` and `software` alongside the proposed connections. Ordinary setup automatically includes the CLI for local Linq listeners. Keep an owner-managed signed webhook separate. Include [additional features](#prepare-software-only) with repeated `--feature` flags on the review and apply commands. These requests last one command. `downloads` combines the CLI, if needed, with `services.install`.
@@ -68,7 +72,7 @@ Preparation requires a separate job search key. If missing, run this command in 
 npm run setup -- --credential AGENT_DATA_API_KEY
 ```
 
-The [agent-data dashboard](https://agent-data.motie.dev/) supplies this key. For other supported prompts, substitute the missing name from `credentials` after checking `manualInputs`. Input stays concealed at the prompt. Jobber stores it as plaintext in the private home. Use `--replace` only for an intended replacement.
+The [agent-data account page](https://agent-data.motie.dev/settings/account#api-key) supplies this key. For other supported prompts, substitute the missing name from `credentials` after checking `manualInputs`. Input stays concealed at the prompt. Jobber stores it as plaintext in the private home. Use `--replace` only for an intended replacement.
 
 | Connection | Input name |
 | --- | --- |
@@ -84,7 +88,7 @@ Use only reported input names and presence indicators. Never read or forward the
 
 ## Choose memory
 
-- For `--memory managed`, Jobber runs Hindsight locally with CPU retrieval by default. Its installed provider default selects a separate generation model. Review the installed provider and model, including overrides and any billable fallback. Set `--memory-provider` to `chatgpt`, `openai` or `anthropic`, or keep a configured provider. Memory can reuse a matching public OpenAI or Anthropic key. Gateway needs a separate memory provider or external service.
+- For `--memory managed`, Jobber runs Hindsight locally with CPU retrieval by default. Its installed provider default selects a separate generation model. Review the installed provider and model, including overrides and any billable fallback. Check [the supported connections](../../../docs/managed-memory.md#choosing-a-connection) before changing `--memory-provider`. Compatible chat and memory services can share an approved API key. For Gateway use a full model ID and check the provider and model after installation.
 - For `--memory external`, add `--memory-url` with the existing API URL. Omit credentials, query strings, and fragments from the URL. Supply any service key privately. The external operator controls generation and availability.
 
 Both modes use [local PostgreSQL](../../../docs/storage.md) for schedules. Setup inspects the existing environment. For a new environment, it uses uv with Python 3.12. The managed packages are `hindsight-api==1.3.1` and `pg0-embedded==0.18.1`. External memory needs only pg0. A compatible `PG0_EXECUTABLE` can supply it independently.
@@ -110,7 +114,7 @@ If setup identifies custom destinations, check them privately. Include `--accept
 | `stop-required` | Identify the running instance. Stop it with `npm run stop` after approval. |
 | `needs-install` | After approval for all `downloads`, follow the reported `--apply --install` command. Keep any `--repair`, `--feature` and approved endpoint flags. Setup reuses compatible software. |
 | `blocked` or `incomplete` | Follow the reported action and [troubleshooting](troubleshooting.md). Preserve completed work. |
-| `needs-preparation` | Review again and finish preparation before startup. |
+| `needs-preparation` | Read `nextAction` and `next`. Finish any pending checklist or other required preparation before startup. |
 | `needs-memory-login` | Complete [private memory sign-in](#choose-memory). Keep completed installation and pairing. |
 | `prepared` | Check memory, credentials and each connection’s next action. Optional lines or bots can still be pending. |
 

@@ -27,6 +27,11 @@ test('help precedes settings and actions in both output formats', () => {
   assert.equal(machine.status, 0, machine.stderr);
   const result = JSON.parse(machine.stdout);
   assert.equal(result.status, 'help');
+  for (const text of [help.stdout, result.notes.join('\n')]) {
+    assert.match(text, /choose.*app by name/i);
+    assert.match(text, /--channel.*does not register/i);
+    assert.match(text, /checklist.*--channel terminal/i);
+  }
   assert.ok(result.options['--apply']);
   assert.ok(result.options['--credential']);
   assert.equal(existsSync(home), false);

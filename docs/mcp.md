@@ -14,7 +14,11 @@ Jobber exposes its complete agent to trusted local callers. Each conversation ha
 | [MCP](https://eve.dev/docs/channels/mcp#configure-the-channel) | Use Streamable HTTP at `/eve/v1/mcp`. Discover `agent_start`, `agent_send`, `agent_get`, `agent_update` and `agent_cancel`. See the [caller skill](../skills/jobber/SKILL.md) for following a selected message. |
 | [A2A 1.0](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/docs/channels/a2a.mdx#configure-the-channel) | Read `/.well-known/agent-card.json` without credentials. Verify its JSONRPC interface advertises A2A 1.0 at exactly the running local origin plus `/eve/v1/a2a` before sending Basic. Use [JSON-RPC 2.0](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/channels/a2a/json-rpc.ts) with `A2A-Version: 1.0`. The public, cacheable card includes skill descriptions. Keep them free of private details. Use [the A2A procedure](../skills/jobber/references/a2a.md) for tasks, questions and cancellation. |
 
-Follow the MCP guides for [Claude Code](../skills/jobber-setup/references/claude-mcp.md), [Codex](../skills/jobber-setup/references/codex-mcp.md) or [OpenCode](../skills/jobber-setup/references/opencode-notifications.md). Use MCP for [OpenClaw](../skills/jobber-setup/references/openclaw.md) and [Hermes](../skills/jobber-setup/references/hermes-notifications.md) too. The [OpenClaw](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/a2a/src/outbound.ts#L58-L96) and [Hermes](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/plugins/platforms/a2a/tools.py#L49-L66) A2A clients reviewed use Bearer authentication. Other clients need verification of local access, Basic support and the selected protocol.
+**If you already have a saved MCP choice**, check its name. Older choices and [structured selections](../skills/jobber-setup/references/local-setup.md#create-personal-configuration) such as `mcp:work` without a selected app open **Which instructions would you like?**. That menu gives manual directions. Use **Change connections** to add an app by name for guided registration. Check any existing registration first. **Other MCP app** opens only the generic MCP instructions.
+
+When setup reports **Jobber added**, the client has saved a registration. Check the optional skill separately. Open a new session in the intended app and send the [suggested first message](../README.md#start-a-conversation) when ready. The [server instructions](https://eve.dev/docs/channels/mcp#set-server-instructions) explain Jobber’s purpose and conversation tools even without the skill.
+
+For manual registration or update delivery, follow the guides for [Claude Code](../skills/jobber-setup/references/claude-mcp.md), [Codex](../skills/jobber-setup/references/codex-mcp.md) or [OpenCode](../skills/jobber-setup/references/opencode-notifications.md). Use MCP for [OpenClaw](../skills/jobber-setup/references/openclaw.md) and [Hermes](../skills/jobber-setup/references/hermes-notifications.md) too. The [OpenClaw](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/a2a/src/outbound.ts#L58-L96) and [Hermes](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/plugins/platforms/a2a/tools.py#L49-L66) A2A clients reviewed use Bearer authentication. Other clients need verification of local access, Basic support and the selected protocol.
 
 ## Prepare private access
 
@@ -69,7 +73,7 @@ Both clients can retain a copied credential after interruption. On return, selec
 
 ```mermaid
 flowchart LR
-  C[Caller with Jobber skill] -->|Five MCP tools| E[Eve MCP channel]
+  C[Trusted assistant] -->|Five MCP tools| E[Eve MCP channel]
   E -->|Owned invocation and delivery| J[Complete Jobber agent]
   J -->|Selected turn state and result| E
   E --> C

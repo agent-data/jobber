@@ -203,6 +203,11 @@ def check_launcher(checkout):
         unusable = owner / "private data/.env"
         unusable.mkdir()
         help_text = shell(owner, "jobber --help", path=fresh_path).stdout
+        assert shell(owner, "jobber -h", path=fresh_path).stdout == help_text
+        assert shell(owner, shlex.quote(str(full)) + " -h", path="/usr/bin:/bin:/usr/sbin:/sbin").stdout == direct.stdout
+        for text in (help_text, direct.stdout):
+            assert re.search(r" start +Start.*\n.* stop +Stop.*\n.* status +Check", text)
+            assert "/exit" in text and "leave Jobber running" in text
         unusable.rmdir()
         for operation in ("setup", "start", "stop", "status"):
             assert "jobber " + operation in help_text
@@ -256,7 +261,7 @@ def check_launcher(checkout):
                 checked = shell(fresh, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
                 assert json.loads(checked.stdout)["home"] == str(fresh / ".jobber")
                 print(f"Declined private Node, restored tools and followed the printed retry ({mode}).")
-        output = terminal(owner, manual, [(("OpenAI API key", "Review or change settings"), "\x1b")], PATH=clean)
+        output = terminal(owner, manual, [key("Memory service", "\x1b")], PATH=clean)
         assert node in output
         assert str(owner / "private data") in output
         print("Returning without an override reuses the same private home.")
@@ -271,7 +276,7 @@ def check_launcher(checkout):
         retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
         terminal(owner, retry, [key("Choose a number:", "2\r")], PATH=fresh_path)
         assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
-        terminal(owner, retry, [*prepare, (("OpenAI API key", "Review or change settings"), "\x1b")], PATH=fresh_path)
+        terminal(owner, retry, [*prepare, key("Memory service", "\x1b")], PATH=fresh_path)
         state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
         assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
@@ -351,11 +356,23 @@ def key(prompt, keys="\r"):
     return ((prompt,), keys)
 
 
+def check_setup_order(output, *, managed):
+    memory = ["Hindsight installed", "Memory model"] if managed else ["Hindsight API URL"]
+    order = ["Model provider", "OpenAI API key", "Exact model ID", "Memory service", *memory,
+             "agent-data API key", "Startup preferences", "What would you like to connect?",
+             "Messaging", "iMessage, RCS or SMS (Linq)", "Telegram", "Assistants",
+             "OpenClaw", "Hermes", "Claude Code", "Codex", "OpenCode", "Other MCP app", "A2A app",
+             "Enter Continue or skip", "No extra connections"]
+    position = 0
+    for label in order:
+        position = output.index(label, position) + len(label)
+    return output[position:]
+
+
 def check_first_chat(output):
     start, _, chat = output.partition("Jobber session ")
-    order = ["Model provider", "OpenAI API key", "Exact model ID", "Memory service", "Hindsight installed",
-             "Memory model", "agent-data API key", "Startup preferences", "What would you like to connect?",
-             "Save and start Jobber", "Next   Open chat", "Building Jobber", "Local database ready",
+    start = check_setup_order(start, managed=True)
+    order = ["Save and start Jobber", "Next   Open chat", "Building Jobber", "Local database ready",
              "Starting Hindsight", "Hindsight ready", "Checking background work", "Heartbeat  active · every four hours"]
     positions = [start.index(item) for item in order]
     assert positions == sorted(positions) and start.count("Next   Open chat") == 1
@@ -448,7 +465,7 @@ def review_and_return(owner, app, retry, **options):
     external = [key("Memory service", mark if intel else down + mark), key("Hindsight API URL")]
     choose = [*chat, *external, *search]
     output = terminal(owner, retry, [*prepare, *choose,
-                      change, key("Change connections", down * 2 + "\r"), key("Add another account", down * 2 + " \r"),
+                      change, key("Change connections", down * 2 + "\r"), key("Add another account", down * 7 + mark),
                       key("Review or change settings", "\x1b")], **options)
     # Clack colors the tick separately from the label in a controlling PTY.
     # https://nodejs.org/api/util.html#utilstripvtcontrolcharactersstr
@@ -460,9 +477,10 @@ def review_and_return(owner, app, retry, **options):
                   "External Hindsight"]:
         assert label in visible, label
     first, _, edited = visible.partition("Review or change settings")
-    assert "Enter Continue or skip" in first and "Enter Continue or skip" in edited
+    check_setup_order(first, managed=False)
+    assert "Enter Continue or skip" in edited and "Setup order   Other MCP app" in edited
     assert "Connection     terminal · Updates enabled" in edited
-    assert "Connection     mcp" not in first and "Connection     mcp" in edited
+    assert "Connection     mcp" not in first and "Connection     mcp · " in edited
     assert "local input" not in output
     assert not (private / "config.json").exists() and not (private / ".env").exists()
     assert (app / "node_modules/eve/package.json").exists()
@@ -584,10 +602,12 @@ def exercise(root, entry):
 
         app = owner / ".jobber" / "app"
     before = baseline(owner)
-    help_command = command + (" -s -- --help" if entry == "pipe" else " --help")
-    help_text = subprocess.check_output(["bash", "-o", "pipefail", "-c", help_command], cwd=owner,
-                                        env=local, text=True, stdin=subprocess.DEVNULL)
-    assert all("jobber " + operation in help_text for operation in ("setup", "start", "stop", "status"))
+    for flag in ("-h", "--help"):
+        help_command = command + (" -s -- " if entry == "pipe" else " ") + flag
+        help_text = subprocess.check_output(["bash", "-o", "pipefail", "-c", help_command], cwd=owner,
+                                            env=local, text=True, stdin=subprocess.DEVNULL)
+        assert "jobber setup" in help_text
+        assert re.search(r"jobber start +Start.*\njobber stop +Stop.*\njobber status +Check", help_text)
     assert set(owner.rglob("*")) == before
     output = terminal(owner, command, cancel_install, **rewrite)
     assert set(owner.rglob("*")) == before
@@ -707,7 +727,7 @@ def exercise(root, entry):
     output = terminal(old_owner, command, [key("Choose another folder")], **rewrite)
     assert "download the app" not in output and "existing" in output
     output = terminal(old_owner, command, [key("Choose another folder", str(legacy) + "\r"),
-                      *prepare, (("OpenAI API key", "Review or change settings"), "\x1b")], **rewrite)
+                      *prepare, key("Memory service", "\x1b")], **rewrite)
     assert config.read_bytes() == saved and not (old_owner / ".jobber/app").exists()
     print("Saved settings without a location record require selecting the existing app.")
 

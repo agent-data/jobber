@@ -191,7 +191,7 @@ test('an existing memory key stays with its original URL through a setup URL edi
       import assert from 'node:assert/strict';
       const edits = privateInputs();
       await edits.collect('HINDSIGHT_API_KEY', { stdin: true, replace: true, address: process.argv[1] });
-      assert.throws(() => edits.save([], undefined, undefined, process.argv[2]), /address changed/);
+      assert.throws(() => edits.save([], { address: process.argv[2] }), /address changed/);
       edits.discard(['HINDSIGHT_API_KEY']);
     `, next, address], 'second address input');
     assert.equal(changedAgain.status, 0, changedAgain.stderr);
