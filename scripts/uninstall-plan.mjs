@@ -9,6 +9,7 @@ import { app, administration, evidence, tools, generatedFiles, identity, inspect
 import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
+import { generatedChannels } from './channel-build.mjs';
 
 const base = join(homedir(), '.jobber');
 const record = join(base, 'installation');
@@ -141,7 +142,10 @@ async function signOutOption(values) {
 function reviewApplication({ copy, full, values, runtime, data, keep, remove }) {
   const generated = generatedFiles();
   const verified = new Set();
-  if (generated.exclusive) verified.add(evidence);
+  if (generated.exclusive) {
+    verified.add(evidence);
+    for (const channel of generatedChannels(app, values.connections)) verified.add(channel);
+  }
   if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
     verified.add(packages);
   if (generated.exclusive && inspect(linq)?.isDirectory() && realpathSync(linq) === linq) {

@@ -83,6 +83,8 @@ To edit your instructions, run `jobber setup`. If asked to check live services, 
 
 Say “send it here” to use an established chat for a task. Otherwise Jobber can choose a destination using context, urgency and [your preferences](skills/jobber-setup/references/daily-wake-up.md#notification-guidance). If a specified destination disappears, the update stays saved and unsent. [Investigate a missing update](skills/jobber-setup/references/troubleshooting.md#investigate-a-missing-update) before asking for another send.
 
+Run `jobber uninstall --dry-run` to [preview removal](docs/storage.md#uninstall-preview) while keeping your data, or add `--full` to review removing local data too. Both previews leave Jobber running if it was already running.
+
 Run `jobber status` to check services and the live schedule while Jobber is running. Ask Jobber to pause the heartbeat to prevent future checks. Closing a chat leaves Jobber running, but sleep or shutdown can delay updates. Use `jobber stop` to stop managed services and `jobber start` to restart the same build.
 
 ## Documentation and help
