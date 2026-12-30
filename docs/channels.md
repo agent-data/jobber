@@ -44,7 +44,7 @@ Conversation and delivery checks can use models and incur charges.
 
 For a local Linq line, check `software.filesVerified` on its entry in `connections`. This [file check](../optional/README.md#start-status-and-recovery) is independent of the running listener and receiver credentials. Follow `software.next` for a repair. Check outbound delivery separately if an incoming listener fails.
 
-To change one connection, stop Jobber, reopen setup, then choose **Change settings** and **Repair a saved connection** or **Remove a saved connection or undo removal**. Check the retained choices, rebuild and start again. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
+To change one connection, run `jobber setup` and choose **Review or change settings**. Select **Repair a saved connection or edit an account** or **Remove a saved connection or undo removal**. Check the retained choices and [review any restart](storage.md#changing-a-running-installation) before saving. [Assistant choices alone](mcp.md#setup-and-running-services) leave Jobber running. Removing a choice leaves the app’s own registration in place. Verify the remaining conversations and [the same saved schedule](../skills/jobber-setup/references/daily-wake-up.md#check-the-saved-schedule).
 
 ## Native extensions
 

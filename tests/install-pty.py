@@ -235,7 +235,7 @@ def check_launcher(checkout):
         tools.mkdir()
         for name in ("bash", "grep", "stat", "mkdir", "dirname", "basename", "mktemp", "mv",
                      "rm", "uname", "sw_vers", "getconf", "curl", "tar", "sha256sum", "shasum",
-                     "ps", "env", "sed", "cat", "cmp"):
+                     "ps", "env", "printenv", "sed", "cat", "cmp"):
             if shutil.which(name):
                 (tools / name).symlink_to(shutil.which(name))
         clean = str(tools)
@@ -276,11 +276,18 @@ def check_launcher(checkout):
         retry = "JOBBER_HOME=" + shlex.quote(str(moved)) + " bash " + retry.split(" bash ", 1)[1]
         terminal(owner, retry, [key("Choose a number:", "2\r")], PATH=fresh_path)
         assert "unavailable" in shell(owner, "jobber status", path=fresh_path, code=1).stderr
-        terminal(owner, retry, [*prepare, key("Memory service", "\x1b")], PATH=fresh_path)
+        # Reselection preserves the saved absolute Python path. A missing
+        # interpreter stops setup before the memory prompt. See docs/storage.md#installation.
+        settings = moved / "config.json"
+        before = settings.read_bytes()
+        assert Path(json.loads(before)["hindsight"]["python"]).is_relative_to(owner / "private data")
+        output = terminal(owner, retry, prepare, PATH=fresh_path)
+        assert "no usable Python" in output and "JOBBER_HINDSIGHT_PYTHON" in output
+        assert output.strip().endswith("jobber setup") and settings.read_bytes() == before
         state = json.loads(shell(owner, "jobber status", path=fresh_path).stdout)
         assert state["home"] == str(moved) and state["state"] == "stopped"
         assert not (owner / "private data").exists()
-        print("The launcher keeps a moved private home only after explicit reselection.")
+        print("Reselection remembers the moved home, preserves saved paths and explains how to restore Python.")
 
     with tempfile.TemporaryDirectory() as tmp:
         owner = Path(tmp).resolve()
@@ -529,7 +536,7 @@ def review_and_return(owner, app, retry, **options):
     stopped = shell(owner, status, path="/usr/bin:/bin:/usr/sbin:/sbin", login=True)
     state = json.loads(stopped.stdout)
     assert state["state"] == "stopped" and state["home"] == str(private)
-    print("Interrupted after save. Resumed elsewhere, declined downloads and retained all three files. Stopped.")
+    print("Saved for later. Resumed elsewhere and kept all three files unchanged. Jobber stayed stopped.")
 
 
 # Resolve exactly the local candidate as the preview. The only substitution
