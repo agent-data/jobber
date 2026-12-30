@@ -46,6 +46,20 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('the client exercise rejects a user profile outside its disposable home', () => {
+  const qa = mkdtempSync(join(tmpdir(), 'jobber-qa-'));
+  const other = mkdtempSync(join(tmpdir(), 'jobber-external-'));
+  for (const key of ['CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME',
+    'OPENCLAW_HOME', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_STATE_DIR', 'HERMES_HOME', 'HERMES_REAL_HOME']) {
+    const result = spawnSync('python3', ['tests/wizard-pty.py', 'client-scope'], {
+      env: { PATH: process.env.PATH, HOME: join(qa, 'home'), JOBBER_HOME: join(qa, 'jobber'),
+        CLAUDE_CONFIG_DIR: join(qa, 'claude'), JOBBER_TEST_ASSISTANTS: qa, [key]: other },
+      encoding: 'utf8',
+    });
+    assert.match(result.stderr, /outside JOBBER_TEST_ASSISTANTS/);
+  }
+});
+
 test('a mixed checklist finishes messaging in display order before asking for assistant access', t => {
   const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_MODE: 'external', NO_COLOR: '1' });
   walkthrough(t, env, 'mixed-defer');

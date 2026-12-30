@@ -121,7 +121,7 @@ def local_hermes(home):
             continue
 
 
-def transfer(stack, root, home, claw, save=None, inherited=None):
+def transfer(stack, root, home, claw, save=None, inherited=None, entry=None, write=False):
     root = Path(root)
     profile = directory(stack, root)
     config = "openclaw.json" if claw else "config.yaml"
@@ -155,17 +155,33 @@ def transfer(stack, root, home, claw, save=None, inherited=None):
         require((values.get("HERMES_CONFIG_BACKEND") or "").strip().lower() in ("", "file"))
         require(not values.keys() & {"HERMES_HOME", "HERMES_MANAGED", "HERMES_MANAGED_DIR", "HERMES_CONTAINER"})
 
+    # Keep inode and nanosecond identities opaque across the JavaScript pipe.
     identity = json.dumps([private(os.fstat(profile), True)[:2], config_id, env_id])
-    if not save:
+    if not save and not entry:
         return identity
 
-    require(save == identity)
+    # A post-write read observes new files. It never authorizes a transfer.
+    require(save == identity or entry and not write and save is None)
     jobber = directory(stack, Path(home))
     credential_id, credential = document(jobber, "connection.json")
     password = json.loads(credential)["password"]
     require(isinstance(password, str) and password.strip())
     header = "Basic " + base64.b64encode(("jobber-local:" + password).encode()).decode()
     require(inherited is None or inherited == header)
+    registered = False
+    if entry:
+        require(entry["headers"]["Authorization"] == header)
+        servers = data.get("mcp", {}).get("servers", {}) if claw else data.get("mcp_servers", {})
+        require(isinstance(servers, dict))
+        expected = {"url": entry["url"], "headers": {"Authorization": "${" + KEY + "}"}}
+        if claw:
+            expected["transport"] = "streamable-http"
+        if "jobber" in servers:
+            if servers["jobber"] != expected or KEY not in raw:
+                return "conflict"
+            registered = True
+        # Do not activate a private reference in another server or setting.
+        require(json.dumps(data).count(KEY) == int(registered))
     if not claw:
         require(values.get(KEY) == header if KEY in raw else KEY not in values)
     if KEY in raw:
@@ -175,7 +191,16 @@ def transfer(stack, root, home, claw, save=None, inherited=None):
         match = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?" + KEY +
                           r"""[ \t]*=[ \t]*(["']?)(Basic [a-zA-Z0-9+/=]+)\1[ \t]*\r?$""", raw)
         require(match and match.group(2) == header)
-        return "reused"
+        if registered:
+            # Hermes can load a customized copy outside its local skills
+            # directory. A local install takes precedence over both tiers.
+            skills = {} if claw else data.get("skills", {})
+            redirected = not isinstance(skills, dict) or skills.get("create_dir") or skills.get("external_dirs")
+            return {"status": "match", "customSkills": bool(redirected)}
+        return "absent" if entry and not write else "reused"
+
+    if entry and not write:
+        return "absent"
 
     require(not claw or not env_id)
     # Activating an existing variable reference could grant unrelated access.
@@ -202,7 +227,11 @@ def transfer(stack, root, home, claw, save=None, inherited=None):
 
 try:
     with ExitStack() as files:
-        print(transfer(files, **json.load(sys.stdin)))
+        request = json.load(sys.stdin)
+        result = transfer(files, **request)
+        if request.get("entry") and isinstance(result, str):
+            result = {"status": result}
+        print(json.dumps(result))
 except Exception:
     # JSON and OS exceptions can include raw private input.
     sys.exit(1)

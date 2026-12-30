@@ -66,26 +66,26 @@ async function liveAddress(item, live, assistant, access) {
   } catch { /* Keep endpoint diagnostics private. */ }
 }
 
-function instructions(app, url, profile) {
+export function instructions(app, url, profile) {
   if (!url) return say('No verified local address. Refresh Jobber before giving access.');
   if (!app) {
     say('Read the public Agent Card without credentials at ' + url);
     say('Verify A2A 1.0 over JSON-RPC 2.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
     say('Use HTTP Basic only there, JSON and A2A-Version: 1.0. A2A push is unavailable.');
-    say('Verify the card and Basic support in your local A2A app. Use MCP for OpenClaw or Hermes.');
+    say('Confirm the card and Basic support in your local A2A app before adding the credential.');
   } else {
     say('Use Streamable HTTP at ' + url);
     if (app === 'OpenClaw') {
       const command = profile === 'default' ? 'openclaw' : 'openclaw --profile ' + (profile ?? 'NAME');
       if (!profile) say('Replace NAME with your local profile. Omit --profile NAME for the default Gateway.');
-      say('After preparing private access, add the server in that profile. Update only the URL if already registered.');
+      say('Check the private credential and confirm the name is unused before adding it in that profile.');
       say(command + ' mcp add jobber --url ' + quote(url) + ' --transport streamable-http --header ' + quote('Authorization=' + reference) + ' --no-probe');
-      say('Check mcp status. With the Gateway stopped, run ' + command + ' mcp probe jobber --json. Otherwise check its loaded tools.');
+      say('Confirm the saved URL and header source first. With the Gateway stopped, run ' + command + ' mcp probe jobber --json. Otherwise check its loaded tools.');
     } else if (app === 'Hermes') {
       say('After preparing private access, merge these fields into the selected agent’s config.yaml. Keep other entries.');
       say('mcp_servers:\n  jobber:\n    url: "' + url + '"\n    headers:\n      Authorization: "' + reference + '"');
       say('The API key prompt uses Bearer. Use the header above instead.');
-      say('Open a fresh client and check tools with hermes -p ' + (profile ?? 'NAME') + ' mcp test jobber.');
+      say('After checking the saved URL and credential, verify tools with hermes -p ' + (profile ?? 'NAME') + ' mcp test jobber.');
     } else if (app === 'Claude Code') {
       say('From this checkout with Claude Code 2.1.327 or later, register privately in user scope. This stores a copy of your owner credential.');
       say('cd ' + quote(resolve(import.meta.dirname, '..')) + ' && JOBBER_HOME=' + quote(home) + ' npm run setup:claude');
@@ -113,7 +113,7 @@ export async function assistantGuide(item, receivers, live, assistant, access) {
   say('Recheck Jobber’s address after a restart. Keep diagnostics private.');
   for (const receiver of receivers) say([receiver.kind, receiver.purpose, receiver.delivery, receiver.next].filter(Boolean).join(' · '));
   const mcp = item.channel === 'mcp';
-  let url = item.url;
+  let url = await liveAddress(item, live, assistant, access);
   const selected = labels[assistant?.app];
   for (;;) {
     const app = mcp && (selected ?? await choose('Which instructions would you like?', [...clients.map(name => [name, name]), later]));
@@ -122,7 +122,7 @@ export async function assistantGuide(item, receivers, live, assistant, access) {
     for (;;) {
       instructions(app, url, profile);
       const canPrepare = url && ['OpenClaw', 'Hermes'].includes(app);
-      const action = await choose('Next for ' + item.id, [
+      const action = await choose('Finish connecting your ' + (mcp ? 'MCP' : 'A2A') + ' app', [
         ...(canPrepare ? [['profile', 'Prepare access for a local ' + app + ' profile']] : []),
         ['refresh', 'Refresh Jobber’s address and status'],
         ...(mcp && !selected ? [['back', 'Choose another assistant']] : []), later,

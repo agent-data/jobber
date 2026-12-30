@@ -32,7 +32,7 @@ Choose **Check live status again** to check a receiver. An existing pairing or d
 To return while Jobber runs, reopen setup and approve the live check. This can contact your external Hindsight service. Under **Finish a connection**, choose the account you want to revisit. For a pending phone, choose **Set up this account**. You can go back to the list or choose **Finish later and continue**.
 
 - For [Telegram](telegram.md#set-up-a-local-bot), wait for the selected receiver and pair privately. For [Linq](linq.md#choose-your-direct-chat), check the line and direct chat separately. A paired or bound chat needs no repeat enrollment.
-- For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. For [Claude Code](mcp.md#private-claude-registration), setup can save the user registration and optional skill. Check effective access in the intended client. A caller needs a separate receiver to get updates.
+- For [MCP or A2A](mcp.md#connect-a-trusted-assistant), register each client privately at the current address. Setup can save a registration and optional skill for [OpenClaw or Hermes](mcp.md#prepare-private-access), [Claude Code](mcp.md#private-claude-registration), [Codex or OpenCode](mcp.md#codex-and-opencode). Check effective access in the intended client. A caller needs a separate receiver to get updates.
 - A successful interactive first launch with no extra connections opens one [idle terminal conversation](terminal.md#start-or-resume-a-conversation). When you return to setup, choose additional channels or redirect output, use the printed command to open a conversation yourself. Keep your resume command private.
 
 Conversation and delivery checks can use models and incur charges.

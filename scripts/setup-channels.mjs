@@ -6,7 +6,7 @@ import { callerAccess, selectedConnections } from './connections.mjs';
 import { ask, choose, output, say } from './setup-prompts.mjs';
 
 const phones = { linq: 'iMessage, RCS or SMS (Linq)', telegram: 'Telegram' };
-const order = ['linq', 'telegram', 'claude', 'openclaw', 'hermes', 'codex', 'opencode', 'other', 'a2a', 'mcp'];
+const order = [...Object.keys(phones), ...Object.keys(clients), 'mcp'];
 
 export function visitOrder(items) {
   const rank = item => order.indexOf(item.app ?? item.assistant?.app ?? item.channel);

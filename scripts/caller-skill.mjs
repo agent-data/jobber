@@ -7,12 +7,20 @@ const source = join(import.meta.dirname, '..', 'skills', 'jobber');
 const references = ['a2a.md', 'controls-and-recovery.md', 'openclaw-updates.md', 'received-updates.md'];
 const files = [...references.map(name => join('references', name)), 'SKILL.md'];
 
-export function callerSkill(path) {
+export function callerSkill(path, { openclaw = false } = {}) {
   try {
     if (!lstatSync(path, { throwIfNoEntry: false })) return 'absent';
     // A client-supported link to an exact copy is reusable, even though
     // writing through an existing link or directory is never safe.
-    if (readdirSync(path).length !== 2 || !lstatSync(join(path, 'references')).isDirectory() ||
+    // Native OpenClaw installation records source metadata beside the skill.
+    const contents = readdirSync(path);
+    if (openclaw && contents.includes('.openclaw')) {
+      const metadata = join(path, '.openclaw');
+      if (!lstatSync(metadata).isDirectory() || readdirSync(metadata).join() !== 'source-origin.json' ||
+          !lstatSync(join(metadata, 'source-origin.json')).isFile()) return 'conflict';
+      contents.splice(contents.indexOf('.openclaw'), 1);
+    }
+    if (contents.length !== 2 || !lstatSync(join(path, 'references')).isDirectory() ||
         readdirSync(join(path, 'references')).length !== references.length) return 'conflict';
     for (const name of files) {
       const file = join(path, name);

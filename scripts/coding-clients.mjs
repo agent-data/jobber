@@ -27,10 +27,13 @@ export function codingProfile(app, shell) {
 
 export function codingSkill(app, shell, profile) {
   const shared = join(shell.HOME, '.agents/skills/jobber');
-  if (app === 'codex') return shared;
+  if (app === 'codex') return { path: shared, skill: callerSkill(shared) };
   const local = join(dirname(profile), 'skills/jobber');
-  return [local, shared, join(shell.HOME, '.claude/skills/jobber')]
-    .find(path => callerSkill(path) !== 'absent') ?? local;
+  for (const path of [local, shared, join(shell.HOME, '.claude/skills/jobber')]) {
+    const skill = callerSkill(path);
+    if (skill !== 'absent') return { path, skill };
+  }
+  return { path: local, skill: 'absent' };
 }
 
 // Codex CLI 0.144.3. One private stdio session, no thread, tool invocation,
@@ -84,7 +87,7 @@ async function codex({ shell, profile, signal, entry, write }) {
     const reply = await request('config/value/write', { keyPath: 'mcp_servers.jobber', value,
       mergeStrategy: 'replace', filePath: profile, expectedVersion: before.version });
     const after = await read();
-    if (after.state !== 'match') return;
+    if (after.state !== 'match') return after.state;
     return reply?.status === 'ok' && reply.filePath === profile && !reply.overriddenMetadata &&
       reply.version === after.version ? 'saved' : 'match';
   } finally {
@@ -106,7 +109,7 @@ function privateText(path) {
 async function openCode({ shell, profile, signal, entry, write }) {
   if (shell.OPENCODE_CONFIG || shell.OPENCODE_CONFIG_CONTENT || shell.OPENCODE_CONFIG_DIR) return;
   const options = clientProcess(shell, signal, ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']);
-  if (!/\bv?2\./.test(await clientOutput('opencode', ['--version'], options))) return;
+  if (!/^(?:opencode )?v?2\.\d+\.\d+\b/.test(await clientOutput('opencode', ['--version'], options))) return;
   const root = dirname(profile);
   if (await clientOutput('opencode', ['debug', 'paths', 'config'], options) !== root) return;
   const alternate = profile + 'c';
@@ -120,6 +123,9 @@ async function openCode({ shell, profile, signal, entry, write }) {
   if (!object(config) || config.mcp !== undefined && !object(config.mcp) ||
       config.mcp?.servers !== undefined && !object(config.mcp.servers) ||
       Object.hasOwn(config.mcp ?? {}, 'jobber')) return 'conflict';
+  // In legacy configuration 'servers' can itself be a server. An entry
+  // map has server objects as values, never a transport or enabled flag.
+  if (Object.values(config.mcp?.servers ?? {}).some(server => !object(server))) return 'conflict';
   const credential = privateText(auth);
   if (credential !== undefined && credential.trim() !== header) return 'conflict';
   const current = config.mcp?.servers?.jobber;

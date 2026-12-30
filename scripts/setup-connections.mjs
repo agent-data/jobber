@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
 import { home, launchShell, readSettingsFile } from './settings.mjs';
@@ -137,8 +138,8 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     if (item.app !== saved?.app) throw new Error('The selected app changed. Reopen setup to review it.');
     if (automatic(item.app)) {
       const approval = approvals?.get(id);
-      const approved = approval?.profile === saved.profile && approval?.skill === saved.skill &&
-        approval?.skill !== undefined && !approval.deferred;
+      const approved = !saved.deferred && saved.profile && saved.skill !== undefined &&
+        isDeepStrictEqual(approval, saved);
       if (await visitClient({ shell: launchShell, saved, approved,
         remember: (previous, choice) => inputs.assistant(id, previous, choice),
         access: (choice, signal) => access(item, result.live, choice, signal),
@@ -166,6 +167,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       else if (item.channel === 'linq') await linqGuide(item, result.live);
       else {
         await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id), result.live, saved, access);
+        if (saved) inputs.assistant(id, saved, { ...saved, deferred: true });
         remaining?.delete(id);
         id = undefined;
         continue;

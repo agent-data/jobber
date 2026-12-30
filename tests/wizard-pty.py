@@ -191,14 +191,14 @@ if sys.argv[1:] == ["running"]:
             steps.append((menu, down * index + b"\r"))
             if item["channel"] == "mcp":
                 steps += [(b"Which instructions would you like?", b"\r"),
-                          (b"Next for " + item["id"].encode(), down + b"\r")]
+                          (b"Finish connecting your MCP app", down + b"\r")]
                 steps.append((b"Assistant access is still unverified", b""))
                 if first_mcp:
                     for guide in range(1, 6):
-                        steps += [(b"Next for " + item["id"].encode(), up * 2 + b"\r"),
+                        steps += [(b"Finish connecting your MCP app", up * 2 + b"\r"),
                                   (b"Which instructions would you like?", down * guide + b"\r")]
                     first_mcp = False
-            steps.append((b"Next for " + item["id"].encode(), up + b"\r"))
+            steps.append((b"Finish connecting your " + (b"MCP" if item["channel"] == "mcp" else b"A2A") + b" app", up + b"\r"))
         _, help_text = wizard(steps + later, exit_code=0)
         assert b"Refresh Jobber" in help_text and b"Finish connecting in your assistant" in help_text
         assert b"shared owner" in help_text and b"separate receiver" in help_text
@@ -212,7 +212,7 @@ if sys.argv[1:] == ["running"]:
                               b"opencode mcp list", b"private HTTP Basic credential", b"Assistant access is still unverified"]:
                     assert label in help_text
             else:
-                assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
+                assert b"A2A 1.0 over JSON-RPC 2.0" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)
 provider = b"Model provider"
 optional = b"What would you like to connect?"
@@ -258,6 +258,14 @@ if sys.argv[1:] == ["mixed-defer"]:
         assert settings["connections"][-1]["assistant"]["deferred"]
         assert "telegram" not in settings["connections"][-2]
         assert b"TELEGRAM" not in (home / ".env").read_bytes()
+    home = Path(os.environ["JOBBER_HOME"]) / "profiles"
+    _, shown = wizard(direct + search_key + [(optional, down * 3 + b" " + up + mark),
+                      (b"Local profile ID", b"\r"), (b"Local profile ID", b"\r"), later],
+                      env=dict(os.environ, JOBBER_HOME=str(home)), exit_code=0)
+    assert shown.index(b"Connect OpenClaw") < shown.index(b"Connect Hermes")
+    assert b"Connect without the skill" not in shown
+    choices = json.loads((home / "config.json").read_text())["connections"][1:]
+    assert [item["assistant"] for item in choices] == [dict(app=app, deferred=True) for app in ("openclaw", "hermes")]
     sys.exit(0)
 
 if sys.argv[1:] == ["assistant-defer"]:
@@ -280,12 +288,120 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["mixed-first"], ["mixed-return"], ["coding-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
+if sys.argv[1:] in (["client-scope"], ["mixed-first"], ["mixed-return"], ["coding-clients"], ["profile-clients"], ["shared-clients"], ["manual-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
-    for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
-        if qa not in Path(os.environ[key]).resolve().parents:
-            raise RuntimeError("Use a separate test home, installation and Claude profile under JOBBER_TEST_ASSISTANTS.")
+    for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "OPENCLAW_HOME", "OPENCLAW_STATE_DIR",
+                "OPENCLAW_CONFIG_PATH", "HERMES_HOME", "HERMES_REAL_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"):
+        if key in os.environ or key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
+            path = Path(os.environ[key])
+            if not path.is_absolute() or qa not in path.resolve().parents:
+                raise RuntimeError(f"{key} is outside JOBBER_TEST_ASSISTANTS.")
+    if any(os.environ.get(key) for key in ("OPENCODE_CONFIG_CONTENT", "OPENCLAW_GATEWAY_URL", "HERMES_CONTAINER", "OPENCLAW_CONTAINER")):
+        raise RuntimeError("Use local, unmodified QA profiles.")
+    client_home = Path(os.environ["HOME"])
+    for path in (client_home / ".codex", client_home / ".config/opencode", client_home / ".agents",
+                 client_home / ".openclaw", client_home / ".openclaw-mixed", client_home / ".hermes/profiles/mixed",
+                 client_home / ".hermes/profiles/shared"):
+        if qa not in path.resolve().parents:
+            raise RuntimeError("The selected client resolves outside JOBBER_TEST_ASSISTANTS.")
+
+if sys.argv[1:] == ["client-scope"]:
+    sys.exit(0)
+
+if sys.argv[1:] == ["manual-clients"]:
+    private = Path(os.environ["JOBBER_HOME"])
+    credential = json.loads((private / "connection.json").read_text())["password"]
+    original = (private / "runtime.json").read_bytes()
+    steps = [(b"Check live services", b"n")] + channels + [
+        (optional, down * 2 + b" " + up + mark), (b"Save settings and check live services", b"\r"),
+        (b"Finish connecting your MCP app", down + b"\r"), (b"Finish connecting your A2A app", down + b"\r")]
+    previous = json.loads((private / "config.json").read_text())["connections"]
+    if [item["id"] for item in previous[-2:]] == ["mcp", "a2a"]:
+        menu = b"Finish a connection"
+        steps = [(b"Check live services", b"y"), (menu, up * 3 + b"\r"), steps[-2],
+                 (menu, up * 2 + b"\r"), steps[-1], (menu, up + b"\r")]
+    _, shown = wizard(steps, exit_code=0, step_timeout=15)
+    evidence = [b"Streamable HTTP at ", b"Finish connecting your MCP app",
+                b"Read the public Agent Card without credentials", b"A2A 1.0 over JSON-RPC 2.0",
+                b"A2A-Version: 1.0", b"Finish connecting your A2A app"]
+    assert [shown.index(item) for item in evidence] == sorted(shown.index(item) for item in evidence)
+    assert b"Which instructions" not in shown and b"Help me get started." not in shown
+    assert credential.encode() not in shown and original == (private / "runtime.json").read_bytes()
+    assert all(item["assistant"]["deferred"] for item in json.loads((private / "config.json").read_text())["connections"][-2:])
+    print("Other MCP and A2A received only their own verified directions. No invitation or restart.")
+    sys.exit(0)
+
+if sys.argv[1:] == ["shared-clients"]:
+    # After manual-clients. Start with an unused local default OpenClaw
+    # profile and Hermes "shared" using ~/.agents/skills in external_dirs.
+    private = Path(os.environ["JOBBER_HOME"])
+    home = Path(os.environ["HOME"])
+    credential = json.loads((private / "connection.json").read_text())["password"]
+    stable = [private / "runtime.json", private / "connection.json", home / ".agents/skills/jobber/SKILL.md"]
+    start = [(p.stat().st_mtime_ns, p.read_bytes()) for p in stable]
+    for index, name, profile in [(2, b"personal", b"default"), (3, b"shared", b"shared")]:
+        previous = json.loads((private / "config.json").read_text())["connections"]
+        steps = [(b"Check live services", b"n")] + channels + [
+            (optional, up + mark), (b"Name a connection for", down * index + b"\r"),
+            (b"Short name", name + b"\r"), (b"mcp:" + name, b"\r"),
+            (b"Local profile ID", profile + b"\r"), (b"Connect without the skill", mark),
+            (b"Save settings and check live services", b"\r")]
+        if index == 3:
+            steps.append((b"Continue without the skill", down + b"\r"))
+        _, shown = wizard(steps, exit_code=0, step_timeout=45)
+        assert credential.encode() not in shown and shown.rstrip().endswith(b"Help me get started.")
+        assert b"Jobber added to " in shown
+        assert (b"Jobber skill already installed" if index == 2 else b"hermes -p shared skills list") in shown
+        current = json.loads((private / "config.json").read_text())["connections"]
+        assert current[:-1] == previous and current[-1]["assistant"]["skill"] == (index == 2)
+    assert start == [(p.stat().st_mtime_ns, p.read_bytes()) for p in stable]
+    assert not (home / ".openclaw/workspace/skills/jobber").exists()
+    assert not (home / ".hermes/profiles/shared/skills/jobber").exists()
+    print("Default OpenClaw reused the shared skill. Hermes preserved its alternate skill directory. Prior connections unchanged.")
+    sys.exit(0)
+
+if sys.argv[1:] == ["profile-clients"]:
+    # Run after coding-clients with native private profiles named mixed.
+    import base64
+    home = Path(os.environ["HOME"])
+    private = Path(os.environ["JOBBER_HOME"])
+    profiles = [home / ".openclaw-mixed", home / ".hermes/profiles/mixed"]
+    def facts(paths):
+        return [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    stable = [private / "runtime.json", private / "connection.json", Path(".output/jobber-config.json")]
+    original = facts(stable)
+    credential = json.loads((private / "connection.json").read_text())["password"]
+    header = b"Basic " + base64.b64encode(("jobber-local:" + credential).encode())
+    profile_step = (b"Local profile ID", b"mixed\r")
+    steps = [(b"Check live services", b"n")] + channels + [
+        (optional, down * 2 + b" " + up + mark), profile_step, (b"Connect without the skill", down + mark),
+        (b"Save settings and check live services", b"\r"), profile_step, (b"Connect without the skill", mark)]
+    _, shown = wizard(steps, exit_code=0, step_timeout=25)
+    order = [b"Connect OpenClaw", b"Save settings and check live services", b"Jobber added to OpenClaw",
+             b"Connect Hermes", b"Jobber added to Hermes", b"Jobber skill installed", b"Open a new OpenClaw or Hermes session"]
+    assert [shown.index(item) for item in order] == sorted(shown.index(item) for item in order)
+    assert shown.count(b"Help me get started.") == 1 and shown.rstrip().endswith(b"Help me get started.")
+    assert credential.encode() not in shown and header not in shown and b"Building Jobber" not in shown
+    for folder in profiles:
+        assert (folder / ".env").read_bytes().count(header) == 1
+    configs = [profiles[0] / "openclaw.json", profiles[1] / "config.yaml"]
+    for path in configs:
+        assert b"$" + b"{JOBBER_MCP_AUTHORIZATION}" in path.read_bytes() and header not in path.read_bytes()
+    assert not (profiles[0] / "workspace/skills/jobber").exists()
+    skill = profiles[1] / "skills/jobber/SKILL.md"
+    assert skill.read_bytes() == Path("skills/jobber/SKILL.md").read_bytes()
+    paths = configs + [folder / ".env" for folder in profiles] + [skill]
+    saved = facts(paths)
+    for index, label in [(4, b"OpenClaw"), (5, b"Hermes")]:
+        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r")],
+                           exit_code=0, step_timeout=40)
+        assert b"already saved in " + label in repeat and b"Connect without the skill" not in repeat
+        assert header not in repeat and credential.encode() not in repeat
+    assert original == facts(stable) and saved == facts(paths)
+    print("OpenClaw and Hermes saved literal references in named profiles. Connection alone and optional skill verified. Live service files unchanged.")
+    sys.exit(0)
 
 if sys.argv[1:] == ["coding-clients"]:
     # Run after mixed-first in an isolated shell with network-denied
@@ -364,7 +480,7 @@ if sys.argv[1:] == ["assistant-stopped"]:
     pending = channels + [(optional, up * 2 + mark)]
     _, before = wizard(pending + [cancel], step_timeout=35)
     assert b"Setup order   A2A app" in before and b"Resume a saved assistant" in before
-    _, shown = wizard(pending + [(b"Save and start Jobber", b"\r"), (b"Next for a2a", down + b"\r")],
+    _, shown = wizard(pending + [(b"Save and start Jobber", b"\r"), (b"Finish connecting your A2A app", down + b"\r")],
                       step_timeout=240, exit_code=0)
     assert b"Next   Check connections" in shown and b"Read the public Agent Card" in shown
     for unexpected in [b"Connect Claude Code", b"User settings", b"Adding Jobber to Claude", b"Add Jobber to Claude",
@@ -795,7 +911,7 @@ if sys.argv[1:] == ["provider-change"]:
 if sys.argv[1:] == ["saved"]:
     accounts = cancel_at(channels + [(b"Add another account", b"\x1b")])
     assert checked not in accounts and b"mcp:work" not in accounts
-    kept = cancel_at(channels + [(optional, down * 2 + b" \r"), cancel])
+    kept = cancel_at(channels + [(optional, down * 2 + mark), (b"Local profile ID", b"\r"), cancel])
     for name in (b"mcp:work", b"a2a:home", b"mcp:openclaw "):
         assert b"Connection     " + name in kept
     assert b"Remove on save" not in kept
