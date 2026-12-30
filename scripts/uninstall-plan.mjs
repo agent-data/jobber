@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
 import { app, administration, evidence, tools, generatedFiles, identity, inspect,
-  linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+  linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve, writer, reserveWriter } from './generated-files.mjs';
 import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
@@ -139,7 +139,12 @@ async function signOutOption(values) {
   }
 }
 
-function reviewApplication({ copy, full, values, runtime, data, keep, remove }) {
+function reviewApplication({ copy, full, values, runtime, data, keep, remove, reservation }) {
+  if (reservation && !reservation.held()) throw new Error('The application reservation changed. Retry uninstall.');
+  if (!reservation && inspect(writer)) {
+    keep.push({ path: app, label: 'Application update in progress or interrupted (may contain private files)' });
+    return;
+  }
   const generated = generatedFiles();
   const verified = new Set();
   if (generated.exclusive) {
@@ -173,7 +178,7 @@ function reviewApplication({ copy, full, values, runtime, data, keep, remove }) 
   }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
   if (download && identity(inspect(app)) === download[2] &&
-      generated.matches(administration) && cleanDownload(download[1], verified))
+      generated.matches(administration) && cleanDownload(download[1], reservation ? new Set([...verified, writer]) : verified))
     remove.push({ path: app, label: 'Downloaded application' });
   else {
     const reason = generated.shared ? 'Shared application' : copy?.startsWith('checkout ') ? 'Existing checkout' :
@@ -245,7 +250,7 @@ function reviewPrivateFiles({ full, standard, values, runtime, data, keep, remov
 
 // Both dry runs and the final confirmation use this exact scope. The
 // caller owns the installation locator, which is finalized after removal.
-export async function removalPlan({ full }) {
+export async function removalPlan({ full }, reservation) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
   const { stop, login, pendingLinq } = await serviceReview(runtime);
@@ -259,7 +264,7 @@ export async function removalPlan({ full }) {
     if (matchingLauncher(command)) remove.push({ path: launcher, label: 'Jobber command' });
     else keep.push({ path: launcher, label: 'Changed or unverified command' });
   }
-  reviewApplication({ copy, full, values, runtime, data, keep, remove });
+  reviewApplication({ copy, full, values, runtime, data, keep, remove, reservation });
   reviewPrivateFiles({ full, standard, values, runtime, data, keep, remove });
   for (const [label, override] of [['Hindsight sign-in', process.env.HINDSIGHT_API_LLM_CHATGPT_HOME],
     ['Codex home', process.env.CODEX_HOME]]) {
@@ -285,10 +290,18 @@ export async function removalPlan({ full }) {
     ...(full ? await signOutOption(values) : {}) };
 }
 
+// Hold only across the final approved recheck and application removal.
+// Declines and previews never reserve the checkout.
+export function reserveApplication(plan) {
+  if (plan.remove.some(({ path }) => path === app || path.startsWith(app + sep)))
+    return reserveWriter(plan.roots[0]);
+}
+
 // The service manager and worker replace their own receipts during shutdown.
 // Compare the approved scope again after those changes, before any deletion.
-export async function recheckRemoval(plan, { stopped = false } = {}) {
-  const next = await removalPlan(plan);
+export async function recheckRemoval(plan, { stopped = false, reservation } = {}) {
+  const next = await removalPlan(plan, reservation);
+  if (reservation && !reservation.held()) throw new Error('The application reservation changed. Retry uninstall.');
   function reviewed(current) {
     const { roots, remove, stop, runtime, signOut } = current;
     return { roots, signOut, stop: stopped ? undefined : stop, start: runtime?.startedAt,

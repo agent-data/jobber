@@ -2,7 +2,8 @@
 // Capture one digest per producer, never a list of owner filenames.
 // See ../docs/storage.md#uninstall-preview.
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync,
+  readlinkSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replacePrivate } from '../models/private-files.mjs';
@@ -10,6 +11,7 @@ import { home, readOwnership } from './runtime-record.mjs';
 
 export const app = resolve(import.meta.dirname, '..');
 export const evidence = join(app, '.jobber-generated.json');
+export const writer = evidence + '.lock';
 export const tools = join(home, 'installation-files.json');
 export const administration = join(app, '.git');
 export const packages = join(app, 'node_modules');
@@ -69,11 +71,46 @@ function fingerprint(root) {
   return digest.digest('hex');
 }
 
+// Different homes have different runtime locks. Reserve this checkout only
+// for final compare and publication, or for approved recheck and removal.
+// https://git-scm.com/docs/api-lockfile
+export function reserveWriter(expected) {
+  const sameApp = () => {
+    const info = inspect(app);
+    return info?.isDirectory() && identity(info) === expected && realpathSync(app) === app;
+  };
+  const changed = new Error('Application changed. Check the selected checkout before retrying.');
+  if (!sameApp()) throw changed;
+  let fd;
+  try { fd = openSync(writer, 'wx', 0o600); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error('Another operation may be active. Check ' + writer + ' before retrying.');
+    throw error;
+  }
+  const owner = identity(fstatSync(fd, { bigint: true }));
+  function held() {
+    const file = inspect(writer);
+    return file?.isFile() && identity(file) === owner && sameApp();
+  }
+  function release() {
+    // Keep the descriptor open until release so its inode cannot be reused.
+    // A completed whole-app removal can already have removed the lock.
+    try { if (held()) unlinkSync(writer); }
+    finally { closeSync(fd); }
+  }
+  try {
+    if (!held()) throw changed;
+    writeFileSync(fd, String(process.pid));
+    return { held, release };
+  } catch (error) { release(); throw error; }
+}
+
 // The private installer owns acquisition and revision. A generated group
 // belongs to one physical private home. When a second installation reuses
 // this checkout, neither home can claim exclusive use again.
 export function generatedFiles(root = app) {
   const file = root === app ? evidence : tools;
+  const original = root === app && identity(inspect(app));
   // Standalone Linq software preparation may precede a private home.
   const privateHome = inspect(home);
   const owner = privateHome?.isDirectory() ? identity(privateHome) : undefined;
@@ -88,19 +125,23 @@ export function generatedFiles(root = app) {
   const exclusive = valid && saved.owner === owner;
   const groups = exclusive ? saved.groups : {};
   function publish(owner, groups) {
-    // A different home can select this checkout while the build runs.
-    // Never overwrite the intervening invalidation with stale evidence.
-    const current = inspect(file);
-    if (before?.ino !== current?.ino || before?.ctimeNs !== current?.ctimeNs) {
-      if (owner === null) throw new Error('Installation files changed. Retry setup.');
-      return;
-    }
-    replacePrivate(file, JSON.stringify({ format: 'jobber-generated-v1', owner, groups }) + '\n',
-      { create: !saved });
+    const reservation = original && reserveWriter(original);
+    try {
+      // A different home can select this checkout while the build runs.
+      // Never overwrite the intervening invalidation with stale evidence.
+      const current = inspect(file);
+      if (before?.ino !== current?.ino || before?.ctimeNs !== current?.ctimeNs) {
+        if (owner === null) throw new Error('Installation files changed. Retry setup.');
+        return;
+      }
+      replacePrivate(file, JSON.stringify({ format: 'jobber-generated-v1', owner, groups }) + '\n',
+        { create: !saved });
+    } finally { if (reservation) reservation.release(); }
   }
   return {
     exclusive, shared: valid && !exclusive,
     select() {
+      if (inspect(writer)) throw new Error('Another operation may be active. Check ' + writer + ' before retrying.');
       if (valid && !exclusive && saved.owner !== null) publish(null, {});
     },
     matches(path) {

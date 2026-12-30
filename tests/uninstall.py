@@ -60,6 +60,22 @@ def check_ownership(owner, app, shell):
         assert "Downloaded application" not in decision and str(app) in decision.split("── Keep", 1)[1]
 
     assert "Downloaded application" in forecast()
+    # Hold a real application writer while the public launcher inspects it.
+    # An independently selected checkout cannot retire these files mid-write.
+    result = subprocess.run(["node", "--input-type=module", "-e", """
+        import { removalPlan, recheckRemoval, reserveApplication } from './scripts/uninstall-plan.mjs';
+        import { execFileSync } from 'node:child_process';
+        const plan = await removalPlan({full:false});
+        const reservation = reserveApplication(plan);
+        try {
+          await recheckRemoval(plan, {stopped:true, reservation});
+          process.stdout.write(execFileSync(process.argv[1], ['uninstall', '--dry-run']));
+        } finally { reservation.release(); }
+    """, str(owner / ".local/bin/jobber")], cwd=app, text=True, capture_output=True,
+        env=dict(HOME=str(owner), PATH=path), check=True)
+    assert "Application update in progress" in result.stdout
+    assert "Installed packages" not in result.stdout and "Downloaded application" not in result.stdout
+    assert "Downloaded application" in forecast()
     for note in [app / ".env.local", app / "node_modules/owner-note"]:
         note.write_text("My own notes")
         protected()
