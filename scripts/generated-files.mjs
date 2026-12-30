@@ -74,7 +74,9 @@ function fingerprint(root) {
 // this checkout, neither home can claim exclusive use again.
 export function generatedFiles(root = app) {
   const file = root === app ? evidence : tools;
-  const owner = identity(inspect(home));
+  // Standalone Linq software preparation may precede a private home.
+  const privateHome = inspect(home);
+  const owner = privateHome?.isDirectory() ? identity(privateHome) : undefined;
   const before = inspect(file);
   let saved;
   try { saved = readOwnership(file); }
@@ -107,7 +109,7 @@ export function generatedFiles(root = app) {
       catch { return false; }
     },
     record(paths) {
-      if (saved && !exclusive) return;
+      if (!owner || saved && !exclusive) return;
       for (const path of paths) groups[relative(root, path)] = fingerprint(path);
       if (paths.length) publish(owner, groups);
     },

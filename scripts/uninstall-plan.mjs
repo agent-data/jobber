@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, administration, evidence, tools, generatedFiles, identity, inspect, linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+import { app, administration, evidence, tools, generatedFiles, identity, inspect,
+  linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
 import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
@@ -137,20 +138,7 @@ async function signOutOption(values) {
   }
 }
 
-export async function removalPlan({ full }) {
-  const { copy, command } = selectedInstallation();
-  const runtime = runtimeRecord();
-  const { stop, login, pendingLinq } = await serviceReview(runtime);
-  const { readSettingsFile, previewSettings, defaults } = await import('./settings.mjs');
-  const saved = readSettingsFile();
-  const { values } = previewSettings(saved);
-  const standard = defaults();
-  const remove = [], keep = [];
-  const data = full ? remove : keep;
-  if (inspect(launcher)) {
-    if (matchingLauncher(command)) remove.push({ path: launcher, label: 'Jobber command' });
-    else keep.push({ path: launcher, label: 'Changed or unverified command' });
-  }
+function reviewApplication({ copy, full, values, runtime, data, keep, remove }) {
   const generated = generatedFiles();
   const verified = new Set();
   if (generated.exclusive) verified.add(evidence);
@@ -191,6 +179,9 @@ export async function removalPlan({ full }) {
       remove.push({ path, label: path === packages ? 'Installed packages' :
         path === evidence ? 'Generated file record' : path.startsWith(linq + sep) ? 'Linq CLI' : 'Generated build' });
   }
+}
+
+function reviewPrivateFiles({ full, standard, values, runtime, data, keep, remove }) {
   const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
     ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
   for (const name of readdirSync(home))
@@ -203,7 +194,6 @@ export async function removalPlan({ full }) {
   }
   const stores = [[standard.workspace, values.workspace, 'Workspace'],
     [standard.runtime.workflowData, values.runtime.workflowData, 'Conversations'],
-
     [join(home, 'logs'), null, 'Service logs'], [join(home, 'linq-listener'), null, 'Listener records']];
   const device = inspect(home).dev;
   for (const [path, selected, label] of stores) {
@@ -247,6 +237,26 @@ export async function removalPlan({ full }) {
     else keep.push({ path, label: label + ' (unverified)' });
   }
   if (privateTools.exclusive) remove.push({ path: tools, label: 'Private software record' });
+}
+
+// Both dry runs and the final confirmation use this exact scope. The
+// caller owns the installation locator, which is finalized after removal.
+export async function removalPlan({ full }) {
+  const { copy, command } = selectedInstallation();
+  const runtime = runtimeRecord();
+  const { stop, login, pendingLinq } = await serviceReview(runtime);
+  const { readSettingsFile, previewSettings, defaults } = await import('./settings.mjs');
+  const saved = readSettingsFile();
+  const { values } = previewSettings(saved);
+  const standard = defaults();
+  const remove = [], keep = [];
+  const data = full ? remove : keep;
+  if (inspect(launcher)) {
+    if (matchingLauncher(command)) remove.push({ path: launcher, label: 'Jobber command' });
+    else keep.push({ path: launcher, label: 'Changed or unverified command' });
+  }
+  reviewApplication({ copy, full, values, runtime, data, keep, remove });
+  reviewPrivateFiles({ full, standard, values, runtime, data, keep, remove });
   for (const [label, override] of [['Hindsight sign-in', process.env.HINDSIGHT_API_LLM_CHATGPT_HOME],
     ['Codex home', process.env.CODEX_HOME]]) {
     if (!override) continue;

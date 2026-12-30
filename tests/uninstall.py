@@ -41,6 +41,7 @@ def check_preview(owner, app, entry, shell, terminal):
         assert "cancel" in result.lower() and "local input" not in result
         if choice is None:
             assert prompt not in result and "● Keep my data" in result
+            assert "Start fresh next time." in result and "Remove Jobber." in result
         else:
             assert ("remove the Jobber MCP server" in result) == choice
     assert snapshot() == before
@@ -157,6 +158,10 @@ def check_protection(owner, app, shell):
 
     workspace = private / "workspace"
     workspace.mkdir(exist_ok=True)
+    # A custom HF_HOME may contain credentials shared with other tools.
+    alternate = preview(prefix="HF_HOME=" + shlex.quote(str(workspace)) + " ")
+    delete, keep = alternate.split("Delete permanently", 1)[1].split("── Keep", 1)
+    assert str(workspace) in keep and str(workspace) not in delete
     nested = workspace / "source"
     subprocess.run(["git", "init", "-q", nested], check=True, env=dict(HOME=str(owner), PATH=path))
     assert str(workspace) in preview().split("── Keep", 1)[1]

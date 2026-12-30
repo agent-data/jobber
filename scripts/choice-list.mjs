@@ -82,9 +82,12 @@ export function choiceList(message, choices, { input, output = process.stderr, s
       }
       const count = filter ? Math.max(1, Math.min(7, getRows(output) - actions.length - 13)) : Math.max(3, getRows(output) - 8);
       const start = Math.max(0, Math.min(cursor - Math.floor(count / 2), rows.length - count));
-      const visible = rows.slice(start, start + count).map((row, i) => draw(row, start + i));
+      const visible = rows.slice(start, start + count).flatMap((row, i) => {
+        const title = draw(row, start + i);
+        return initial && row[2] ? [title, wrapTextWithPrefix(output, row[2], '    ')] : [title];
+      });
       if (!rows.length) visible.push('  No matches. Try another search or enter a model ID.');
-      if (active[2]) visible.push(wrapTextWithPrefix(output, active[2], '    '));
+      if (!initial && active[2]) visible.push(wrapTextWithPrefix(output, active[2], '    '));
       if (selection && selection !== active) visible.push('Selected   ' + selection[1]);
       return display.frame([heading(message, output), ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
         ...visible, ...(actions.length ? ['', ...actions.map((row, i) => draw(row, rows.length + i))] : []),
