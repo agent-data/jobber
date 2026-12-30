@@ -952,7 +952,7 @@ export async function stopForRemoval({ app, runtime, login }) {
           throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
       }
     }
-    const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt) : false;
+    const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt, foreground ? runtime : undefined) : false;
     return { release, remotePending };
   } catch (error) { release(); throw error; }
 }

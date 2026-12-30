@@ -178,6 +178,10 @@ async function checkRemoval(listener, line = listener.line) {
   return 'removed';
 }
 
+export function listenerAccount(listener) {
+  return listener.keyHash ?? listener.keyName;
+}
+
 // Only the exact subscription ID can settle an ambiguous or older 404.
 // The account list includes inactive entries. Never delete from this read.
 export async function confirmListenerAbsence(listener, accounts) {
@@ -185,7 +189,7 @@ export async function confirmListenerAbsence(listener, accounts) {
   if (!saved?.id || !saved.target?.startsWith('https://webhook.linqapp.com/relay/'))
     throw new Error('Cannot verify the original managed subscription.');
   const subscriptions = subscriptionClient(listener);
-  const key = listener.keyHash ?? listener.keyName;
+  const key = listenerAccount(listener);
   if (!accounts.has(key)) accounts.set(key, subscriptions.list({ maxRetries: 0, timeout: 15_000 }));
   const result = await accounts.get(key);
   if (!result.subscriptions.every(item => item.id && item.id !== saved.id && item.target_url !== saved.target))

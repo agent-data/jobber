@@ -7,7 +7,7 @@ import { LinqSoftwareError } from './optional-software.mjs';
 import { linqInputs } from './linq-settings.mjs';
 import { managedEnrollment } from './linq-setup.mjs';
 import { bindLinqSetup } from './linq-enrollment.mjs';
-import { confirmListenerAbsence, listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
+import { confirmListenerAbsence, listenerAccount, listenerStatus, listenerStopFailed, startLinqListener, verifyListenerRemoval } from './linq-listener.mjs';
 
 // Keep private subscription ownership even across removal or a stopped runtime.
 // The preview stored only one listener and kept its line in the authority.
@@ -31,15 +31,23 @@ export function needsRemovalCheck(item) {
   return item.removal !== 'removed' || !['2010', 'account-list'].includes(item.removalProof);
 }
 
+function pendingAccountCheck(item) {
+  return item.cleanupPending && item.ambiguousNotFound;
+}
+
+// Retain the original identity and key for a list-only retry, even
+// when an older receipt claimed success without a subscription code.
+function keepAccountPending(item) {
+  delete item.removal;
+  delete item.removalProof;
+  item.cleanupPending = true;
+  item.ambiguousNotFound = true;
+}
+
 async function checkAccount(item, accounts) {
   try { await confirmListenerAbsence(item, accounts); }
   catch {
-    // Retain the original identity and key for a list-only retry, even
-    // when an older receipt claimed success without a subscription code.
-    delete item.removal;
-    delete item.removalProof;
-    item.cleanupPending = true;
-    item.ambiguousNotFound = true;
+    keepAccountPending(item);
     throw new Error(`Linq removal unverified. Check the connection and original key, then repeat ${command('stop')}.`);
   }
   item.removal = 'removed';
@@ -50,13 +58,22 @@ async function checkAccount(item, accounts) {
 
 // A foreground stop can finish with a bare 404 and exit. Confirm only
 // ambiguous observations, once per account, after local shutdown.
-export async function confirmLinqRemoval(receipt, save) {
+export async function confirmLinqRemoval(receipt, save, beforeForegroundStop) {
   const accounts = new Map();
   const listeners = ownedListeners(receipt);
   const ambiguous = listeners.filter(item => needsRemovalCheck(item) &&
     (item.removal === 'removed' || item.ambiguousNotFound));
   if (ambiguous.length) {
-    await Promise.allSettled(ambiguous.map(item => checkAccount(item, accounts)));
+    // Only a prior pending check reached the account list in the foreground.
+    // A new 404 in that process still needs its first verification. See docs/linq.md.
+    const prior = new Set(ownedListeners(beforeForegroundStop).filter(pendingAccountCheck).map(item => item.log));
+    const failed = new Set(ambiguous.filter(item => prior.has(item.log) && pendingAccountCheck(item) &&
+      receipt.shutdownErrors?.some(error => error.stage === 'Linq shutdown ' + item.id)).map(listenerAccount));
+    // An already pending failure needs neither another request nor a receipt rewrite.
+    const work = ambiguous.filter(item => !pendingAccountCheck(item) || !failed.has(listenerAccount(item)));
+    if (!work.length) return false;
+    await Promise.allSettled(work.map(item => failed.has(listenerAccount(item))
+      ? keepAccountPending(item) : checkAccount(item, accounts)));
     receipt.shutdownErrors = (receipt.shutdownErrors ?? []).filter(error =>
       !ambiguous.some(item => !needsRemovalCheck(item) && error.stage === 'Linq shutdown ' + item.id));
     save(receipt);
@@ -190,7 +207,7 @@ export async function stopLinqConnections(receipt, stopGroup, save, recordError,
         listenerStopFailed(item);
         throw error;
       }
-      if (item.cleanupPending && item.ambiguousNotFound) {
+      if (pendingAccountCheck(item)) {
         // Uninstall owns its single account check after local shutdown.
         if (removing) return;
         await checkAccount(item, accounts);
