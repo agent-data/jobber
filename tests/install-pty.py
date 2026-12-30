@@ -611,6 +611,9 @@ def exercise(root, entry):
     if entry == "interrupted":
         # A missing offline cache interrupts a real install after the transfer.
         output = terminal(owner, command, prepare, npm_config_cache=str(root / "empty cache"), **rewrite)
+        assert "ENOTCACHED" in output and "offline" in output and "Model provider" not in output
+        assert "npm error" not in output and "npm log" in output
+        assert any(str(log) in output for log in (root / "empty cache/_logs").glob("*.log"))
         record = owner / ".jobber/installation"
         info = app.stat()
         proof = f"downloaded {revision} {info.st_dev}:{info.st_ino}"
@@ -618,7 +621,10 @@ def exercise(root, entry):
         assert not (owner / ".local/bin/jobber").exists()
         retry = output.strip().splitlines()[-1]
         replace = [key("Replace the existing packages?", "y\r")] if (app / "node_modules").exists() else []
-        terminal(owner, retry, [*prepare, *replace, *cancel])
+        success = terminal(owner, retry, [*prepare, *replace, *cancel])
+        assert "prebuild-install is deprecated" in success and "npm warnings" in success
+        assert "patch-package" not in success and "npm run" not in success.split("Model provider")[0]
+        assert "Jobber packages and Eve patch verified" in success
         info = (owner / ".local/bin/jobber").stat()
         assert record.read_text().splitlines()[2:] == ["installed", proof, f"launcher {info.st_dev}:{info.st_ino}"]
         return

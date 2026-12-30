@@ -1,0 +1,85 @@
+// This runs before node_modules exists. Keep npm's script policy and its own
+// private log. See docs/storage.md#private-tools for the output contract.
+import { spawn } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { stripVTControlCharacters } from 'node:util';
+import { verifyEvePatch } from './check-eve-patch.mjs';
+
+const warn = new Set();
+const say = console.error;
+const advice = {
+  ENOTCACHED: 'npm is offline and lacks a required package. Check the cache or registry access.',
+  ESTRICTALLOWSCRIPTS: 'npm blocked unreviewed install scripts. Review your script policy before retrying.',
+  EACCES: 'Check write access to the application and npm cache.',
+  ENOSPC: 'Free space on the application or cache drive.',
+  EINTEGRITY: 'npm could not verify a package. Check your package source and lockfile.',
+  EUSAGE: 'Check that package.json and package-lock.json match this release.',
+};
+
+async function npm(operation, args) {
+  const child = spawn('npm', [operation, ...args, '--no-progress', '--color=false'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let code, log, problem;
+  // Never replay script output, registry URLs or login notices. Keep only
+  // recognized fields from the current command, even on a verbose install.
+  function inspect(raw) {
+    const line = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}]/gu, '');
+    const error = /^npm (?:error|ERR!) (.*)$/i.exec(line)?.[1];
+    if (error) {
+      code = /^code ([A-Z0-9_]{1,40})$/.exec(error)?.[1] ?? code;
+      log = /^A complete log of this run can be found in:\s+(\/.{1,4095})$/.exec(error)?.[1] ?? log;
+      const dependency = /^(missing|invalid): ([@\w./-]+)@[\d.]/.exec(error);
+      if (dependency) problem ??= dependency[2].slice(0, 100) + ' is ' + dependency[1] + '.';
+    }
+    if (/^Error: Jobber requires its maintained Eve|^.*Failed to apply patch for package eve\b/.test(line))
+      problem = 'Check the maintained Eve patch and the pinned package version.';
+    if (!/^npm (warn|notice)\b/i.test(line)) return;
+    const deprecated = /^npm warn deprecated ([@\w./-]+)@[\d.]/i.exec(line);
+    const script = /^npm warn install-scripts\s+([@\w./-]+)@[\d.]/i.exec(line);
+    if (warn.size >= 12) warn.add('Further notices omitted. Review the private npm log.');
+    else if (deprecated) warn.add(deprecated[1].slice(0, 100) + ' is deprecated.');
+    else if (script) warn.add(script[1].slice(0, 100) + ' has an unreviewed install script.');
+    else if (!/^npm warn install-scripts\b/i.test(line))
+      warn.add('Review the private npm log for additional notices.');
+  }
+  for (const input of [child.stdout, child.stderr])
+    createInterface({ input, crlfDelay: Infinity }).on('line', inspect);
+  child.on('error', error => { code = error.code; });
+  const success = await new Promise(resolve => child.on('close', (status, signal) => {
+    if (status !== 0) {
+      const step = operation === 'ci' ? 'Package installation' : 'Dependency check';
+      say('× ' + step + ' failed (npm ' + operation + ', ' + (code ?? signal ?? 'exit ' + status) + ').');
+      say('  ' + (problem ?? advice[code] ?? 'Check registry access, free space and npm settings.'));
+      if (log && statSync(log, { throwIfNoEntry: false })?.isFile()) say('  Private npm log   ' + log);
+    }
+    resolve(status === 0);
+  }));
+  return success;
+}
+
+async function prepare() {
+  if (process.argv[2] === 'install') {
+    say('Installing Jobber packages…');
+    if (!await npm('ci', ['--include=dev', '--ignore-scripts=false', '--no-audit', '--no-fund'])) return false;
+  }
+  say('Checking packages and the Eve patch…');
+  if (!await npm('ls', ['--offline', '--depth=0', '--include=dev'])) return false;
+  try {
+    verifyEvePatch(process.cwd());
+  } catch (error) {
+    const cause = error.cause ?? error;
+    say('× Eve patch verification failed.');
+    if (cause.code) say('  Could not read a required file (' + cause.code + ').');
+    else if (cause.message.startsWith('Expected Eve ')) say('  The installed Eve version differs from the pinned release.');
+    else say('  The maintained patch or installed Eve files differ from this release.');
+    return false;
+  }
+  say('✓ Jobber packages and Eve patch verified');
+  return true;
+}
+
+if (!await prepare()) process.exitCode = 1;
+if (warn.size) {
+  say('\n  npm warnings');
+  for (const warning of warn) say('  • ' + warning);
+}
