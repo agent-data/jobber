@@ -350,17 +350,22 @@ Diagnostics:    ${command('status')}`);
     console.log(`Wake-up: ${wakeUp.status}${timing ? `; ${timing.type === 'cron' ? timing.cron : timing.at} (${timing.timezone ?? 'UTC'})` : ''}${wakeUp.nextRun ? `; next ${wakeUp.nextRun}` : ''}`);
   }
 }
-// Settings resolves the private file against this process's environment.
-// The manager and its child can have different environments. Neither check
-// makes an account request. See docs/storage.md#review-and-resume-setup.
-function startupInputsReady(foreground) {
-  const configured = existsSync(modelSettingsPath());
-  if (configured && process.env.AGENT_DATA_API_KEY?.trim()) return true;
-  const reason = configured ? 'Set the agent-data search key before starting Jobber.' : 'Finish setup before starting Jobber.';
-  // The login service records this failure. The CLI needs a usable last line.
-  if (foreground) throw new Error(reason);
+
+function requestSetup(reason = 'Finish setup before starting Jobber.') {
   console.error(reason + '\n' + command('setup'));
   process.exitCode = 1;
+}
+
+// Check before recovery shutdown or manager access. The login service
+// has its own environment and records its own failure. No account call.
+// See docs/storage.md#review-and-resume-setup.
+function startupInputsReady(appRoot, foreground) {
+  const configured = existsSync(modelSettingsPath());
+  const needsKey = configured && !process.env.AGENT_DATA_API_KEY?.trim();
+  if (configured && !needsKey && existsSync(join(appRoot, '.output', 'jobber-config.json'))) return true;
+  const reason = needsKey ? 'Set the agent-data search key before starting Jobber.' : undefined;
+  if (foreground) throw new Error(reason ?? 'Finish setup before starting the login service.');
+  requestSetup(reason);
   return false;
 }
 
@@ -385,14 +390,8 @@ async function start(appRoot, previous, foreground) {
       throw new Error('The foreground service is already starting. Check status before retrying.');
     }
   }
-  if (!startupInputsReady(foreground)) return;
+  if (!startupInputsReady(appRoot, foreground)) return;
   if (previous && previous.state !== 'stopped') await stop(appRoot, { recovering: true });
-  if (!existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
-    if (foreground) throw new Error('Finish setup before starting the login service.');
-    console.error('Finish setup before starting Jobber.\n' + command('setup'));
-    process.exitCode = 1;
-    return;
-  }
   const { config, models, nativeModels, pendingBuild } = buildState(appRoot);
   showModelReadiness(await modelReadiness(modelSettingsReport(models)));
   const eveEnv = eveEnvironment(config.hindsight);
@@ -842,8 +841,6 @@ export async function serve(appRoot) {
 // still has to prove actual launch and health under its own environment.
 async function registrationReady(appRoot) {
   verifyEvePatch(appRoot);
-  if (!existsSync(join(appRoot, '.output', 'jobber-config.json')))
-    throw new Error('Finish setup and build Jobber before enabling startup at login.');
   const { pendingBuild, config } = buildState(appRoot);
   if (pendingBuild) throw new Error('Build the reviewed settings before enabling startup at login.');
   const { servicePlan } = await import('./setup-services.mjs');
@@ -967,19 +964,19 @@ export async function operate(operation, appRoot) {
     return;
   }
   if (!['start', 'stop', 'refresh-memory'].includes(operation)) throw new Error('Unsupported operation. Check the installed Jobber version.');
-  if (!existsSync(home) && operation === 'stop') { console.log('Jobber is stopped.'); return; }
+  if (!existsSync(home)) {
+    if (operation === 'start') return requestSetup();
+    if (operation === 'stop') { console.log('Jobber is stopped.'); return; }
+  }
   const current = runtimeRecord();
   const managed = current?.state !== 'stopped' && current?.foreground;
   const saved = !managed && readSettingsFile();
-  if (operation === 'start' && saved.checklistPending) {
-    console.error('Finish the connection checklist before starting Jobber.\n' + command('setup'));
-    process.exitCode = 1;
-    return;
-  }
+  if (operation === 'start' && saved.checklistPending)
+    return requestSetup('Finish the connection checklist before starting Jobber.');
   const startAtLogin = saved.login;
   const register = operation === 'start' && (managed ? !ownedProcess(managed) :
     (!current || current.state === 'stopped') && startAtLogin);
-  if (register && !startupInputsReady()) return;
+  if (register && !startupInputsReady(appRoot)) return;
   if (register || managed && operation !== 'start' || startAtLogin && operation === 'stop') {
     const manager = loginManager(home);
     if (!manager.supported) throw new Error('Login service unavailable. ' + manager.reason + ' Reopen setup to choose manual startup.');

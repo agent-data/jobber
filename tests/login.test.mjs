@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -105,4 +105,52 @@ test('an unsuccessful first login leaves setup pending and creates no credential
   assert.equal(manual.stdout, '');
   assert.match(manual.stderr, /^Set the agent-data search key before starting Jobber\.\nnpm run setup\n$/);
   assert.equal(existsSync(join(home, 'connection.json')), false);
+});
+
+test('start in a fresh checkout points to setup before creating the private home or a lock', () => {
+  const owner = mkdtempSync(join(tmpdir(), 'jobber-unconfigured-'));
+  const home = join(owner, '.jobber');
+  const env = { PATH: process.env.PATH, HOME: owner, JOBBER_HOME: home, TMPDIR: tmpdir(),
+    EVE_TELEMETRY_DISABLED: '1', npm_config_offline: 'true' };
+  const run = action => spawnSync('npm', ['run', '--silent', action], { env, encoding: 'utf8' });
+  const start = run('start');
+  assert.equal(start.status, 1);
+  assert.equal(start.stdout, '');
+  assert.equal(start.stderr, 'Finish setup before starting Jobber.\nnpm run setup\n');
+  assert.equal(existsSync(home), false);
+  const stop = run('stop');
+  assert.equal(stop.status, 0);
+  assert.equal(stop.stdout, 'Jobber is stopped.\n');
+  assert.equal(existsSync(home), false);
+});
+
+test('missing build keeps manual and saved login startup stopped before manager access', () => {
+  const owner = mkdtempSync(join(tmpdir(), 'jobber-no-build-'));
+  const home = join(owner, '.jobber');
+  const app = join(owner, 'app');
+  const root = join(import.meta.dirname, '..');
+  // Use the actual launcher and dependencies without an existing checkout build.
+  cpSync(join(root, 'scripts'), join(app, 'scripts'), { recursive: true });
+  for (const name of ['models', 'agent', 'node_modules', 'notifications', 'scheduling', 'patches'])
+    symlinkSync(join(root, name), join(app, name), 'dir');
+  const env = { PATH: process.env.PATH, HOME: owner, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external',
+    HINDSIGHT_API_URL: 'http://127.0.0.1:61999', EVE_TELEMETRY_DISABLED: '1', AGENT_DATA_API_KEY: 'local input' };
+  const run = (...args) => spawnSync(process.execPath, ['scripts/jobber.mjs', ...args],
+    { cwd: app, env, encoding: 'utf8' });
+  const saved = run('setup', '--provider', 'openai', '--model', 'gpt-4.1');
+  assert.equal(saved.status, 0, saved.stderr);
+  const file = join(home, 'config.json');
+  const settings = JSON.parse(readFileSync(file));
+  for (const login of [false, true]) {
+    // A saved preference never authorizes changing the test machine's manager.
+    const selected = JSON.stringify({ ...settings, login });
+    writeFileSync(file, selected);
+    const start = run('start');
+    assert.equal(start.status, 1);
+    assert.equal(start.stdout, '');
+    assert.equal(start.stderr, 'Finish setup before starting Jobber.\nnpm run setup\n');
+    assert.equal(readFileSync(file, 'utf8'), selected);
+    assert.equal(existsSync(join(home, 'runtime.json')), false);
+    assert.equal(existsSync(join(home, 'connection.json')), false);
+  }
 });
