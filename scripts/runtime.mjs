@@ -634,13 +634,11 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
   catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
   if (memoryClosed) try {
     const recorded = receipt.postgres ?? receipt.hindsight.database;
-    if (recorded || receipt.hindsight.mode === 'managed' || removing && receipt.hindsight.configuration) {
+    if (recorded || !removing && receipt.hindsight.mode === 'managed') {
       // Older receipts stored storage under memory; use them without rewriting history.
       const storage = recorded?.configuration ?? { ...storageSettings({ hindsight: receipt.hindsight.configuration }),
         ...(recorded?.nativeBinary ? { nativeBinary: recorded.nativeBinary } : {}) };
-      const info = databaseOperation(storage, 'info');
-      if (removing && !recorded) verifyUnrecordedStorage(storage, info);
-      const database = databaseProcess(info);
+      const database = databaseProcess(databaseOperation(storage, 'info'));
       if (!database.running && recorded?.process && ownedProcess(recorded.process))
         throw new Error('The recorded PostgreSQL process is still running. Restore healthy storage before stopping it.');
       if (database.running) {
@@ -879,8 +877,10 @@ async function stopForeground(current, manager) {
 // record is published. Even external memory uses local scheduler storage.
 export class ShutdownIssue extends Error {}
 
-function verifyUnrecordedStorage(storage, info = databaseOperation(storage, 'info')) {
-  if (info.running || postmaster(info.dataDirectory ?? join(storage.pg0Home, 'instances/jobber/data')))
+function verifyUnrecordedStorage(configuration) {
+  const storage = storageSettings({ hindsight: configuration });
+  const info = databaseOperation(storage, 'info');
+  if (info.running || postmaster(info.dataDirectory || join(storage.pg0Home, 'instances/jobber/data')))
     throw new ShutdownIssue('A PostgreSQL process has no verified Jobber owner. Inspect the pg0 instance before retrying. No database stop was sent.');
 }
 
@@ -899,6 +899,10 @@ export async function stopForRemoval({ app, runtime, login }) {
       throw new Error('Jobber changed while stopping.');
     if (!receipt && existsSync(credentialPath))
       throw new ShutdownIssue('Restore the matching runtime record before removing Jobber.');
+    // The same missing ownership boundary applies to a foreground exit
+    // and to an earlier stopped record. Never start or stop a guessed instance.
+    if (receipt?.hindsight?.configuration && !receipt.postgres && !receipt.hindsight.database)
+      verifyUnrecordedStorage(receipt.hindsight.configuration);
     // A foreground stop already attempted remote cleanup. A new attempt
     // requires a new approval, even when the local processes have exited.
     if (receipt && !foreground) {
@@ -927,8 +931,6 @@ export async function stopForRemoval({ app, runtime, login }) {
             throw new Error('A recorded service group is still present.');
         }
         const database = postgres ?? receipt.hindsight?.database;
-        if (!database && receipt.hindsight?.configuration)
-          verifyUnrecordedStorage(storageSettings(receipt));
         if (postmaster(database?.dataDirectory))
           throw new ShutdownIssue('PostgreSQL is still present. Check the data directory and process owner.');
       }
