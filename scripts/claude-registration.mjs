@@ -48,6 +48,9 @@ export function recoverClaude(profile, expected) {
     const current = entries.jobber;
     if (!current || typeof current !== 'object' || typeof current.url !== 'string') return 'unknown';
     if (current.url !== expected.url || !['http', 'streamable-http'].includes(current.type)) return 'conflict';
+    // Dynamic headers can override a matching static credential. Recovery
+    // is read-only and must never execute the owner's helper.
+    if (Object.hasOwn(current, 'headersHelper')) return 'unknown';
     const auth = current.headers?.Authorization;
     if (typeof auth !== 'string' || !/^Basic [a-zA-Z0-9+/]+=*$/.test(auth)) return 'unknown';
     return auth === expected.headers.Authorization ? 'match' : 'conflict';

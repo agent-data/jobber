@@ -162,6 +162,10 @@ def transfer(stack, root, home, claw, save=None, inherited=None, entry=None, wri
 
     # A post-write read observes new files. It never authorizes a transfer.
     require(save == identity or entry and not write and save is None)
+    # Hermes config set prefers this literal key over a nested path.
+    # Never grant access while that write could replace a different setting.
+    if not claw and "mcp_servers.jobber" in data:
+        return "conflict"
     jobber = directory(stack, Path(home))
     credential_id, credential = document(jobber, "connection.json")
     password = json.loads(credential)["password"]
