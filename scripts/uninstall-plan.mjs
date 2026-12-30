@@ -75,14 +75,15 @@ async function serviceReview(runtime) {
     }
     if (!stop.length) stop.push('Check incomplete shutdown before removing files.');
   }
+  let pendingLinq = false;
   if (runtime?.linqListeners?.length || runtime?.listener) {
     const { ownedListeners } = await import('./linq-runtime.mjs');
-    if (ownedListeners(runtime).some(item => !item.removal))
-      stop.push('Managed Linq listener and subscription (remote cleanup checked only after approval)');
+    pendingLinq = ownedListeners(runtime).some(item => !item.removal);
+    if (pendingLinq) stop.push('Managed Linq listener and subscription (remote cleanup checked only after approval)');
   }
   stop.push(login.installed ? 'Startup at login   ' + login.file :
     login.supported ? 'No startup at login' : 'Startup at login unavailable');
-  return { login, stop };
+  return { login, stop, pendingLinq };
 }
 
 // Private data may contain a separate checkout. Inspect directory entries
@@ -139,7 +140,7 @@ async function signOutOption(values) {
 export async function removalPlan({ full }) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
-  const { stop, login } = await serviceReview(runtime);
+  const { stop, login, pendingLinq } = await serviceReview(runtime);
   const { readSettingsFile, previewSettings, defaults } = await import('./settings.mjs');
   const saved = readSettingsFile();
   const { values } = previewSettings(saved);
@@ -266,7 +267,7 @@ export async function removalPlan({ full }) {
     return entry && identity(entry);
   });
   for (const item of remove) item.identity = identity(inspect(item.path));
-  return { app, home, record, launcher, roots, full, stop, remove, keep, runtime, login,
+  return { app, home, record, launcher, copy, roots, full, stop, remove, keep, runtime, login, pendingLinq,
     ...(full ? await signOutOption(values) : {}) };
 }
 
@@ -281,8 +282,8 @@ export async function recheckRemoval(plan, { stopped = false } = {}) {
         ...(runtime?.telegram ?? []).map(bot => bot.receipt)].includes(item.path) ? item.path : item) };
   }
   const { login, runtime } = next;
-  if (stopped && (login.installed || login.active || login.pending || runtime && runtime.state !== 'stopped'))
-    throw new Error('Verify that Jobber and startup at login are stopped before removing files.');
+  if (stopped && (next.pendingLinq || login.installed || login.active || login.pending || runtime && runtime.state !== 'stopped'))
+    throw new Error('Verify that Jobber, managed listeners and startup at login are stopped before removing files.');
   if (!isDeepStrictEqual(reviewed(plan), reviewed(next)))
     throw new Error('The installation changed. Review uninstall again before removing files.');
   return next;
