@@ -86,7 +86,7 @@ remember_runtime() (
   mv "$temp" "$JOBBER_HOME/installation-tools"
 )
 
-if [[ $download == yes || $runtime == installed || ( -n $install_approved && -f .jobber-generated.json ) ]]; then
+if [[ $download == yes || $runtime == installed || ( -n $install_approved && ( -f .jobber-generated.json || -e .jobber-generated.json.lock || -L .jobber-generated.json.lock ) ) ]]; then
   artifacts=(select)
   if [[ $download == yes ]]; then artifacts+=(downloaded); fi
   if [[ $runtime == installed ]]; then artifacts+=(node); fi

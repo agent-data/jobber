@@ -4,7 +4,7 @@ import { cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { calls, emptySessionView, foldEvents, parts, reply } from 'eve/events';
-import { buildChannels } from '../scripts/channel-build.mjs';
+import { buildChannels, generatedChannels } from '../scripts/channel-build.mjs';
 import { channelRegistration } from '../scripts/channel-registrations.mjs';
 import { startFixture } from './personal-memory/fixture.mjs';
 
@@ -38,11 +38,15 @@ test('phone guidance follows each registered Linq line and Telegram bot only', a
     for (const file of ['instructions/phone.ts', ...['linq', 'terminal', 'mcp', 'a2a', 'schedules'].map(name => 'channels/' + name + '.ts')])
       cpSync(join(import.meta.dirname, '../agent', file), path(file));
     buildChannels(root, entries, () => {});
+    const declarations = phones.slice(1).map(name => path('channels/' + name + '.ts'));
+    assert.deepEqual(generatedChannels(root, entries), declarations);
+    assert.deepEqual(generatedChannels(root, entries.slice(1)), declarations.slice(1));
     writeFileSync(path('channels/telegram-jobber-personal.ts'), `
       import { defineChannel, GET } from 'eve/channels';
       export default defineChannel({ routes: [GET('/eve/v1/personal', () => new Response('Local'))] });
     `);
     for (const name of [...phones, ...other]) localInput(root, name);
+    assert.deepEqual(generatedChannels(root, entries), []);
     writeFileSync(path('hooks/phone.ts'), `
       import { defineHook } from 'eve/hooks';
       import { phoneInstructions } from '../instructions/phone';
