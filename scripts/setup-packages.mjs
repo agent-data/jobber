@@ -39,12 +39,13 @@ async function npm(operation, args) {
     const deprecated = /^npm warn deprecated ([@\w./-]+)@[\d.]/i.exec(line);
     const script = /^npm warn install-scripts\s+([@\w./-]+)@[\d.]/i.exec(line);
     if (/security|vulnerab|CVE-\d/i.test(line))
-      warnings.add('Security notice from npm. Review the affected packages and your registry account before continuing.');
+      warnings.add('Security notice from npm ' + operation + '. Review before continuing.');
     if (warnings.size >= 12) warnings.add('Further notices omitted. Review npm diagnostics privately.');
     else if (deprecated) warnings.add(deprecated[1].slice(0, 100) + ' is deprecated.');
     else if (script) warnings.add(script[1].slice(0, 100) + ' has an unreviewed install script.');
     else if (!/^npm warn install-scripts\b/i.test(line))
-      warnings.add('Additional npm notice. Review your registry account and run npm ls --offline in the application folder.');
+      warnings.add('npm ' + operation + ' notice. Check this run’s log if retained.\n' +
+        '    Look in _logs in the npm cache or your npm logs-dir.');
   }
   for (const input of [child.stdout, child.stderr])
     createInterface({ input, crlfDelay: Infinity }).on('line', inspect);
