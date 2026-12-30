@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_preview, check_ownership, check_running, check_protection
+from uninstall import check_preview, check_ownership, check_running, check_protection, check_git_history
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -625,6 +625,10 @@ def exercise(root, entry):
         print("An occupied default folder can be changed without touching existing files.")
 
         app = owner / ".jobber" / "app"
+    if entry == "history":
+        terminal(owner, command, [*prepare, *cancel], **rewrite)
+        check_git_history(owner, app, shell, stash=False)
+        return
     if entry == "interrupted":
         # A missing offline cache interrupts a real install after the transfer.
         output = terminal(owner, command, prepare, npm_config_cache=str(root / "empty cache"), **rewrite)
@@ -653,6 +657,7 @@ def exercise(root, entry):
         assert "Jobber packages and Eve patch verified" in success
         info = (owner / ".local/bin/jobber").stat()
         assert record.read_text().splitlines()[2:] == ["installed", proof, f"launcher {info.st_dev}:{info.st_ino}"]
+        check_git_history(owner, app, shell, stash=True)
         return
     before = baseline(owner)
     for flag in ("-h", "--help"):
@@ -856,6 +861,9 @@ class Install(unittest.TestCase):
 
     def test_pipe_interrupted(self):
         self.exercise_entry("interrupted")
+
+    def test_pipe_history(self):
+        self.exercise_entry("history")
 
     def test_pipe(self):
         self.exercise_entry("pipe")

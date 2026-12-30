@@ -1,6 +1,7 @@
 """Inspect removal through the installed launchers on a disposable account."""
 import os
 import shlex
+import subprocess
 
 
 def check_preview(owner, app, entry, shell, terminal):
@@ -80,7 +81,6 @@ def check_ownership(owner, app, shell):
 
 def check_running(owner, app, terminal, env):
     import json
-    import subprocess
 
     launcher = owner / ".local/bin/jobber"
     private = owner / ".jobber"
@@ -117,7 +117,6 @@ def check_running(owner, app, terminal, env):
 
 
 def check_protection(owner, app, shell):
-    import subprocess
     private = owner / ".jobber"
     launcher = owner / ".local/bin/jobber"
     path = str(launcher.parent) + os.pathsep + os.environ["PATH"]
@@ -162,9 +161,6 @@ def check_protection(owner, app, shell):
     subprocess.run(["git", "init", "-q", nested], check=True, env=dict(HOME=str(owner), PATH=path))
     assert str(workspace) in preview().split("── Keep", 1)[1]
 
-    def git(*args):
-        subprocess.run(["git", "-C", app, "-c", "user.name=Owner", "-c", "user.email=owner@localhost", *args],
-                       check=True, capture_output=True, env=dict(HOME=str(owner), PATH=path))
     alias = private / "installation-tools"
     alias.chmod(0o644)
     preview(code=1)
@@ -174,14 +170,31 @@ def check_protection(owner, app, shell):
     with exclude.open("a") as stream:
         stream.write("\n# My personal ignores\n")
     assert "Downloaded application" not in preview()
-    edited = app / "README.md"
-    with edited.open("a") as stream:
+    print("Legacy provenance, edited exclude file, changed command, linked data and nested repository protected.")
+
+
+def check_git_history(owner, app, shell, *, stash):
+    path = str(owner / ".local/bin") + os.pathsep + os.environ["PATH"]
+
+    def preview():
+        return shell(owner, "jobber uninstall --dry-run", path=path).stdout
+
+    def git(*args):
+        subprocess.run(["git", "-C", app, "-c", "user.name=Owner", "-c", "user.email=owner@localhost", *args],
+                       check=True, capture_output=True, env=dict(HOME=str(owner), PATH=path))
+
+    # Each case starts in its own unmodified download. Restoring a file
+    # cannot restore Git's prior administration history.
+    assert "Downloaded application" in preview()
+    with (app / "README.md").open("a") as stream:
         stream.write("Personal checkout notes\n")
-    git("stash", "push", "-q")
+    if stash:
+        git("stash", "push", "-q")
+    else:
+        git("commit", "-qam", "docs: personal notes")
+    git("diff", "--exit-code")
     assert "Downloaded application" not in preview()
-    git("stash", "pop", "-q")
-    git("commit", "-qam", "docs: personal notes")
-    assert "Downloaded application" not in preview()
-    git("checkout", "-q", "--detach", "HEAD^")
-    assert "Downloaded application" not in preview()
-    print("Legacy provenance, changed command, linked data, a nested repository, stash and local commit protected.")
+    if not stash:
+        git("checkout", "-q", "--detach", "HEAD^")
+        assert "Downloaded application" not in preview()
+    print("Uninstall protected " + ("a stash." if stash else "a local commit even after returning to the downloaded revision."))
