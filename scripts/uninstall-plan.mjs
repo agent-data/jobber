@@ -84,6 +84,18 @@ async function serviceReview(runtime) {
   return stop;
 }
 
+// Private data may contain a separate checkout. Inspect directory entries
+// only, never file bodies or link targets. Keep a mount or repository intact.
+function containsOtherStorage(path, device) {
+  for (const child of readdirSync(path, { withFileTypes: true })) {
+    if (child.name === '.git') return true;
+    if (!child.isDirectory()) continue;
+    const dir = join(path, child.name);
+    if (inspect(dir)?.dev !== device || containsOtherStorage(dir, device)) return true;
+  }
+  return false;
+}
+
 export async function removalPlan({ full }) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
@@ -138,17 +150,26 @@ export async function removalPlan({ full }) {
     [standard.hindsight.pg0Home, values.hindsight.pg0Home, 'Local memory, schedules and pending updates'],
     [standard.hindsight.cache, values.hindsight.cache, 'Local model files'],
     [join(home, 'logs'), null, 'Service logs'], [join(home, 'linq-listener'), null, 'Listener records']];
+  const device = inspect(home).dev;
   for (const [path, selected, label] of stores) {
     if (selected && path !== selected && selected !== workflow)
       keep.push({ path: selected, label: label + ' (custom location)' });
     const info = inspect(path);
     if (!info) continue;
     const owned = info.isDirectory() && realpathSync(path) === path && info.uid === BigInt(process.getuid()) &&
-      info.dev === inspect(home).dev && (!selected || selected === path) && !app.startsWith(path + sep) && app !== path;
+      info.dev === device && (!selected || selected === path) && !app.startsWith(path + sep) && app !== path &&
+      (!full || !containsOtherStorage(path, device));
     (owned ? data : keep).push({ path, label: label + (owned ? '' : ' (unverified)') });
   }
   if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
   if (inspect(evidence)) remove.push({ path: evidence, label: 'Software record' });
+  for (const [label, override] of [['Hindsight sign-in', process.env.HINDSIGHT_API_LLM_CHATGPT_HOME],
+    ['Codex home', process.env.CODEX_HOME]]) {
+    if (!override) continue;
+    const path = override.startsWith('~/') ? join(homedir(), override.slice(2)) : resolve(home, override);
+    if (remove.some(item => path === item.path || path.startsWith(item.path + sep)))
+      keep.push({ path, label });
+  }
   for (const item of [...remove]) {
     if (keep.some(({ path }) => item.path === path || path.startsWith(item.path + sep))) {
       remove.splice(remove.indexOf(item), 1);

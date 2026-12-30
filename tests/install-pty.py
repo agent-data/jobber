@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_preview, check_ownership, check_running
+from uninstall import check_preview, check_ownership, check_running, check_protection
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -699,6 +699,7 @@ def exercise(root, entry):
     assert (linked / ".jobber/installation").read_text().splitlines()[3] == "checkout " + revision
     print("An existing linked application opens from another folder with its selected home.")
 
+    check_protection(owner, app, shell)
     owner = root / "second user"
     owner.mkdir(mode=0o700)
     drive = root / "external drive"
@@ -751,6 +752,9 @@ def exercise(root, entry):
     missing = shell(owner, shlex.quote(str(owner / ".local/bin/jobber")) + " status",
                     path="/usr/bin:/bin:/usr/sbin:/sbin", code=1)
     assert str(app) in missing.stderr and "Reconnect" in missing.stderr
+    absent = shell(owner, shlex.quote(str(owner / ".local/bin/jobber")) + " uninstall --full --dry-run",
+                   path="/usr/bin:/bin:/usr/sbin:/sbin", code=1)
+    assert str(app) in absent.stderr and "Reconnect" in absent.stderr
     output = terminal(owner, command, [], **rewrite)
     assert str(app) in output and "bash setup.sh" in output
     assert not drive.exists() and not (owner / ".jobber/app").exists()

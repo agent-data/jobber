@@ -8,6 +8,15 @@ def check_preview(owner, app, entry, shell, terminal):
     launcher = owner / ".local/bin/jobber"
     path = str(launcher.parent) + os.pathsep + os.environ["PATH"]
     command = shlex.quote(str(app / "scripts/jobber")) + " uninstall"
+
+    def snapshot():
+        paths = [launcher, private, *private.rglob("*")]
+        if not app.is_relative_to(private):
+            paths.extend([app, *app.rglob("*")])
+        return {path: (info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                for path in paths for info in [path.lstat()]}
+
+    before = snapshot()
     help_text = shell(owner, "jobber uninstall --help", path=path).stdout
     assert "--dry-run" in help_text and "--full" in help_text
     for full, run in [(False, "jobber uninstall"), (True, command + " --full")]:
@@ -19,12 +28,6 @@ def check_preview(owner, app, entry, shell, terminal):
         assert any(line.endswith(str(app)) for line in (delete if entry == "pipe" else keep).splitlines())
         assert "local input" not in preview
         assert "Sign Hindsight out" not in preview
-    def snapshot():
-        paths = [launcher, private, *private.rglob("*")]
-        return {path: (info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                for path in paths for info in [path.lstat()]}
-
-    before = snapshot()
     prompt = "Delete these files permanently? [y/N]"
     choose = "Enter Review"
     for args, steps, choice in [
@@ -96,3 +99,60 @@ def check_running(owner, app, terminal, env):
                  [(("Delete these files permanently?",), "\r")], code=0, **env)
     assert before == state()
     print("Both previews and declining removal preserved four processes, login, credentials and settings.")
+
+
+def check_protection(owner, app, shell):
+    import subprocess
+    private = owner / ".jobber"
+    launcher = owner / ".local/bin/jobber"
+    path = str(launcher.parent) + os.pathsep + os.environ["PATH"]
+    cmd = shlex.quote(str(app / "scripts/jobber")) + " uninstall --full --dry-run"
+
+    def preview(code=0, prefix=""):
+        result = shell(owner, prefix + cmd, path=path, code=code)
+        if code:
+            assert not result.stdout and "private" in result.stderr.lower()
+        return result.stdout
+
+    record = private / "installation"
+    saved = record.read_bytes()
+    record.chmod(0o644)
+    preview(code=1)
+    record.chmod(0o600)
+    record.write_bytes(b"".join(saved.splitlines(True)[:3]))
+    assert "Unverified application" in preview()
+    record.write_bytes(saved)
+    tool = launcher.read_bytes()
+    launcher.write_bytes(tool + b"\n# keep this edit\n")
+    assert "Changed or unverified command" in preview()
+    launcher.write_bytes(tool)
+
+    external = owner / "private documents"
+    external.mkdir()
+    note = external / "notes"
+    note.write_text("My private notes")
+    link = private / "workflow"
+    link.symlink_to(external)
+    assert str(link) in preview().split("── Keep", 1)[1]
+    link.unlink()
+    assert note.read_text() == "My private notes"
+    redirected = preview(prefix="WORKFLOW_LOCAL_DATA_DIR=" + shlex.quote(str(external)) + " ")
+    assert str(external) in redirected.split("── Keep", 1)[1]
+
+    workspace = private / "workspace"
+    nested = workspace / "source"
+    subprocess.run(["git", "init", "-q", nested], check=True, env=dict(HOME=str(owner), PATH=path))
+    assert str(workspace) in preview().split("── Keep", 1)[1]
+
+    def git(*args):
+        subprocess.run(["git", "-C", app, "-c", "user.name=Owner", "-c", "user.email=owner@localhost", *args],
+                       check=True, capture_output=True, env=dict(HOME=str(owner), PATH=path))
+    edited = app / "README.md"
+    with edited.open("a") as stream:
+        stream.write("Personal checkout notes\n")
+    git("stash", "push", "-q")
+    assert "Downloaded application" not in preview()
+    git("stash", "pop", "-q")
+    git("commit", "-qam", "docs: personal notes")
+    assert "Downloaded application" not in preview()
+    print("Legacy provenance, changed command, linked data, a nested repository, stash and local commit protected.")
