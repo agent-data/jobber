@@ -13,7 +13,7 @@ import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory
 import { chooseProvider, findGatewayDefault, modelLists, pickModelChoice, tuneSelection } from './model-picker.mjs';
 import { assistantNotices, connectionChanges, selectedConnections } from './connections.mjs';
 import { chooseClaude } from './claude-code.mjs';
-import { additions, removals, updateDestinations } from './setup-channels.mjs';
+import { additions, removals, updateDestinations, visitOrder } from './setup-channels.mjs';
 import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
 import { setupBot } from './telegram-setup.mjs';
@@ -171,7 +171,7 @@ function lastHeartbeat(view) {
 
 // Keep the full summary behind Review. Installation can be approved before
 // the installed Hindsight package can tell us which model would run.
-function showDecision(view, edits, lists, sharedProvider) {
+function showDecision(view, edits, lists, sharedProvider, visiting) {
   const { memory, services, models, downloads, nextAction } = view;
   say('');
   if (downloads.length) say('Software to install  ' + downloads.join(', '));
@@ -186,6 +186,10 @@ function showDecision(view, edits, lists, sharedProvider) {
     const summary = checked ? phoneSummary(checked, edits.participants?.get(item.id), item.updates) : item.conversation === 'setup needed' ? 'Set up later' : item.conversation;
     say('Connection     ' + item.id + ' · ' + summary + (item.updates === false ? ' · Updates off' : ''));
   }
+  if (view.runtime === 'stopped' && view.connections.some(item =>
+      ['mcp', 'a2a'].includes(item.channel) && !visiting.has(item.id) && !edits.channel.includes(item.id)))
+    say('Resume a saved assistant under Change settings → Repair a saved connection.');
+  if (view.repairing.length) say('Repair  ' + view.repairing.join(', '));
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   say('Chat           ' + models.main.provider + ' / ' + models.main.model);
@@ -651,6 +655,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     let checklist = initial;
     let afterInstall;
+    let preparedVisits = [];
+    let preparedApprovals = [];
     for (;;) {
       await bindMemoryDraft();
       let view = afterInstall ?? await review(edits);
@@ -709,7 +715,12 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         !edits['memory-model'] && !edits['memory-provider'] && providerKeys[old] && providerKeys[main.provider] &&
         memoryConnection(saved.hindsight.provider).credential === providerKeys[old] &&
         memoryConnection(memoryProvider(main.provider)).credential === providerKeys[main.provider];
-      const heading = showDecision(view, edits, lists, share && providers[old]);
+      // An install can split this visit in two. Carry the owner's choices
+      // across that boundary without treating saved clients as requests.
+      const approvals = new Map([...preparedApprovals, ...edits.assistants ?? []]);
+      const visiting = new Set([...preparedVisits, ...edits.channel, ...edits.repair ?? []].filter(id =>
+        id !== 'terminal' && !edits.remove?.includes(id) && !deferredPhones.has(id) && !approvals.get(id)?.deferred));
+      const heading = showDecision(view, edits, lists, share && providers[old], visiting);
       if (view.memory.model && view.memory.maxCompletion) {
         const { route: provider, credential, model, maxCompletion } = view.memory;
         const inventory = lists.matching(provider, credential);
@@ -718,8 +729,6 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
           say('Listed output limit ' + capacity + ' may be below Hindsight’s ' + maxCompletion + ' token request. You can change the memory model.');
       }
       if ((view.missing.length || view.nextAction === 'review') && view.next !== view.services.issue) say(view.next);
-      const visiting = new Set([...edits.channel, ...edits.repair ?? []].filter(id =>
-        id !== 'terminal' && !deferredPhones.has(id) && !edits.assistants?.get(id)?.deferred));
       if (view.nextAction === 'save' && visiting.size)
         say('Jobber will keep running. Checking live services can contact your Hindsight service with its saved credentials.');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
@@ -791,7 +800,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         const retained = view.connections.filter(item => item.channel !== 'terminal');
         const id = await choose('Which connection needs setup?', [...retained.map(item => [item.id, item.id]), ['', 'Back']]);
         if (id.startsWith('telegram') || id.startsWith('linq')) await editPhone(id);
-        else if (id) say('After startup, open the live check and choose ' + id + ' for registration and verification steps.');
+        else if (id && !edits.channel.includes(id) && !edits.repair?.includes(id)) (edits.repair ??= []).push(id);
       }
       if (action === 'withdraw') await updateDestinations(saved, edits, view.connections);
       if (action === 'timezone') await timeZone();
@@ -815,10 +824,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const allowed = current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current);
       const result = await prepare({ ...edits, approved: view, restart: view.restart, defer: action === 'defer', 'accept-endpoints': true }, allowed, collectMemoryKey);
       if (view.runtime !== 'stopped' && result.status === 'saved' && visiting.size && action === 'apply')
-        return finishRunning(check(), check, inputs, visiting, edits.assistants);
+        return finishRunning(check(), check, inputs, visiting, approvals);
       if (view.runtime !== 'stopped' && !result.live) return result;
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
-      if (result.live) return finishRunning(result, check, inputs, visiting, edits.assistants);
+      if (result.live) return finishRunning(result, check, inputs, visiting, approvals);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.
@@ -829,6 +838,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         lineChecks.clear();
         for (const name of Object.keys(edits)) delete edits[name];
         Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
+        preparedVisits = visiting;
+        preparedApprovals = [...approvals].filter(([id]) => visiting.has(id));
         afterInstall = result;
         continue;
       }
@@ -853,8 +864,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         say('✓ Signed in to ChatGPT for Jobber.');
       }
       const extra = result.connections.some(item => item.channel !== 'terminal');
-      const first = result.connections.find(item => item.channel !== 'terminal' && !deferredPhones.has(item.id) &&
-        !item.deferred);
+      const first = visitOrder(result.connections).find(item => visiting.has(item.id));
       const next = first?.app === 'claude' ? 'Add Jobber to Claude Code' :
         first?.channel === 'telegram' ? 'Pair Telegram' :
         extra ? 'Check connections' : !result.previousLaunch && canOpenTerminal() ? 'Open chat' : 'Check status';
@@ -862,13 +872,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (!started) return paused('Startup deferred.', 'prepared');
       if (['needs-memory-login', 'cancelled'].includes(started.status)) return paused(started.next, started.status);
       if (!started.live) return unfinished(started);
-      // A saved assistant still needs client-side registration. Use the live
-      // addresses for this launch, including accounts saved on a prior visit.
-      const selected = new Set(started.connections
-        .filter(item => !deferredPhones.has(item.id) && !item.deferred &&
-          (item.channel === 'mcp' || item.channel === 'a2a' || item.mode || item.listenerMode))
-        .map(item => item.id));
-      return finishRunning(started, check, inputs, selected, edits.assistants, !result.previousLaunch);
+      return finishRunning(started, check, inputs, visiting, approvals, !result.previousLaunch);
     }
   } catch (error) {
     if (error !== cancel) throw error;

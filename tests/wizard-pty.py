@@ -253,12 +253,36 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"]):
+if sys.argv[1:] in (["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
     for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
         if qa not in Path(os.environ[key]).resolve().parents:
             raise RuntimeError("Use a separate test home, installation and Claude profile under JOBBER_TEST_ASSISTANTS.")
+
+if sys.argv[1:] == ["assistant-stopped"]:
+    # Start a stopped installation to set up another app. No previously
+    # saved assistant is a request to inspect or modify its client.
+    root = Path(os.environ["JOBBER_HOME"])
+    user = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    original = (user.stat().st_mtime_ns, user.read_bytes())
+    assert json.loads((root / "runtime.json").read_text())["state"] == "stopped"
+    assert os.environ["JOBBER_TIMEZONE"] == "UTC" and 14400 - time.time() % 14400 > 3600
+    _, resumed = wizard([change, (b"Repair a saved connection or edit an account", down * 4 + b"\r"),
+                         (b"Which connection needs setup?", down + b"\r"), cancel], step_timeout=35)
+    assert b"Repair  mcp:second" in resumed
+    pending = channels + [(optional, up * 2 + mark)]
+    _, before = wizard(pending + [cancel], step_timeout=35)
+    assert b"Setup order   A2A app" in before and b"Resume a saved assistant" in before
+    _, shown = wizard(pending + [(b"Save and start Jobber", b"\r"), (b"Next for a2a", down + b"\r")],
+                      step_timeout=240, exit_code=0)
+    assert b"Next   Check connections" in shown and b"Read the public Agent Card" in shown
+    for unexpected in [b"Connect Claude Code", b"User settings", b"Adding Jobber to Claude", b"Add Jobber to Claude",
+                       b"Checking Jobber", b"already saved in Claude Code", b"Claude Code session"]:
+        assert unexpected not in shown, unexpected
+    assert original == (user.stat().st_mtime_ns, user.read_bytes())
+    print("Stopped return started only the requested A2A walkthrough. Earlier Claude user file unchanged.")
+    sys.exit(0)
 
 if sys.argv[1:] == ["assistant-existing"]:
     profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
