@@ -1,3 +1,4 @@
+import { generatedFiles, preparing } from './generated-files.mjs';
 import { command } from './setup-commands.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync } from 'node:fs';
@@ -207,6 +208,7 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     const result = privateUv('install');
     if (result.status !== 0)
       throw new Error(interactive && result.stderr?.trim() || 'Private uv installation failed. Check the host, HTTPS access, checksum and disk space.');
+    generatedFiles(home).record([join(home, 'uv')]);
     completed.push('uv');
     const next = servicePlan(hindsight);
     if (!next.uv || next.issue || !covers(plan, next))
@@ -218,6 +220,7 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     throw new Error('Resolve the Python prerequisites and review setup before preparing local services.');
   if (plan.reuse.length) console.error('Reusing ' + plan.reuse.join(', ') + '.');
   const directory = dirname(dirname(python));
+  const installed = preparing([directory, ...(plan[requirements].python ? [join(home, 'python')] : [])], home);
   function run(args, message, env = platformEnvironment()) {
     console.error(message);
     // uv can include entire registry URLs and transport errors. Keep its
@@ -255,4 +258,5 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     completed.push(...packages);
     console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
   }
+  installed();
 }

@@ -722,7 +722,13 @@ def exercise(root, entry):
     assert (linked / ".jobber/installation").read_text().splitlines()[3] == "checkout " + revision
     print("An existing linked application opens from another folder with its selected home.")
 
-    check_protection(owner, app, shell)
+    for account in (owner, linked):
+        forecast = shell(account, shlex.quote(str(app / "scripts/jobber")) + " uninstall --dry-run",
+                         path="/usr/bin:/bin:/usr/sbin:/sbin").stdout
+        assert "Shared application" in forecast and "Installed packages" not in forecast
+        assert "Downloaded application" not in forecast
+    print("A second installation preserved the application and packages from both homes.")
+
     owner = root / "second user"
     owner.mkdir(mode=0o700)
     drive = root / "external drive"
@@ -753,6 +759,7 @@ def exercise(root, entry):
     assert str(app) in output and git(app, "rev-parse", "HEAD").decode().strip() == revision
     print("Retry installs to the chosen external folder and opens the same wizard.")
 
+    check_protection(owner, app, shell)
     readme = app / "README.md"
     readme.write_text(readme.read_text() + "\nPersonal note\n")
     note = app / "notes"

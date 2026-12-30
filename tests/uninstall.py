@@ -145,6 +145,7 @@ def check_protection(owner, app, shell):
     assert str(external) in redirected.split("── Keep", 1)[1]
 
     workspace = private / "workspace"
+    workspace.mkdir(exist_ok=True)
     nested = workspace / "source"
     subprocess.run(["git", "init", "-q", nested], check=True, env=dict(HOME=str(owner), PATH=path))
     assert str(workspace) in preview().split("── Keep", 1)[1]

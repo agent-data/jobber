@@ -86,8 +86,8 @@ remember_runtime() (
   mv "$temp" "$JOBBER_HOME/installation-tools"
 )
 
-if [[ $download == yes || $runtime == installed ]]; then
-  artifacts=()
+if [[ $download == yes || $runtime == installed || ( -n $install_approved && -f .jobber-generated.json ) ]]; then
+  artifacts=(select)
   if [[ $download == yes ]]; then artifacts+=(downloaded); fi
   if [[ $runtime == installed ]]; then artifacts+=(node); fi
   node scripts/generated-files.mjs "${artifacts[@]}"

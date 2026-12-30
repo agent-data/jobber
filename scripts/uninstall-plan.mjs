@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, administration, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+import { app, administration, evidence, tools, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
 import { home, runtimeRecord, receiptPath } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
@@ -112,6 +112,7 @@ export async function removalPlan({ full }) {
   }
   const generated = generatedFiles();
   const verified = new Set();
+  if (generated.exclusive) verified.add(evidence);
   if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
     verified.add(packages);
   const native = inspect(eve)?.isDirectory() ? inspect(workflow) : undefined;
@@ -130,11 +131,12 @@ export async function removalPlan({ full }) {
       generated.matches(administration) && cleanDownload(download[1], verified))
     remove.push({ path: app, label: 'Downloaded application' });
   else {
-    const reason = copy?.startsWith('checkout ') ? 'Existing checkout' :
+    const reason = generated.shared ? 'Shared application' : copy?.startsWith('checkout ') ? 'Existing checkout' :
       download ? 'Changed or shared download' : 'Unverified application';
     keep.push({ path: app, label: reason + ' (may contain private files)' });
     for (const path of verified)
-      remove.push({ path, label: path === packages ? 'Installed packages' : 'Generated build' });
+      remove.push({ path, label: path === packages ? 'Installed packages' :
+        path === evidence ? 'Generated file record' : 'Generated build' });
   }
   const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
     ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
@@ -163,7 +165,15 @@ export async function removalPlan({ full }) {
     (owned ? data : keep).push({ path, label: label + (owned ? '' : ' (unverified)') });
   }
   if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
-  if (inspect(evidence)) remove.push({ path: evidence, label: 'Software record' });
+  const privateTools = generatedFiles(home);
+  for (const [name, label] of [['node', 'Private Node and npm'], ['uv', 'Private uv'], ['python', 'Private Python'],
+    ['hindsight/venv', 'Hindsight environment']]) {
+    const path = join(home, name);
+    if (!inspect(path)) continue;
+    if (privateTools.matches(path)) remove.push({ path, label });
+    else keep.push({ path, label: label + ' (unverified)' });
+  }
+  if (privateTools.exclusive) remove.push({ path: tools, label: 'Private software record' });
   for (const [label, override] of [['Hindsight sign-in', process.env.HINDSIGHT_API_LLM_CHATGPT_HOME],
     ['Codex home', process.env.CODEX_HOME]]) {
     if (!override) continue;

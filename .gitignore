@@ -12,3 +12,5 @@ node_modules
 
 /optional/*/current
 /optional/*/.install-*
+
+/.jobber-generated.json
