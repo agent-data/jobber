@@ -313,12 +313,10 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
   }
   const lists = modelLists();
   let metadata;
-  let signedIn = false;
   let resolveGateway = false;
   let suggested = true;
   async function pickModel() {
     const picked = await ask(pickModelChoice(main, { beforeList: key, lists }));
-    signedIn = Boolean(lists.get({ provider: 'chatgpt', credential: 'Eve', scope: 'account' })?.inventory);
     metadata = picked.metadata;
     const changed = main?.provider !== picked.choice.provider;
     useModel(picked.choice);
@@ -724,12 +722,12 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (result.status !== 'prepared') return unfinished(result);
       prepared = true;
       for (const item of result.connections) if (item.conversation === 'unavailable') say(item.id + '  ' + item.next);
-      if (usesEvePlan(result.models) && !signedIn) {
+      if (usesEvePlan(result.models) && !lists.signedIn) {
         const accepted = await approve('Check Eve’s ChatGPT sign-in and sign in if needed? This may renew your session.');
         if (accepted !== true) return paused('Eve’s ChatGPT sign-in check is pending.');
         try { await login(); }
         catch (error) { return paused(error.message); }
-        say('Eve sign-in checked. Model access and inference remain unverified.');
+        say('✓ Signed in to ChatGPT for Jobber.');
       }
       const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current), result);
       if (!started) return paused('Startup deferred.', 'prepared');

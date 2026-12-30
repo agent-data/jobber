@@ -1,3 +1,6 @@
+import { choiceList } from './choice-list.mjs';
+import { openai, chatgpt } from 'eve/models/openai';
+import { anthropic } from 'eve/models/anthropic';
 import catalog from '../models/public-catalog.json' with { type: 'json' };
 import { withListedCapacity } from './model-readiness.mjs';
 import { providers } from '../models/native.mjs';
@@ -31,16 +34,7 @@ export async function modelPicker({ input = process.stdin, output = process.stde
   return choice ? updateModelSettings(role, choice, report.saved) : cancelled();
 }
 
-// Clack's select highlights the first row. A provider without a saved
-// choice needs an explicit answer. https://bomb.sh/docs/clack/packages/prompts/#text
-export async function chooseProvider(message, choices, io) {
-  const match = input => choices.find(([id], index) =>
-    input?.trim() === String(index + 1) || input?.trim().toLowerCase() === id);
-  io.output.write(choices.map(([, label], i) => '  ' + (i + 1) + '. ' + label).join('\n') + '\n');
-  const answer = await text({ ...io, message: message + ' · enter a number',
-    validate: value => match(value) ? undefined : 'Choose a number from 1 to ' + choices.length + '.' });
-  return isCancel(answer) ? answer : match(answer)[0];
-}
+export { choiceList as chooseProvider };
 
 export async function pickSelection(current, io = {}) {
   const picked = await pickModelChoice(current, io);
@@ -53,6 +47,7 @@ export function modelLists() {
   const entries = new Map();
   const id = ({ provider, credential, scope }) => [provider, credential, scope].join(':');
   return {
+    signedIn: false,
     get: target => entries.get(id(target)),
     matching(provider, credential) {
       const route = { provider, credential };
@@ -111,20 +106,20 @@ function customConnection(provider) {
 }
 
 function providerOptions() {
-  return Object.entries(providers).map(([id, route]) => {
-    const effect = customConnection(id) ? 'Custom endpoint · exact ID only'
-      : id === 'chatgpt' ? 'sign in or renew and list plan models'
-      : id === 'gateway' ? 'browse public models · key for use'
-      : 'list account models with your API key';
-    return [id, route.name + ' · ' + effect];
-  });
+  return Object.entries(providers).map(([id, route]) => [id, route.name +
+    (customConnection(id) ? ' (custom endpoint)' : id === 'chatgpt' ? ' (sign in)' :
+      route.publicList && id === 'gateway' ? ' (public catalog)' : ' (API key)')]);
 }
 
-async function menu(io, message, choices, initialValue) {
-  return select({ ...io, message, initialValue, options: choices.map(([value, label]) => ({ value, label })) });
+function providerAction(id) {
+  if (id === 'keep') return 'Keep current model';
+  if (customConnection(id)) return 'Enter model ID';
+  if (id === 'chatgpt') return 'Sign in and list models';
+  return id === 'gateway' ? 'List public models' : 'Continue to API access';
 }
 
 async function exactModel(io) {
+  io.output.write('Model access and compatibility remain unverified.\n');
   const value = await text({ ...io, message: 'Exact model ID', validate: value => value?.trim() ? undefined : 'Enter the exact model ID.' });
   return isCancel(value) ? null : { id: value.trim() };
 }
@@ -139,17 +134,21 @@ async function search(io, inventory, memory, broader, current) {
   if (broader) io.output.write('All models · some cannot chat, use tools or return structured responses.\n');
   if (rows.some(row => row.input != null || row.output != null))
     io.output.write('Base USD per million tokens (input / output). Rates may vary.\n');
-  const options = rows.map(row => ({ value: row, label: row.name,
-    hint: [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ') }));
-  // With a query, every result is a model. Clear the query for navigation.
-  options.unshift({ value: 'more', label: 'More options · refresh, exact ID, all models or back' });
-  const start = rows.find(row => row.id === current?.model) ?? rows[0];
-  const result = await autocomplete({ ...io, message: (memory ? 'Choose a memory model' : 'Choose a model') + ' · type to search',
-    initialValue: start, options, maxItems: 7,
-    filter: (query, option) => !query || (option.value !== 'more' &&
-      (option.label + ' ' + option.value.id).toLowerCase().includes(query.toLowerCase())),
+  // Only public Eve factories supply a recommendation. A base slug is
+  // different from a priority ID. See docs/model-controls.md.
+  const provider = inventory.provider;
+  const factory = { openai, chatgpt, anthropic }[provider];
+  const saved = memory?.model ?? (current?.provider === provider ? current.model : undefined);
+  const retained = rows.find(row => row.id === saved);
+  const preferred = !memory && !retained && factory ? factory().modelId : undefined;
+  const start = retained ?? rows.find(row => row.id === preferred);
+  const options = rows.map(row => [row, row.name + (row.id === preferred ? ' (Eve default)' : ''),
+    [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ')]);
+  const result = await choiceList(memory ? 'Memory model' : 'Chat model', options, {
+    ...io, focus: start, filter: ([row], query) => (row.name + ' ' + row.id).toLowerCase().includes(query),
+    actions: [['exact', 'Enter a model ID'], ['more', 'More options'], ['back', memory ? 'Back to memory' : 'Back to providers']],
   });
-  return isCancel(result) ? null : result;
+  return isCancel(result) ? null : result === 'exact' ? exactModel(io) : result;
 }
 
 async function browse(io, provider, options, current) {
@@ -164,8 +163,8 @@ async function browse(io, provider, options, current) {
   const target = { provider, credential, scope: provider === 'gateway' ? 'public' : 'account' };
   if (route.publicList && lists.get({ ...target, scope: 'account' })) target.scope = 'account';
   const say = line => io.output.write(line + '\n');
-  const title = memory ? 'Choose a memory model' : 'Choose a model';
-  if (plan) say('Listing can renew a login. Sign-in survives cancellation. Eve and Hindsight have separate grants.');
+  const title = memory ? 'Memory model' : 'Chat model';
+  if (plan) say('Sign-in can renew your session and survives cancellation.');
   let entry = lists.get(target);
   let action = entry && !entry.error ? 'search' : !memory && !entry ? 'refresh' : 'more';
   let inventory = entry?.inventory;
@@ -176,8 +175,12 @@ async function browse(io, provider, options, current) {
       entry = await lists.refresh(target, async () => {
         if (plan && memory) return memoryList(io.signal);
         if (plan) {
-          try { await login(); }
-          catch (error) { throw new ModelDiscoveryError(error.message); }
+          if (!lists.signedIn) {
+            try { await login(); }
+            catch (error) { throw new ModelDiscoveryError(error.message); }
+            lists.signedIn = true;
+            say('✓ Signed in to ChatGPT for Jobber.');
+          }
           return accountProgress('Reading ChatGPT account models', signal => discoverModels(provider, { signal }), io.signal);
         }
         say('Reading ' + route.name + ' ' + target.scope + ' models…');
@@ -192,25 +195,25 @@ async function browse(io, provider, options, current) {
     }
     if (action === 'search' || action === 'all') {
       const dated = entry?.error ? ' · dated ' + inventory.observedAt.slice(0, 10) : '';
-      say(inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
+      say((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
       const row = await search(io, inventory, memory, action === 'all', current);
       if (row !== 'more') return row;
     }
     const { error } = entry ?? {};
     if (error) say(error.message);
-    const list = plan ? memory ? 'Hindsight account models · may renew login' : 'Eve account models · sign in or renew'
+    const list = plan ? memory ? 'Hindsight account models · may renew login' : lists.signedIn ? 'ChatGPT model list' : 'ChatGPT sign-in and model list'
       : target.scope === 'public' ? 'public models' : 'models with ' + credential;
     const choices = [
       ...(inventory?.models.length ? [['search', error ? 'Browse retained list · access unverified' : 'Search listed models'],
         ['all', 'Browse all models · some may be incompatible']] : []),
       ['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list],
-      ['exact', 'Enter exact model ID'],
+      ...(plan && !memory && !lists.signedIn ? [] : [['exact', 'Enter a model ID']]),
       ...(error?.temporary && !inventory && !plan ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
       ...(route.publicList && target.scope === 'public' ? [['account', 'List account models with ' + credential]] : []),
       ...(beforeList && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
       ['back', memory ? 'Back to memory' : 'Back to providers'],
     ];
-    action = await menu(io, title, choices);
+    action = await choiceList(title, choices, io);
     if (isCancel(action)) return null;
     if (action === 'back') return 'back';
     if (action === 'exact') return exactModel(io);
@@ -229,24 +232,12 @@ export async function pickModelChoice(current, { input = process.stdin, output =
   lists = modelLists(), beforeList, memory, memoryList } = {}) {
   const io = { input, output, signal };
   for (;;) {
-    const choices = [...providerOptions(), ['exact', 'Enter exact model ID · no lookup']];
+    const choices = providerOptions();
     if (current) choices.unshift(['keep', 'Keep ' + current.provider + ' / ' + current.model]);
-    let provider = memory?.route ?? (current ? await menu(io, 'Provider connection', choices)
-      : await chooseProvider(beforeList ? 'Choose a model provider' : 'Provider connection', choices, io));
+    const provider = memory?.route ?? await choiceList('Model provider', choices, { ...io, confirm: providerAction });
     if (isCancel(provider)) return null;
     if (provider === 'keep') return { choice: current };
-    let row;
-    if (provider === 'exact') {
-      provider = await menu(io, 'Provider for exact ID', [
-        ...Object.entries(providers).map(([id, route]) => [id, route.name + (route.key ? ' · ' + route.key : ' · plan')]),
-        ['back', 'Back to providers'],
-      ], current?.provider);
-      if (isCancel(provider)) return null;
-      if (provider === 'back') continue;
-      row = await exactModel(io);
-    } else {
-      row = await browse(io, provider, { lists, beforeList, memory, memoryList }, current);
-    }
+    const row = await browse(io, provider, { lists, beforeList, memory, memoryList }, current);
     if (!row || (row === 'back' && memory)) return null;
     if (row === 'back') continue;
     const model = row.id;

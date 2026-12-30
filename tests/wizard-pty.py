@@ -73,6 +73,26 @@ os.environ.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
 down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
+if sys.argv[1:] == ["provider"]:
+    for columns in ("60", "80"):
+        _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"2\r" + down + b" \r"),
+                           (b"Anthropic API key", b"\x1b")], env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
+        assert "› ○ OpenAI (API key)".encode() in shown and "● Anthropic".encode() in shown
+        assert b"Enter a model ID" not in shown and b"Reading" not in shown
+    sys.exit(0)
+
+if sys.argv[1:] == ["models"]:
+    for columns in ("60", "80"):
+        _, shown = wizard([(b"Model provider", down + b" \r"), (b"Anthropic API key", b"local input\r"),
+                           (b"Browse dated", down * 2 + b" \r"), (b"Type to search", b"\r"),
+                           (b"Press Space", b"Claude Sonnet 5"), (b"Space types", down + b" "),
+                           ("● Claude Sonnet 5".encode(), b"z\r"), (b"Press Space", b"\x1b")],
+                          env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
+        assert "› ○ Claude Sonnet 5 (Eve default)".encode() in shown
+        assert b"Enter a model ID" in shown and shown.count(b"Reading Anthropic") == 1
+        assert b"Memory service" not in shown
+    sys.exit(0)
+
 if sys.argv[1:] == ["first"]:
     opened = [(b"Choose a model provider", b"7\r"),
               (b"Provider for exact ID", b"\r"), (b"Exact model ID", b"gpt-4.1\r"),

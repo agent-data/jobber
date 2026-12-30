@@ -33,7 +33,7 @@ test('a newly listed Gateway model retains verified capacity in setup and models
     env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' }, encoding: 'utf8',
   }));
   const selected = await pickModelChoice(undefined, { ...picker([
-    ['Choose a model provider', '3\r'], ['type to search', 'vercel/auto\r'],
+    ['Model provider', '\x1b[B'.repeat(2) + ' \r'], ['Type to search', 'vercel/auto\x1b[B \r'],
   ]), beforeList: () => assert.fail('Gateway public browsing must not request credentials') });
   assert.equal(selected.choice.model, 'vercel/auto');
   const baseline = config('setup', '--json', '--provider', 'gateway', '--model', selected.choice.model);
@@ -45,8 +45,8 @@ test('a newly listed Gateway model retains verified capacity in setup and models
   execFileSync(process.execPath, ['scripts/jobber.mjs', 'setup', '--provider', 'google', '--model', 'gemini-2.5-flash-lite'],
     { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' } });
   const result = await modelPicker(picker([
-    ['Model role', '\r'], ['Provider connection', '\x1b[B'.repeat(3) + '\r'],
-    ['type to search', 'vercel/auto\r'], ['Reasoning (Eve setting)', '\r'],
+    ['Model role', '\r'], ['Model provider', '\x1b[B'.repeat(3) + ' \r'],
+    ['Type to search', 'vercel/auto\x1b[B \r'], ['Reasoning (Eve setting)', '\r'],
   ]));
   assert.equal(result.status, 'saved');
   assert.deepEqual(result.saved.main, selected.choice);

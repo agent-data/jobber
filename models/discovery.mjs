@@ -163,7 +163,10 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
         models: ids.filter(safe).map(id => ({ id, name: id })) };
     } catch (error) {
       signal?.throwIfAborted();
-      throw new ModelDiscoveryError(chatGptRecovery(error));
+      const denied = /Authentication failed \(40[13]\)/.test(error.message);
+      throw new ModelDiscoveryError(denied ? 'ChatGPT denied access to the model list. Check your plan and account.'
+        : /Codex|credential|signed in|revoked|expired/i.test(error.message) ? chatGptRecovery(error)
+        : 'Could not load the ChatGPT model list. Check your connection and retry the list.');
     }
   }
   if (credential && credential !== route.key && credential !== 'HINDSIGHT_API_LLM_API_KEY')

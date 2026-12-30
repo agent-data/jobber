@@ -1,14 +1,15 @@
 import { command } from './setup-commands.mjs';
 export const help = `${command('setup')}   Review or finish setup.
 ${command('start')}   Start Jobber and resume background work.
-${command('status')}   Check services and scheduled work.
+${command('stop')}    Stop Jobber and its background work.
+${command('status')}  Check services and scheduled work.
 ${command('connect')}   Start a fresh terminal session.
 ${command('connect', '--session ID')}   Resume the displayed session ID.
 ${command('connect', '--print "prompt"')}   Send once in a separate session and exit.
 ${command('usage', '--session ID')}   Show session tokens and model costs.
 
 Use /exit to disconnect and leave Jobber running. Use /new to end
-the current session. Run ${command('stop')} to stop Jobber.`;
+the current session. Background work continues until you stop Jobber.`;
 
 // Eve 1.27 checks both streams after we would have registered a destination.
 // Match that check before opening or resuming a session. See docs/terminal.md.

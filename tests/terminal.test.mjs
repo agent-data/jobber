@@ -11,8 +11,9 @@ function run(...args) {
     env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH }, encoding: 'utf8',
   });
 }
-test('terminal help explains fresh, resume and disconnect before setup', () => {
-  const result = run('--help');
+for (const flag of ['-h', '--help']) test('terminal ' + flag + ' lists lifecycle commands before setup', () => {
+  const result = run(flag);
+  assert.match(result.stdout, /start +Start.*\n.*stop +Stop.*\n.*status +Check/);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /fresh/);
   assert.match(result.stdout, /--session ID/);
