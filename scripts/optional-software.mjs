@@ -4,6 +4,7 @@ import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSy
 import { basename, dirname, join, relative } from 'node:path';
 import { command, quote, softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
+import { generatedFiles, linqLink } from './generated-files.mjs';
 
 const checkout = join(import.meta.dirname, '..');
 const software = { id: 'linq', label: 'Linq CLI' };
@@ -182,7 +183,6 @@ export function prepareLinq(root = checkout) {
     // listener may still be using the previous directory.
     symlinkSync(basename(dir), join(dir, 'next'));
     renameSync(join(dir, 'next'), join(projectDir, 'current'));
-    return { ...review, ready: true, reused: false };
   } catch (cause) {
     const detail = cause instanceof InstallerError ? cause.message
       : '. Check the installation files, permissions and free space, then retry setup.';
@@ -196,4 +196,8 @@ export function prepareLinq(root = checkout) {
     }
     throw failure;
   }
+  // The activation succeeded. A failure recording ownership must never
+  // remove software already visible through the current link.
+  if (root === checkout) generatedFiles().record([dir, linqLink]);
+  return { ...review, ready: true, reused: false };
 }

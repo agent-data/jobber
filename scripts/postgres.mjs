@@ -28,7 +28,7 @@ function binary(config, env) {
   // Compatibility with the existing selected wheel environment. This imports only
   // stdlib distribution metadata, never Hindsight, and uv stays strictly offline.
   return checked(uvExecutable(), ['run', '--offline', '--no-project', '--python', config.discoveryPython,
-    '--', 'python', '-c', 'from importlib.metadata import distribution; print(distribution("pg0-embedded").locate_file("pg0/bin/pg0"))'], env).trim();
+    '--', 'python', '-B', '-c', 'from importlib.metadata import distribution; print(distribution("pg0-embedded").locate_file("pg0/bin/pg0"))'], env).trim();
 }
 // pg0 removes stopped metadata before startup. Publish a complete credential
 // with the new instance directory before initdb, and keep it across retries.

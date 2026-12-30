@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, administration, evidence, tools, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
+import { app, administration, evidence, tools, generatedFiles, identity, inspect, linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
 import { home, runtimeRecord, receiptPath, readOwnership } from './runtime-record.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
@@ -155,6 +155,17 @@ export async function removalPlan({ full }) {
   if (generated.exclusive) verified.add(evidence);
   if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
     verified.add(packages);
+  if (generated.exclusive && inspect(linq)?.isDirectory() && realpathSync(linq) === linq) {
+    const selected = generated.matches(linqLink) && readlinkSync(linqLink);
+    for (const name of readdirSync(linq)) {
+      if (!/^\.install-[a-zA-Z0-9]{6}$/.test(name)) continue;
+      const path = join(linq, name);
+      if (generated.matches(path) && (selected || !inspect(linqLink))) {
+        if (name === selected) verified.add(linqLink);
+        verified.add(path);
+      }
+    }
+  }
   const native = inspect(eve)?.isDirectory() ? inspect(workflow) : undefined;
   const binding = native?.isSymbolicLink() && runtime?.workflowData === values.runtime.workflowData &&
     resolve(eve, readlinkSync(workflow)) === runtime.workflowData;
@@ -177,7 +188,7 @@ export async function removalPlan({ full }) {
     keep.push({ path: app, label: reason + ' (may contain private files)' });
     for (const path of verified)
       remove.push({ path, label: path === packages ? 'Installed packages' :
-        path === evidence ? 'Generated file record' : 'Generated build' });
+        path === evidence ? 'Generated file record' : path.startsWith(linq + sep) ? 'Linq CLI' : 'Generated build' });
   }
   const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
     ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
@@ -204,24 +215,29 @@ export async function removalPlan({ full }) {
   }
   const pg = standard.hindsight.pg0Home;
   const instance = join(pg, 'instances/jobber');
+  let privateInstallation = false;
   const database = 'Local memory, schedules and pending updates';
   if (values.hindsight.pg0Home !== pg) keep.push({ path: values.hindsight.pg0Home, label: database + ' (custom storage)' });
   if (inspect(pg)) {
     if (values.hindsight.pg0Home === pg && runtime?.postgres?.configuration?.pg0Home === pg &&
         ownedDirectory(instance, device, full) && managedInstance(runtime, instance)) {
       data.push({ path: instance, label: database });
-      if (readdirSync(join(pg, 'instances')).some(name => name !== 'jobber'))
-        keep.push({ path: join(pg, 'instances'), label: 'Other database instances' });
+      const siblings = readdirSync(join(pg, 'instances')).filter(name => name !== 'jobber');
+      for (const name of siblings)
+        keep.push({ path: join(pg, 'instances', name), label: 'Other database instance' });
+      privateInstallation = !siblings.length && runtime.postgres.configuration.pg0Installation === standard.hindsight.pg0Installation;
     } else keep.push({ path: pg, label: 'Unverified local database storage' });
   }
   const { cache, python, pg0Installation } = values.hindsight;
   if (inspect(cache) || cache !== standard.hindsight.cache)
     keep.push({ path: cache, label: 'Hugging Face cache and shared credentials' });
   if (python !== standard.hindsight.python) keep.push({ path: python, label: 'Existing Python' });
-  if (inspect(pg0Installation) || pg0Installation !== standard.hindsight.pg0Installation)
-    keep.push({ path: pg0Installation, label: 'Shared PostgreSQL installation' });
-  if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
   const privateTools = generatedFiles(home);
+  if (privateInstallation && pg0Installation === standard.hindsight.pg0Installation && privateTools.matches(pg0Installation))
+    remove.push({ path: pg0Installation, label: 'Private PostgreSQL software' });
+  else if (inspect(pg0Installation) || pg0Installation !== standard.hindsight.pg0Installation)
+    keep.push({ path: pg0Installation, label: 'Shared or unverified PostgreSQL installation' });
+  if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
   for (const [name, label] of [['node', 'Private Node and npm'], ['uv', 'Private uv'], ['python', 'Private Python'],
     ['hindsight/venv', 'Hindsight environment']]) {
     const path = join(home, name);
@@ -243,9 +259,14 @@ export async function removalPlan({ full }) {
       keep.push({ ...item, label: item.label + ' (contains protected files)' });
     }
   }
-  const roots = [app, home, record].map(path => identity(inspect(path)));
+  // Atomic configuration and credential saves can also change the authority
+  // to stop or disconnect a service when the owner is keeping their files.
+  const roots = [app, home, record, join(home, 'config.json'), join(home, '.env')].map(path => {
+    const entry = inspect(path);
+    return entry && identity(entry);
+  });
   for (const item of remove) item.identity = identity(inspect(item.path));
-  return { app, home, record, roots, full, stop, remove, keep, runtime, login,
+  return { app, home, record, launcher, roots, full, stop, remove, keep, runtime, login,
     ...(full ? await signOutOption(values) : {}) };
 }
 
@@ -255,10 +276,13 @@ export async function recheckRemoval(plan, { stopped = false } = {}) {
   const next = await removalPlan(plan);
   function reviewed(current) {
     const { roots, remove, stop, runtime, signOut } = current;
-    return { roots, signOut, stop: stopped ? undefined : stop, start: stopped ? undefined : runtime?.startedAt,
+    return { roots, signOut, stop: stopped ? undefined : stop, start: runtime?.startedAt,
       remove: remove.map(item => stopped && [receiptPath, runtime?.scheduler?.receipt,
         ...(runtime?.telegram ?? []).map(bot => bot.receipt)].includes(item.path) ? item.path : item) };
   }
+  const { login, runtime } = next;
+  if (stopped && (login.installed || login.active || login.pending || runtime && runtime.state !== 'stopped'))
+    throw new Error('Verify that Jobber and startup at login are stopped before removing files.');
   if (!isDeepStrictEqual(reviewed(plan), reviewed(next)))
     throw new Error('The installation changed. Review uninstall again before removing files.');
   return next;

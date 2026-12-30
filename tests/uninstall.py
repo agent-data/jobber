@@ -102,10 +102,16 @@ def check_running(owner, app, terminal, env):
         delete, keep = text.split("Delete permanently", 1)[1].split("── Keep", 1)
         assert any(line.endswith(str(instance)) for line in (delete if args else keep).splitlines())
         assert not any(line.endswith(str(instance.parent.parent)) for line in delete.splitlines())
+        if "PG0_INSTALLATION_DIR" in env:
+            assert env["PG0_INSTALLATION_DIR"] in keep
+        else:
+            assert str(instance.parent.parent / "installation") in delete
+        assert env["HF_HOME"] in keep and env["JOBBER_HINDSIGHT_PYTHON"] in keep
         if "JOBBER_TEST_CATALOG" not in os.environ:
             assert "Downloaded application" in text or "Existing checkout" in text
-        terminal(owner, shlex.quote(str(launcher)) + " uninstall --full",
-                 [(("Delete these files permanently?",), "\r")], code=0, **env)
+        steps = [] if args else [(("Enter Review",), "\r")]
+        terminal(owner, shlex.quote(str(launcher)) + " uninstall" + (" --full" if args else ""),
+                 [*steps, (("Delete these files permanently?",), "\r")], code=0, **env)
     assert before == state()
     print("Both previews and declining removal preserved four processes, login, credentials and settings.")
 
