@@ -1,12 +1,12 @@
 // This runs before node_modules exists. Keep npm's script policy and its own
 // private log. See docs/storage.md#private-tools for the output contract.
 import { spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
 import { verifyEvePatch } from './check-eve-patch.mjs';
 
-const warn = new Set();
+const warnings = new Set();
 const say = console.error;
 const advice = {
   ENOTCACHED: 'npm is offline and lacks a required package. Check the cache or registry access.',
@@ -24,6 +24,8 @@ async function npm(operation, args) {
   // recognized fields from the current command, even on a verbose install.
   function inspect(raw) {
     const line = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}]/gu, '');
+    // npm_config_loglevel=verbose requests npm's own log paths on success.
+    log ??= /^npm verbose logfile (\/.{1,4095})$/.exec(line)?.[1];
     const error = /^npm (?:error|ERR!) (.*)$/i.exec(line)?.[1];
     if (error) {
       code = /^code ([A-Z0-9_]{1,40})$/.exec(error)?.[1] ?? code;
@@ -36,25 +38,25 @@ async function npm(operation, args) {
     if (!/^npm (warn|notice)\b/i.test(line)) return;
     const deprecated = /^npm warn deprecated ([@\w./-]+)@[\d.]/i.exec(line);
     const script = /^npm warn install-scripts\s+([@\w./-]+)@[\d.]/i.exec(line);
-    if (warn.size >= 12) warn.add('Further notices omitted. Review the private npm log.');
-    else if (deprecated) warn.add(deprecated[1].slice(0, 100) + ' is deprecated.');
-    else if (script) warn.add(script[1].slice(0, 100) + ' has an unreviewed install script.');
+    if (/security|vulnerab|CVE-\d/i.test(line))
+      warnings.add('Security notice from npm. Review it privately before continuing.');
+    if (warnings.size >= 12) warnings.add('Further notices omitted. Review npm diagnostics privately.');
+    else if (deprecated) warnings.add(deprecated[1].slice(0, 100) + ' is deprecated.');
+    else if (script) warnings.add(script[1].slice(0, 100) + ' has an unreviewed install script.');
     else if (!/^npm warn install-scripts\b/i.test(line))
-      warn.add('Review the private npm log for additional notices.');
+      warnings.add('Review additional npm notices in your private terminal.');
   }
   for (const input of [child.stdout, child.stderr])
     createInterface({ input, crlfDelay: Infinity }).on('line', inspect);
   child.on('error', error => { code = error.code; });
-  const success = await new Promise(resolve => child.on('close', (status, signal) => {
-    if (status !== 0) {
-      const step = operation === 'ci' ? 'Package installation' : 'Dependency check';
-      say('× ' + step + ' failed (npm ' + operation + ', ' + (code ?? signal ?? 'exit ' + status) + ').');
-      say('  ' + (problem ?? advice[code] ?? 'Check registry access, free space and npm settings.'));
-      if (log && statSync(log, { throwIfNoEntry: false })?.isFile()) say('  Private npm log   ' + log);
-    }
-    resolve(status === 0);
-  }));
-  return success;
+  const [status, signal] = await new Promise(resolve => child.on('close', (...result) => resolve(result)));
+  if (status !== 0) {
+    const step = operation === 'ci' ? 'Package installation' : 'Dependency check';
+    say('× ' + step + ' failed (npm ' + operation + ', ' + (code ?? signal ?? 'exit ' + status) + ').');
+    say('  ' + (problem ?? advice[code] ?? 'Check registry access, free space and npm settings.'));
+  }
+  if (log && existsSync(log)) say('  Private npm log   ' + log);
+  return status === 0;
 }
 
 async function prepare() {
@@ -79,7 +81,7 @@ async function prepare() {
 }
 
 if (!await prepare()) process.exitCode = 1;
-if (warn.size) {
+if (warnings.size) {
   say('\n  npm warnings');
-  for (const warning of warn) say('  • ' + warning);
+  for (const warning of warnings) say('  • ' + warning);
 }

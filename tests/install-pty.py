@@ -634,7 +634,9 @@ def exercise(root, entry):
         assert not (owner / ".local/bin/jobber").exists()
         retry = output.strip().splitlines()[-1]
         replace = [key("Replace the existing packages?", "y\r")] if (app / "node_modules").exists() else []
-        success = terminal(owner, retry, [*prepare, *replace, *cancel])
+        success = terminal(owner, retry, [*prepare, *replace, *cancel], npm_config_loglevel="verbose")
+        assert "Private npm log" in success and "npm verbose" not in success
+        assert "prebuild-install --runtime" not in success and "npm install-scripts approve" not in success
         assert "prebuild-install is deprecated" in success and "npm warnings" in success
         assert "patch-package" not in success and "npm run" not in success.split("Model provider")[0]
         assert "Jobber packages and Eve patch verified" in success
@@ -677,8 +679,15 @@ def exercise(root, entry):
         dependency.rename(root / "saved eve")
         output = terminal(owner, command, [key("Replace the existing packages?", "n\r")])
         assert "npm ci replaces node_modules" in output and not dependency.exists()
+        assert "Dependency check failed" in output and "eve is missing" in output and "Model provider" not in output
         assert (app / "node_modules/ai/package.json").is_file()
         (root / "saved eve").rename(dependency)
+        patch = app / "patches/distribution/eve+1.27.0.patch"
+        patch.rename(root / "saved patch")
+        output = terminal(owner, command, [key("Replace the existing packages?", "n\r")])
+        assert "Eve patch verification failed" in output and "Model provider" not in output
+        assert "Dependency check failed" not in output and "ENOENT" in output
+        (root / "saved patch").rename(patch)
         print("Declining package repair preserves the installed dependencies.")
         check_persistent_path(app)
         check_launcher(app)
@@ -711,6 +720,7 @@ def exercise(root, entry):
     assert retry == command
     record = owner / ".jobber/installation"
     location = record.read_bytes()
+    assert location.splitlines()[2:] == [b"downloading-add", b"-", b"-"]
     missing = root / "unavailable"
     drive.rename(missing)
     recovery = terminal(owner, retry, [], **rewrite)
@@ -808,7 +818,7 @@ class Install(unittest.TestCase):
     def test_checkout(self):
         self.exercise_entry("checkout")
 
-    def test_interrupted_pipe(self):
+    def test_pipe_interrupted(self):
         self.exercise_entry("interrupted")
 
     def test_pipe(self):
