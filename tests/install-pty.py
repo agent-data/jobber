@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_preview, check_ownership
+from uninstall import check_preview, check_ownership, check_running
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -442,6 +442,7 @@ def managed_return(owner, app, command, steps, options):
         assert "Jobber session " + session in resumed and "No model input recorded" in resumed
         assert "⚠" not in resumed
         print("Reached an idle chat and resumed the same session through the printed command.")
+        check_running(owner, app, terminal, env)
         with (owner.parent / "operation.log").open("xb") as log:
             subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
                            env=dict(env, JOBBER_HOME=str(private), JOBBER_TEST_LAUNCHER="1",

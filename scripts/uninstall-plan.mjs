@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
 import { app, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
-import { home, runtimeRecord } from './runtime-record.mjs';
+import { home, runtimeRecord, receiptPath } from './runtime-record.mjs';
+import { ownedProcess } from './process-identity.mjs';
 import { loginManager } from './login.mjs';
 
 const base = join(homedir(), '.jobber');
@@ -60,12 +61,37 @@ function cleanDownload(revision, generated) {
   } catch { return false; }
 }
 
+async function serviceReview(runtime) {
+  const login = loginManager(home);
+  const stop = [];
+  if (!runtime || runtime.state === 'stopped') stop.push('No active Jobber services recorded.');
+  else {
+    const services = [['Scheduler', runtime.scheduler], ['Eve', runtime.eve],
+      ['Managed Hindsight', runtime.hindsight], ['PostgreSQL', runtime.postgres],
+      ...(runtime.telegram ?? []).map(item => ['Telegram polling', item])];
+    for (const [name, service] of services) {
+      if (service?.process && ownedProcess(service.process, receiptPath)) stop.push(name);
+    }
+    if (!stop.length) stop.push('Check incomplete shutdown before removing files.');
+  }
+  if (runtime?.linqListeners?.length || runtime?.listener) {
+    const { ownedListeners } = await import('./linq-runtime.mjs');
+    if (ownedListeners(runtime).some(item => !item.removal))
+      stop.push('Managed Linq listener and subscription (remote cleanup checked only after approval)');
+  }
+  stop.push(login.installed ? 'Startup at login   ' + login.file :
+    login.supported ? 'No startup at login' : 'Startup at login unavailable');
+  return stop;
+}
+
 export async function removalPlan({ full }) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
-  const login = loginManager(home);
-  const stop = [runtime && runtime.state !== 'stopped' ? 'Jobber and background services' : 'Jobber is stopped',
-    login.installed ? 'Startup at login   ' + login.file : login.supported ? 'No startup at login' : 'Startup at login unavailable'];
+  const stop = await serviceReview(runtime);
+  const { readSettingsFile, previewSettings, defaults } = await import('./settings.mjs');
+  const saved = readSettingsFile();
+  const { values } = previewSettings(saved);
+  const standard = defaults();
   const remove = [], keep = [];
   const data = full ? remove : keep;
   if (inspect(launcher)) {
@@ -76,8 +102,15 @@ export async function removalPlan({ full }) {
   const verified = new Set();
   if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
     verified.add(packages);
+  const native = inspect(eve)?.isDirectory() ? inspect(workflow) : undefined;
+  const binding = native?.isSymbolicLink() && runtime?.workflowData === values.runtime.workflowData &&
+    resolve(eve, readlinkSync(workflow)) === runtime.workflowData;
+  if (native && !binding) {
+    const actual = native.isDirectory() && workflow === values.runtime.workflowData;
+    (actual ? data : keep).push({ path: workflow, label: actual ? 'Local conversations' : 'Unverified Workflow storage' });
+  }
   for (const path of buildOutputs) {
-    if (path === eve && inspect(workflow)) continue;
+    if (path === eve && native && !binding) continue;
     if (generated.matches(path)) verified.add(path);
   }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
@@ -90,11 +123,37 @@ export async function removalPlan({ full }) {
     for (const path of verified)
       remove.push({ path, label: path === packages ? 'Installed packages' : 'Generated build' });
   }
-  for (const [name, label] of [['config.json', 'Settings'], ['.env', 'Saved keys'], ['workspace', 'Workspace']]) {
+  const files = [['config.json', 'Settings'], ['.env', 'Saved keys'], ['connection.json', 'Assistant access'],
+    ['runtime.json', 'Service records'], ['runtime-operation.json', 'Operation record'], ['linq-enrollment.json', 'Linq enrollment']];
+  for (const name of readdirSync(home))
+    if (/^(scheduler-worker\.\d+|telegram-[a-f0-9]+-[a-f0-9]{12})\.json$/.test(name)) files.push([name, 'Worker record']);
+  for (const [name, label] of files) {
     const path = join(home, name);
-    if (inspect(path)) data.push({ path, label });
+    if (!inspect(path)) continue;
+    checkPrivate(path);
+    data.push({ path, label });
   }
-  remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
+  const stores = [[standard.workspace, values.workspace, 'Workspace'],
+    [standard.runtime.workflowData, values.runtime.workflowData, 'Conversations'],
+    [standard.hindsight.pg0Home, values.hindsight.pg0Home, 'Local memory, schedules and pending updates'],
+    [standard.hindsight.cache, values.hindsight.cache, 'Local model files'],
+    [join(home, 'logs'), null, 'Service logs'], [join(home, 'linq-listener'), null, 'Listener records']];
+  for (const [path, selected, label] of stores) {
+    if (selected && path !== selected && selected !== workflow)
+      keep.push({ path: selected, label: label + ' (custom location)' });
+    const info = inspect(path);
+    if (!info) continue;
+    const owned = info.isDirectory() && realpathSync(path) === path && info.uid === BigInt(process.getuid()) &&
+      info.dev === inspect(home).dev && (!selected || selected === path) && !app.startsWith(path + sep) && app !== path;
+    (owned ? data : keep).push({ path, label: label + (owned ? '' : ' (unverified)') });
+  }
+  if (inspect(join(home, 'installation-tools'))) remove.push({ path: join(home, 'installation-tools'), label: 'Tool locations' });
   if (inspect(evidence)) remove.push({ path: evidence, label: 'Software record' });
+  for (const item of [...remove]) {
+    if (keep.some(({ path }) => item.path === path || path.startsWith(item.path + sep))) {
+      remove.splice(remove.indexOf(item), 1);
+      keep.push({ ...item, label: item.label + ' (contains protected files)' });
+    }
+  }
   return { app, home, record, full, stop, remove, keep };
 }

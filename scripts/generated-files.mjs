@@ -18,6 +18,14 @@ export const buildCaches = [join(packages, '.cache'), join(packages, '.nitro')];
 export const identity = info => info.dev + ':' + info.ino;
 export const inspect = path => lstatSync(path, { bigint: true, throwIfNoEntry: false });
 
+// Eve 1.27 can leave empty session directories after a chat. Even a
+// single file or link here requires separate review before removal.
+function emptySandbox(path, device) {
+  const info = inspect(path);
+  return info?.isDirectory() && info.dev === device &&
+    readdirSync(path).every(child => emptySandbox(join(path, child), device));
+}
+
 // lstat doesn't follow a final link. Check the real parent too. Directory
 // mtimes include changes to separately owned children such as Workflow.
 function fingerprint(root) {
@@ -33,10 +41,7 @@ function fingerprint(root) {
       for (const child of readdirSync(path).sort()) {
         const next = join(path, child);
         if (root === packages && buildCaches.includes(next) || next === workflow) continue;
-        // An idle terminal session leaves this empty skeleton in Eve 1.27.
-        if (root === eve && child === 'sandbox-cache' && !name &&
-            inspect(next)?.isDirectory() && readdirSync(next, { recursive: true }).join() === 'host,host/sessions' &&
-            inspect(join(next, 'host'))?.isDirectory() && inspect(join(next, 'host/sessions'))?.isDirectory()) continue;
+        if (path === eve && child === 'sandbox-cache' && emptySandbox(next, device)) continue;
         visit(next, join(name, child));
       }
     } else if (info.isSymbolicLink()) digest.update(JSON.stringify(readlinkSync(path)));

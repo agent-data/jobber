@@ -68,3 +68,31 @@ def check_ownership(owner, app, shell):
     readme.write_bytes(original)
     assert "Downloaded application" in forecast()
     print("Tracked and ignored owner work each protected the application.")
+
+
+def check_running(owner, app, terminal, env):
+    import json
+    import subprocess
+
+    launcher = owner / ".local/bin/jobber"
+    private = owner / ".jobber"
+
+    def state():
+        info = json.loads(subprocess.check_output([launcher, "status"], env=env, cwd=owner))
+        assert info["state"] == "ready"
+        return (info["login"], [info[name]["process"] for name in ("eve", "scheduler", "postgres", "hindsight")],
+                [(private / name).read_bytes() for name in ("config.json", ".env", "connection.json", "installation", "runtime.json")])
+
+    before = state()
+    for args in [[], ["--full"]]:
+        text = subprocess.check_output([launcher, "uninstall", "--dry-run", *args], text=True, env=env, cwd=owner)
+        assert all(label in text for label in ["Eve", "Scheduler", "PostgreSQL", "Managed Hindsight"])
+        assert "Sign Hindsight out" not in text
+        assert str(private / "workflow") in text and str(private / "hindsight/pg0") in text
+        assert (app / ".eve/.workflow-data").is_symlink()
+        if "JOBBER_TEST_CATALOG" not in os.environ:
+            assert "Downloaded application" in text or "Existing checkout" in text
+        terminal(owner, shlex.quote(str(launcher)) + " uninstall --full",
+                 [(("Delete these files permanently?",), "\r")], code=0, **env)
+    assert before == state()
+    print("Both previews and declining removal preserved four processes, login, credentials and settings.")
