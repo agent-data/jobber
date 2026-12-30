@@ -1,13 +1,19 @@
 import { parseArgs } from 'node:util';
 import { command } from './setup-commands.mjs';
 
+const logout = 'Sign Hindsight out of ChatGPT on this computer';
+const effect = 'Other local copies using this login will need to sign in again.';
+
 function review(plan) {
   const paths = items => items.map(({ path, label }) => label + '   ' + path);
   return [plan.full ? 'Remove Jobber and its data' : 'Keep my data',
     'Application   ' + plan.app, 'Personal data   ' + plan.home,
     '\n── Stop ──', ...plan.stop, '\n── Delete permanently ──', ...paths(plan.remove),
     '\n── Keep ──', ...paths(plan.keep),
-    'Shared tools, sign-ins, external memory and assistant settings.',
+    'Shared tools, external memory, assistant registrations and copied credentials.',
+    'Other accounts, Codex and Eve sign-ins and owner-managed webhooks.',
+    ...(plan.signOutIssue ? [plan.signOutIssue] : []),
+    ...(plan.signOut ? [plan.logout ? 'Selected separately   ' + logout : '□ ' + logout + ' (off by default)', effect] : []),
     plan.full ? 'If you connected an assistant such as Claude Code or Codex, ask it to remove the Jobber MCP server.'
       : 'Saved tasks and connections can resume after you reinstall and approve startup.',
   ].join('\n');
@@ -44,6 +50,13 @@ export async function uninstall(args) {
     if (dry) {
       console.log(review(plan));
       return;
+    }
+    if (plan.signOut) {
+      const { isCancel, multiselect } = await import('@clack/prompts');
+      const selected = await multiselect({ message: effect, output: process.stderr, required: false,
+        initialValues: [], options: [{ value: 'logout', label: logout }] });
+      if (isCancel(selected)) return cancel();
+      plan.logout = selected.includes('logout');
     }
     console.error(review(plan));
     const { approve } = await import('./setup-prompts.mjs');

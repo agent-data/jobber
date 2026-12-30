@@ -98,6 +98,10 @@ def check_running(owner, app, terminal, env):
         assert "Sign Hindsight out" not in text
         assert str(private / "workflow") in text and str(private / "hindsight/pg0") in text
         assert (app / ".eve/.workflow-data").is_symlink()
+        instance = private / "hindsight/pg0/instances/jobber"
+        delete, keep = text.split("Delete permanently", 1)[1].split("── Keep", 1)
+        assert any(line.endswith(str(instance)) for line in (delete if args else keep).splitlines())
+        assert not any(line.endswith(str(instance.parent.parent)) for line in delete.splitlines())
         if "JOBBER_TEST_CATALOG" not in os.environ:
             assert "Downloaded application" in text or "Existing checkout" in text
         terminal(owner, shlex.quote(str(launcher)) + " uninstall --full",
@@ -119,6 +123,8 @@ def check_protection(owner, app, shell):
             assert not result.stdout and "private" in result.stderr.lower()
         return result.stdout
 
+    grant = preview(prefix="JOBBER_HINDSIGHT_MODE=managed HINDSIGHT_API_LLM_PROVIDER=chatgpt ")
+    assert "Sign Hindsight out" not in grant and "Hindsight sign-in unverified" in grant
     record = private / "installation"
     saved = record.read_bytes()
     record.chmod(0o644)
@@ -153,6 +159,15 @@ def check_protection(owner, app, shell):
     def git(*args):
         subprocess.run(["git", "-C", app, "-c", "user.name=Owner", "-c", "user.email=owner@localhost", *args],
                        check=True, capture_output=True, env=dict(HOME=str(owner), PATH=path))
+    alias = private / "installation-tools"
+    alias.chmod(0o644)
+    preview(code=1)
+    alias.chmod(0o600)
+    assert "Downloaded application" in preview()
+    exclude = app / ".git/info/exclude"
+    with exclude.open("a") as stream:
+        stream.write("\n# My personal ignores\n")
+    assert "Downloaded application" not in preview()
     edited = app / "README.md"
     with edited.open("a") as stream:
         stream.write("Personal checkout notes\n")
@@ -160,5 +175,7 @@ def check_protection(owner, app, shell):
     assert "Downloaded application" not in preview()
     git("stash", "pop", "-q")
     git("commit", "-qam", "docs: personal notes")
+    assert "Downloaded application" not in preview()
+    git("checkout", "-q", "--detach", "HEAD^")
     assert "Downloaded application" not in preview()
     print("Legacy provenance, changed command, linked data, a nested repository, stash and local commit protected.")

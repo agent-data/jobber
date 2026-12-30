@@ -211,7 +211,7 @@ def check_launcher(checkout):
             assert re.search(r" start +Start.*\n.* stop +Stop.*\n.* status +Check", text)
             assert "/exit" in text and "leave Jobber running" in text
         unusable.rmdir()
-        for operation in ("setup", "start", "stop", "status"):
+        for operation in ("setup", "start", "stop", "status", "uninstall"):
             assert "jobber " + operation in help_text
             assert str(full) + "' " + operation in direct.stdout
         assert "jobber --session ID" in help_text and "jobber --print" in help_text
@@ -727,7 +727,13 @@ def exercise(root, entry):
                          path="/usr/bin:/bin:/usr/sbin:/sbin").stdout
         assert "Shared application" in forecast and "Installed packages" not in forecast
         assert "Downloaded application" not in forecast
-    print("A second installation preserved the application and packages from both homes.")
+    (app / "node_modules/eve").rename(root / "saved shared dependency")
+    terminal(linked, command, [key("Replace the existing packages?", "y\r"), *cancel], **rewrite)
+    for account in (owner, linked):
+        forecast = shell(account, shlex.quote(str(account / ".local/bin/jobber")) + " uninstall --full --dry-run",
+                         path="/usr/bin:/bin:/usr/sbin:/sbin").stdout
+        assert "Shared application" in forecast and "Installed packages" not in forecast
+    print("Shared packages stayed protected through replacement and both launchers.")
 
     owner = root / "second user"
     owner.mkdir(mode=0o700)

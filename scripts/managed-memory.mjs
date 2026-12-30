@@ -175,7 +175,7 @@ function authentication(info, key) {
 
 // Use the same installation as managed start. Never surface raw Python errors,
 // which can contain private configuration. See ../docs/managed-memory.md.
-function readManagedGeneration(hindsight) {
+export function readManagedGeneration(hindsight) {
   const { provider } = hindsight;
   const result = spawnSync(hindsight.python, ['-I', '-B', fileURLToPath(new URL('./hindsight-config.py', import.meta.url))], {
     encoding: 'utf8', env: generationEnvironment(hindsight),

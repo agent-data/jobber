@@ -79,6 +79,10 @@ function admin(python, args, stdio) {
 // without a session or a grant without plan consent. See docs/managed-memory.md.
 function status(python) {
   console.error('Checking local Hindsight sign-in and plan permission…');
+  return memoryGrantStatus(python);
+}
+
+export function memoryGrantStatus(python) {
   const result = admin(python, ['status'], 'pipe');
   if (result.status === 1 && /^error: No ChatGPT plan credentials at /m.test(result.stderr))
     return { signedIn: false, planUsage: false };
