@@ -82,23 +82,35 @@ function status(python) {
   return memoryGrantStatus(python);
 }
 
-export function memoryGrantStatus(python, { requireRecord = false } = {}) {
+export function memoryGrantStatus(python, { forRemoval = false } = {}) {
   const result = admin(python, ['status'], 'pipe');
-  if (!requireRecord && result.status === 1 && /^error: No ChatGPT plan credentials at /m.test(result.stderr))
+  if (result.status === 1 && /^error: No ChatGPT plan credentials at /m.test(result.stderr))
     return { signedIn: false, planUsage: false };
   if (result.status === 0) {
     const session = /^Signed in: (yes|no)$/m.exec(result.stdout);
     const grant = /^Plan usage enabled: (yes|no)$/m.exec(result.stdout);
-    if (session && grant) return { signedIn: session[1] === 'yes', planUsage: grant[1] === 'yes' };
+    if (session && grant) {
+      const status = { signedIn: session[1] === 'yes', planUsage: grant[1] === 'yes' };
+      // Hindsight can replace an account in the same directory. Compare
+      // its native registration in memory only, never in setup output.
+      if (forRemoval) {
+        status.clientId = /^Client id: (.+)$/m.exec(result.stdout)?.[1];
+        status.subject = /^Account: .* \(subject (.+)\)$/m.exec(result.stdout)?.[1];
+      }
+      return status;
+    }
   }
   return { signedIn: null, planUsage: null };
 }
 
 // Hindsight 1.3.1 keeps the registration, even after local logout. A
 // missing or unreadable file cannot verify this operation. See docs/uninstall.md.
-export function signOutMemory(python) {
+export function signOutMemory({ python, clientId, subject }) {
+  if (!clientId || !subject) throw new Error('Unverified Hindsight registration.');
   const result = admin(python, ['logout', '--local-only'], 'pipe');
-  if (result.status !== 0 || memoryGrantStatus(python, { requireRecord: true }).signedIn !== false)
+  if (result.status !== 0) throw new Error('Local Hindsight logout failed.');
+  const current = memoryGrantStatus(python, { forRemoval: true });
+  if (current.signedIn !== false || current.clientId !== clientId || current.subject !== subject)
     throw new Error('Local Hindsight logout could not be verified.');
 }
 

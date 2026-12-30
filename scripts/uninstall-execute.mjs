@@ -37,7 +37,8 @@ function removeReviewed(plan, retireDownload) {
   const { app, home, record, roots, remove, full } = plan;
   const retained = full ? undefined : retainedRecord(plan);
   console.error('Removing the reviewed files…');
-  console.error('If interrupted, check the manual cleanup guide in docs/uninstall.md before reinstalling.');
+  console.error('If interrupted, check the manual cleanup guide before reinstalling.\n' +
+    'https://github.com/agent-data/jobber/blob/codex/apt584-preview/docs/uninstall.md#manual-cleanup');
   let path = record;
   try {
     for (const item of remove) {

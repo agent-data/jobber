@@ -16,7 +16,7 @@ function review(plan) {
     'Shared tools, external memory, assistant registrations and copied credentials.',
     'Other accounts, Codex and Eve sign-ins and owner-managed webhooks.',
     ...(plan.signOutIssue ? [plan.signOutIssue] : []),
-    ...(plan.signOut ? [plan.logout ? 'Selected separately   ' + logout : '□ ' + logout + ' (off by default)', effect] : []),
+    ...(plan.signOut ? ['\n── Local sign-out ──', plan.logout ? '✓ ' + logout : '□ ' + logout + ' (off by default)', effect] : []),
     plan.full ? reminder
       : 'Saved tasks and connections can resume after you reinstall and approve startup.',
   ].join('\n');
@@ -27,7 +27,7 @@ export async function uninstall(args) {
     const flag = { type: 'boolean', default: false };
     const { values } = parseArgs({ args, options: { full: flag, 'dry-run': flag, help: { ...flag, short: 'h' } } });
     if (values.help) {
-      console.log(command('uninstall') + ' [--full] [--dry-run]\nReview uninstall. Keep your data by default.\n  --full      Also remove verified local data. Review exclusions and confirm separately.\n  --dry-run   Preview only. No changes.');
+      console.log(command('uninstall') + ' [--full] [--dry-run]\nReview uninstall. Keep your data by default.\n  --full      Also remove verified local data.\n              Check exclusions and confirm separately.\n  --dry-run   Preview only. No changes.');
       return;
     }
     const dry = values['dry-run'];

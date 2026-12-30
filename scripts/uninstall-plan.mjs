@@ -139,9 +139,9 @@ async function signOutOption(values) {
     if (!info.chatgpt) return {};
     if (info.version !== '1.3.1') return uncertain;
     const { memoryGrantStatus } = await import('./setup-memory.mjs');
-    const { signedIn } = memoryGrantStatus(hindsight.python);
-    if (signedIn === null) return uncertain;
-    return signedIn ? { signOut: hindsight.python } : {};
+    const { signedIn, clientId, subject } = memoryGrantStatus(hindsight.python, { forRemoval: true });
+    if (signedIn === null || signedIn && (!clientId || !subject)) return uncertain;
+    return signedIn ? { signOut: { python: hindsight.python, clientId, subject } } : {};
   } catch {
     return hindsight.provider === 'chatgpt' ? uncertain : {};
   }
@@ -274,7 +274,7 @@ function reviewPrivateFiles({ full, standard, values, runtime, data, keep, remov
 
 // Both dry runs and the final confirmation use this exact scope. The
 // caller owns the installation locator, which is finalized after removal.
-export async function removalPlan({ full }, reservation) {
+export async function removalPlan({ full, checkSignIn = full }, reservation) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
   const { stop, login, pendingLinq } = await serviceReview(runtime);
@@ -311,7 +311,7 @@ export async function removalPlan({ full }, reservation) {
   });
   for (const item of remove) item.identity = identity(inspect(item.path));
   return { app, home, record, launcher, copy, roots, full, stop, remove, keep, runtime, login, pendingLinq,
-    ...(full ? await signOutOption(values) : {}) };
+    ...(checkSignIn ? await signOutOption(values) : {}) };
 }
 
 // Hold only across the final approved recheck and application removal.
@@ -324,11 +324,12 @@ export function reserveApplication(plan) {
 // The service manager and worker replace their own receipts during shutdown.
 // Compare the approved scope again after those changes, before any deletion.
 export async function recheckRemoval(plan, { stopped = false, reservation } = {}) {
-  const next = await removalPlan(plan, reservation);
+  // A declined logout gives us no reason to re-read the local account.
+  const next = await removalPlan({ full: plan.full, checkSignIn: Boolean(plan.logout) }, reservation);
   if (reservation && !reservation.held()) throw new Error('The application reservation changed. Retry uninstall.');
   function reviewed(current) {
     const { roots, remove, stop, runtime, signOut } = current;
-    return { roots, signOut, stop: stopped ? undefined : stop, start: runtime?.startedAt,
+    return { roots, signOut: plan.logout ? signOut : undefined, stop: stopped ? undefined : stop, start: runtime?.startedAt,
       remove: remove.map(item => stopped && [receiptPath, runtime?.scheduler?.receipt,
         ...(runtime?.telegram ?? []).map(bot => bot.receipt)].includes(item.path) ? item.path : item) };
   }
