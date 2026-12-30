@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
 import { readEvePatch, verifyEvePatch } from './check-eve-patch.mjs';
+import { app, generatedFiles, identity, inspect, packages, reserveWriter } from './generated-files.mjs';
 
 const warnings = new Set();
 const say = console.error;
@@ -60,7 +61,7 @@ async function npm(operation, args) {
   return status === 0;
 }
 
-async function prepare() {
+async function prepare(install) {
   let expected;
   try {
     expected = readEvePatch(process.cwd());
@@ -69,7 +70,6 @@ async function prepare() {
     say('  ' + error.message);
     return 1;
   }
-  const install = process.argv[2] === 'install';
   if (install) {
     say('Installing Jobber packages…');
     if (!await npm('ci', ['--include=dev', '--ignore-scripts=false', '--no-audit', '--no-fund'])) return 1;
@@ -92,7 +92,25 @@ async function prepare() {
   return 0;
 }
 
-process.exitCode = await prepare();
+// npm ci removes existing dependencies before installation. Reserve the
+// checkout after consent and hold it through verification and publication.
+// https://docs.npmjs.com/cli/v11/commands/npm-ci/#description
+async function installPackages() {
+  let reservation;
+  try {
+    reservation = reserveWriter(identity(inspect('.')));
+    const generated = generatedFiles(app, reservation);
+    generated.select();
+    const status = await prepare(true);
+    if (!status) generated.record([packages]);
+    return status;
+  } catch (error) {
+    say('× ' + error.message);
+    return 1;
+  } finally { reservation?.release(); }
+}
+
+process.exitCode = process.argv[2] === 'install' ? await installPackages() : await prepare(false);
 if (warnings.size) {
   say('\n  npm warnings');
   for (const warning of warnings) say('  • ' + warning);

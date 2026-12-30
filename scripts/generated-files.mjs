@@ -71,8 +71,8 @@ function fingerprint(root) {
   return digest.digest('hex');
 }
 
-// Different homes have different runtime locks. Reserve this checkout only
-// for final compare and publication, or for approved recheck and removal.
+// Different homes have different runtime locks. Reserve this checkout for
+// publication, package replacement, or approved recheck and removal.
 // https://git-scm.com/docs/api-lockfile
 export function reserveWriter(expected) {
   const sameApp = () => {
@@ -108,7 +108,7 @@ export function reserveWriter(expected) {
 // The private installer owns acquisition and revision. A generated group
 // belongs to one physical private home. When a second installation reuses
 // this checkout, neither home can claim exclusive use again.
-export function generatedFiles(root = app) {
+export function generatedFiles(root = app, heldWriter) {
   const file = root === app ? evidence : tools;
   const original = root === app && identity(inspect(app));
   // Standalone Linq software preparation may precede a private home.
@@ -125,7 +125,8 @@ export function generatedFiles(root = app) {
   const exclusive = valid && saved.owner === owner;
   const groups = exclusive ? saved.groups : {};
   function publish(owner, groups) {
-    const reservation = original && reserveWriter(original);
+    const reservation = original && !heldWriter && reserveWriter(original);
+    if (heldWriter && !heldWriter.held()) throw new Error('Application reservation changed. Retry setup.');
     try {
       // A different home can select this checkout while the build runs.
       // Never overwrite the intervening invalidation with stale evidence.
@@ -141,7 +142,8 @@ export function generatedFiles(root = app) {
   return {
     exclusive, shared: valid && !exclusive,
     select() {
-      if (inspect(writer)) throw new Error('Another operation may be active. Check ' + writer + ' before retrying.');
+      if (heldWriter ? !heldWriter.held() : inspect(writer))
+        throw new Error('Another operation may be active. Check ' + writer + ' before retrying.');
       if (valid && !exclusive && saved.owner !== null) publish(null, {});
     },
     matches(path) {
@@ -164,11 +166,10 @@ export function preparing(paths, root = app) {
   return () => generated.record(owned);
 }
 
-// Called on first placement, when this app is selected again, and after npm ci.
+// Called on first placement and when this app is selected again.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const generated = generatedFiles();
   generated.select();
   if (process.argv.includes('downloaded')) generated.record([administration]);
   if (process.argv.includes('node')) generatedFiles(home).record([join(home, 'node')]);
-  if (process.argv.includes('packages')) generated.record([packages]);
 }
