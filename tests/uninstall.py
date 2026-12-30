@@ -242,6 +242,9 @@ def check_full(owner, app, install, options, terminal, env=None):
         assert receipts and "scheduler.delivery.started" not in (home / "logs/scheduler.log").read_text()
         files.extend(receipts)
         assert (app / ".eve/.workflow-data").is_symlink()
+        if "JOBBER_TEST_CATALOG" in os.environ:
+            catalog = app / ".eve/cache/model-catalog.json"
+            saved[catalog] = catalog.read_bytes()
         assert all((app / name).is_dir() for name in (".output", ".jobber-build"))
     assert all(path.is_file() for path in files)
     locks = {path: path.stat().st_ino for path in home.glob("*.lock")}

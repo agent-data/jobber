@@ -183,6 +183,11 @@ function reviewApplication({ copy, full, values, runtime, data, keep, remove, re
     if (path === eve && native && !binding) continue;
     if (generated.matches(path)) verified.add(path);
   }
+  // A pre-existing cache can protect .eve. On full removal unlink only
+  // this installation's verified Workflow binding. Its store is reviewed
+  // independently. See https://eve.dev/docs/guides/deployment/workflow-worlds#use-the-local-world
+  if (full && binding && generated.exclusive && !verified.has(eve))
+    remove.push({ path: workflow, label: 'Workflow link' });
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
   const children = download && identity(inspect(app)) === download[2] && generated.matches(administration) &&
     reviewedDownload(download[1], reservation ? new Set([...verified, writer]) : verified);
