@@ -1,7 +1,7 @@
 import { parseEnv } from 'node:util';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -204,6 +204,15 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   let restarted;
   try {
     const first = await start(t, built.scheduling.timezone, expected, Boolean(sessionId));
+    // A genuine receipt copied from a running installation still points
+    // to its live process. Reject the different home before opening a key.
+    const other = mkdtempSync(join(home, 'different-home-'));
+    copyFileSync(join(home, 'runtime.json'), join(other, 'runtime.json'));
+    const registration = spawnSync(process.execPath, ['scripts/setup-claude.mjs'], {
+      encoding: 'utf8', env: { JOBBER_HOME: other, PATH: '/usr/bin:/bin', HOME: other },
+    });
+    assert.equal(registration.status, 1);
+    assert.match(registration.stderr, /No running local Jobber/);
     const denied = await fetch(`${first.eve.url}/eve/v1/info`);
     assert.equal(denied.status, 401, 'Native built routes must not admit anonymous callers.');
     // A status check must leave an unavailable credential untouched.

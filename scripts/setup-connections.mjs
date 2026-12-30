@@ -142,7 +142,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
         isDeepStrictEqual(approval, saved);
       if (await visitClient({ shell: launchShell, saved, approved,
         remember: (previous, choice) => inputs.assistant(id, previous, choice),
-        access: (choice, signal) => access(item, result.live, choice, signal),
+        access: (choice, signal) => access(item, result.live, choice, { signal }),
       })) invited.add(clients[item.app]);
       if (!remaining) break;
       remaining.delete(id);

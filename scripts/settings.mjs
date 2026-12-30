@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
-import { homedir } from 'node:os';
+import { home } from './runtime-record.mjs';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup } from './managed-memory.mjs';
@@ -10,8 +10,7 @@ import { notificationSettings } from '../notifications/destination.mjs';
 import { providers } from '../models/native.mjs';
 import { modelDefaults, modelsFromSettings, validateModelSettings } from '../models/settings.mjs';
 
-if (process.env.JOBBER_HOME === '') throw new Error('JOBBER_HOME must name a directory.');
-export const home = resolve(process.env.JOBBER_HOME ?? join(homedir(), '.jobber'));
+export { home };
 export const configPath = join(home, 'config.json');
 export const envPath = join(home, '.env');
 // Child operations must resolve the committed file again, with each

@@ -1,10 +1,9 @@
 import { createHmac, hkdfSync, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { connectionPassword, receiptPath } from './runtime-record.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { providerKeys } from '../models/native.mjs';
 import { buildSettings } from '../models/settings.mjs';
-import { acquireLock, checkPrivate } from '../models/private-files.mjs';
+import { acquireLock } from '../models/private-files.mjs';
 import { configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
 import { telegramKeys } from './telegram-account.mjs';
 import { linqInputs } from './linq-settings.mjs';
@@ -12,27 +11,8 @@ import { generationEnvironment } from './managed-memory.mjs';
 import { ownedProcess } from './process-identity.mjs';
 import { eveEnvironment, home, memoryKey } from './settings.mjs';
 
-export const receiptPath = join(home, 'runtime.json');
+export { connectionPassword, readOwnership, receiptPath, runtimeRecord } from './runtime-record.mjs';
 export const activationTarget = Symbol('private launch comparison');
-// Invalid JSON can include private input in Node's diagnostics. Never
-// mistake an unreadable ownership record for a missing installation.
-export function readOwnership(path) {
-  checkPrivate(path);
-  try {
-    const record = JSON.parse(readFileSync(path, 'utf8'));
-    if (record && typeof record === 'object' && !Array.isArray(record)) return record;
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-  }
-  throw new Error('Cannot read the private ownership record. Inspect ' + path + ' before retrying.');
-}
-export function runtimeRecord() {
-  const record = readOwnership(receiptPath);
-  if (!record) return;
-  if (record.home !== home || typeof record.appRoot !== 'string' || resolve(record.appRoot) !== resolve(import.meta.dirname, '..'))
-    throw new Error('Use the application and home recorded for this installation.');
-  return record;
-}
 
 export function lockActivation() {
   return acquireLock(home, 'activation.lock', 'Jobber is applying a change. Wait for it to finish and retry.');
@@ -75,15 +55,6 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
     receivers: tag('receivers', [...receiverNames].sort().map(name => [name, process.env[name]])),
     quick: tag('quick', env.JOBBER_QUICK_MODEL_SET, env.JOBBER_QUICK_MODEL),
     search: tag('search', env.AGENT_DATA_BASE_URL, env.AGENT_DATA_API_KEY) };
-}
-
-export function connectionPassword() {
-  const path = join(home, 'connection.json');
-  checkPrivate(path);
-  if (!existsSync(path)) throw new Error('Restore the private connection.json used to launch Jobber.');
-  const { password } = JSON.parse(readFileSync(path, 'utf8'));
-  if (typeof password !== 'string' || !password.trim()) throw new Error('Restore the private connection.json used to launch Jobber.');
-  return password;
 }
 
 // The wizard and structured controls approve the same whole change. Never

@@ -14,11 +14,6 @@ export function claudeTarget(shell) {
   return { root, profile: join(override ?? HOME, '.claude.json') };
 }
 
-export function httpEntry(url, password) {
-  const Authorization = 'Basic ' + Buffer.from('jobber-local:' + password).toString('base64');
-  return { type: 'http', url, headers: { Authorization } };
-}
-
 export async function registerClaude(shell, entry, signal) {
   if (shell.CLAUDECODE || !claudeTarget(shell)) return 'unavailable';
   const env = Object.fromEntries(Object.entries(shell).filter(([name]) =>

@@ -1,63 +1,36 @@
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
-import { callerUrl, selectedConnections } from './connections.mjs';
-import { connectionPassword, receiptPath, runtimeRecord } from './activation.mjs';
-import { ownedProcess } from './process-identity.mjs';
+import { selectedConnections } from './connections.mjs';
+import { mcpAccess, ownedEndpoint } from './assistant-access.mjs';
 import { home, readSettingsFile } from './settings.mjs';
 import { choose, say } from './setup-prompts.mjs';
 import { quote } from './setup-commands.mjs';
-import { httpEntry } from './claude-registration.mjs';
 import { clients as labels } from './assistant-clients.mjs';
 
 const clients = Object.values(labels).filter(name => name !== labels.a2a);
 const later = ['later', 'Finish later'];
 const reference = '${JOBBER_MCP_AUTHORIZATION}';
 
-// A saved name is not a service grant. Bind approval to this specific
-// installation, launch and selected profile. Never follow redirects while
-// verifying a private header. See docs/mcp.md#setup-and-running-services.
-function localTarget(item, live, assistant) {
+// Only the wizard has a saved target. Bind this visit's approval to that
+// exact app and profile before passing its service evidence to discovery.
+function sameSelection(item, assistant) {
   const saved = selectedConnections(readSettingsFile()).find(entry => entry.id === item.id);
-  if (!saved || saved.channel !== item.channel || !isDeepStrictEqual(saved.assistant, assistant)) return;
-  const receipt = runtimeRecord();
-  const url = callerUrl(item.channel, receipt);
-  if (!url || url !== item.url || receipt.startedAt !== live.startedAt || receipt.eve.url !== live.origin ||
-      !isDeepStrictEqual(receipt.eve.process, live.identity) || !ownedProcess(receipt.eve.process, receiptPath)) return;
-  return url;
+  return saved?.channel === item.channel && isDeepStrictEqual(saved.assistant, assistant);
 }
 
 export function assistantAccess() {
-  let verified;
-  return async (item, live, assistant, signal) => {
-    try {
-      const url = localTarget(item, live, assistant);
-      if (!url || item.channel !== 'mcp') return;
-      const entry = httpEntry(url, connectionPassword());
-      // Native MCP serves all clients. Reuse protocol discovery only
-      // after rechecking the selected app, live process, URL and header.
-      if (verified?.start === live.startedAt && isDeepStrictEqual(verified.entry, entry)) return entry;
-      const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
-      const client = new Client({ name: 'jobber-setup', version: '1.0.0' });
-      try {
-        await client.connect(new StreamableHTTPClientTransport(new URL(url), {
-          requestInit: { headers: entry.headers, redirect: 'error' },
-        }), { signal });
-        const { tools } = await client.listTools(undefined, { signal });
-        const available = new Set(tools.map(tool => tool.name));
-        if (!['agent_start', 'agent_send', 'agent_get', 'agent_update', 'agent_cancel'].every(name => available.has(name))) return;
-      } finally { await client.close(); }
-      verified = { start: live.startedAt, entry };
-      return entry;
-    } catch {
-      // A transport or JSON diagnostic can include credential material.
-    }
+  const verify = mcpAccess();
+  return async (item, live, assistant, options) => {
+    if (item.channel === 'mcp' && sameSelection(item, assistant))
+      return verify({ url: item.url, live }, options);
   };
 }
 
-async function liveAddress(item, live, assistant, access) {
-  if (item.channel === 'mcp') return (await access(item, live, assistant))?.url;
+async function liveAddress(item, live, assistant, access, options) {
+  if (item.channel === 'mcp') return (await access(item, live, assistant, options))?.url;
   try {
-    const url = localTarget(item, live, assistant);
+    if (!sameSelection(item, assistant)) return;
+    const url = ownedEndpoint(item.channel, { url: item.url, live })?.url;
     if (!url) return;
     const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
     const card = response.ok && await response.json();
@@ -67,7 +40,7 @@ async function liveAddress(item, live, assistant, access) {
 }
 
 export function instructions(app, url, profile) {
-  if (!url) return say('No verified local address. Refresh Jobber before giving access.');
+  if (!url) return say('No verified local address. Reopen setup and check live services before giving access.');
   if (!app) {
     say('Read the public Agent Card without credentials at ' + url);
     say('Verify A2A 1.0 over JSON-RPC 2.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
@@ -130,7 +103,7 @@ export async function assistantGuide(item, receivers, live, assistant, access) {
       if (action === 'later') return;
       if (action === 'back') break;
       if (action === 'refresh') {
-        url = await liveAddress(item, live, assistant, access);
+        url = await liveAddress(item, live, assistant, access, { refresh: true });
         if (url) say('Jobber is responding. Assistant access is still unverified.');
       } else {
         const { prepareProfile } = await import('./setup-profile.mjs');
