@@ -50,6 +50,56 @@ def check_retained(owner, app, command, options, env, terminal, resume):
     print("Unavailable pg0 kept the live database, application, launcher, credentials and two unresolved checks.")
 
 
+    output = uninstall(0)
+    assert "Jobber stopped" in output and str(private) in output
+    stopped = json.loads(record.read_bytes())
+    assert stopped["state"] == "stopped" and not stopped["shutdownErrors"]
+    assert stopped["scheduler"]["connectionsRemaining"] == 0
+    assert stopped["scheduler"]["lifecycle"]["state"] == "closed"
+    assert not any(map(alive, ["eve", "scheduler", "hindsight", "postgres"]))
+    assert not launcher.exists() and not (app / "node_modules").exists()
+    assert (private / "workflow/world.db").is_file()
+    assert not (private / "hindsight/pg0/instances/jobber/data/postmaster.pid").exists()
+    assert (private / "hindsight/pg0/instances/jobber/bootstrap.password").is_file()
+    print("Approved retry closed all four processes and verified zero scheduler connections.")
+    retained = (private / "installation").read_bytes()
+    source = app / "setup.sh"
+    if app.is_relative_to(owner):
+        assert not app.exists()
+    else:
+        assert source.read_bytes() == saved[source]
+
+    def unchanged():
+        assert all(path.read_bytes() == before for path, before in saved.items()
+                   if path.name in {"config.json", "connection.json", ".env"})
+
+    choose = ("Choose a number:",)
+    cancelled = terminal(owner, command, [(choose, "2\r")], **options, **env)
+    assert "Install Jobber with saved data" in cancelled and str(private) in cancelled
+    assert not launcher.exists() and (private / "installation").read_bytes() == retained
+    unchanged()
+
+    def approve():
+        unchanged()
+        assert json.loads(subprocess.check_output([launcher, "status"], cwd=owner, env=env))["state"] == "stopped"
+        assert json.loads(record.read_bytes()) == stopped
+        return "\r"
+
+    output = terminal(owner, command, [(choose, "1\r"), (("Save and start Jobber",), approve)],
+                      code=0, **options, **env)
+    assert "local input" not in output and "Jobber session " not in output
+    current = json.loads(subprocess.check_output([launcher, "status"], cwd=owner, env=env))
+    assert current["state"] == "ready" and current["dailyWakeUp"]["status"] == "active"
+    assert current["dailyWakeUp"]["schedule"] == start["dailyWakeUp"]["schedule"]
+    assert current["postgres"]["dataDirectory"] == start["postgres"]["dataDirectory"]
+    assert current["workflowData"] == start["workflowData"]
+    unchanged()
+    opened = terminal(owner, resume, [(("end a message",), "/exit\r")], code=0, PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+    assert "Jobber session " + shlex.split(resume)[-1] in opened and "No model input recorded" in opened
+    assert "scheduler.delivery.started" not in (private / "logs/scheduler.log").read_text()
+    print("Reinstall waited for approval and resumed the same saved settings, schedule and idle session.")
+
+
 def check_download(owner, drive, command, options, shell, terminal):
     app = drive / "Jobber"
     launcher = owner / ".local/bin/jobber"
@@ -57,8 +107,8 @@ def check_download(owner, drive, command, options, shell, terminal):
     record = private / "installation"
     path = str(launcher.parent) + os.pathsep + os.environ["PATH"]
 
-    def run(steps, cmd=command):
-        return terminal(owner, cmd, steps, **options)
+    def run(steps, cmd=command, code=1):
+        return terminal(owner, cmd, steps, code=code, **options)
 
     choose = ("Choose a number:",)
     install = (choose, "1\r")
@@ -81,7 +131,7 @@ def check_download(owner, drive, command, options, shell, terminal):
         assert "Reconnect" in run([]) and not drive.exists()
     finally:
         offline.rename(drive)
-    failed = run([install], "ulimit -f 64; " + command)
+    failed = run([install], "ulimit -f 64; " + command, code=None)
     assert "Install Jobber with saved data" in failed and "Download unfinished" in failed
     assert record.read_bytes() == retained and not app.exists()
     returned = run([install, (("Memory service",), "\x1b")])
