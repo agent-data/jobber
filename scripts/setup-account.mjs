@@ -2,7 +2,7 @@ import { confirm } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { connectionBases, envPath } from './settings.mjs';
 import { credentialHelp } from './setup-guidance.mjs';
-import { ask, cancel, choose, output, say } from './setup-prompts.mjs';
+import { ask, cancel, chooseExplicit, output, say } from './setup-prompts.mjs';
 
 // The SDK owns searches. 0.3.0 has no basic account method. Only the
 // documented service has this contract. See docs/storage.md#private-input.
@@ -29,7 +29,7 @@ async function checkSearchKey() {
     } catch {
       // Never display a transport error, account data or a response body.
     }
-    const action = await choose(rejected ? 'agent-data did not accept this key.' : 'Couldn’t check agent-data access.', rejected
+    const action = await chooseExplicit(rejected ? 'agent-data did not accept this key.' : 'Couldn’t check agent-data access.', rejected
       ? [['replace', 'Enter a different key'], ['retry', 'Retry after activation']]
       : [['retry', 'Retry'], ['continue', 'Continue unchecked'], ['replace', 'Enter a different key']]);
     if (action !== 'retry') return action;

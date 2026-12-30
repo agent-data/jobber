@@ -804,7 +804,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         save: visiting.size ? 'Save settings and check live services' : 'Save settings', 'restart-jobber': 'Save and restart Jobber', 'restart-hindsight': 'Save and restart Hindsight',
         start: 'Save and start Jobber' }[view.nextAction];
-      let action = await choose(heading, [
+      const chooseAction = view.memory.defaultModel || (share && main.provider === 'gateway') ? chooseExplicit : choose;
+      let action = await chooseAction(heading, [
         ...(canSave && label ? [['apply', label]] : []),
         ...(share ? [['share', 'Use ' + providers[main.provider].name + ' for memory too' +
           (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
@@ -875,7 +876,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (action === 'features') edits.feature = await pickFeatures(edits.feature, false);
       if (action === 'repair') {
         const retained = view.connections.filter(item => item.channel !== 'terminal');
-        const id = await choose('Which connection needs setup?', [...retained.map(item => [item.id, item.id]), ['', 'Back']]);
+        const id = await chooseExplicit('Which connection needs setup?', [...retained.map(item => [item.id, item.id]), ['', 'Back']]);
         if (id.startsWith('telegram') || id.startsWith('linq')) await editPhone(id);
         else if (id && !edits.channel.includes(id) && !edits.repair?.includes(id)) (edits.repair ??= []).push(id);
       }

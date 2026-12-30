@@ -463,7 +463,7 @@ def review_and_return(owner, app, retry, **options):
     mark = " \r"
     chat = [key("Model provider"), key("Press Space", mark), key("OpenAI API key", "local input\r"),
             key("Enter a model ID", down + mark), key("Exact model ID", "gpt-4.1\r")]
-    search = [key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r"),
+    search = [key("agent-data API key", "local input\r"), key("Continue unchecked"), key("Press Space", down + mark),
               key("What would you like to connect?")]
     if "JOBBER_TEST_MANAGED" in os.environ:
         return managed_return(owner, app, retry, [*chat, key("Memory service", mark), *search], options)

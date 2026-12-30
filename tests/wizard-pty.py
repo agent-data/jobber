@@ -147,7 +147,7 @@ if sys.argv[1:] == ["running"]:
     accounts = [item for item in current["connections"] if item["channel"] != "terminal"]
     check = [(b"Check live services", b"y")]
     menu = b"Finish a connection"
-    later = [(menu, up + b"\r")] if accounts else []
+    later = [(menu, up + mark)] if accounts else []
     _, result = wizard(check + later, exit_code=0, step_timeout=90)
     for evidence in [b"Jobber is running", b"Heartbeat  active", b"Next run", b"Stop background work"]:
         assert evidence in result, evidence
@@ -165,7 +165,7 @@ if sys.argv[1:] == ["running"]:
         # The managed check selects only deferred accounts without any provider inputs.
         assert item["conversation"] == "setup needed"
         heading = b"Finish Telegram setup" if item["channel"] == "telegram" else b"Finish Linq setup"
-        details = [(menu, down * index + b"\r"), (heading, mark),
+        details = [(menu, down * index + mark), (heading, mark),
                    (heading, down + mark)]
         _, pending = wizard(check + details + later, exit_code=0)
         summary = f"{item['id']}  Conversation · {item['conversation']}. Updates · {item['delivery']}.".encode()
@@ -191,7 +191,7 @@ if sys.argv[1:] == ["running"]:
         steps = check.copy()
         first_mcp = True
         for index, item in clients:
-            steps.append((menu, down * index + b"\r"))
+            steps.append((menu, down * index + mark))
             if item["channel"] == "mcp":
                 steps += [(b"Which instructions would you like?", b"\r"),
                           (b"Finish connecting your MCP app", down + mark)]
@@ -228,7 +228,7 @@ typed = b"local input\r"
 enter_id = [(b"Enter a model ID", down + mark), (b"Exact model ID", b"gpt-4.1\r")]
 direct = [(provider, mark), (b"OpenAI API key", typed), *enter_id]
 skip = (optional, b"\r")
-offline = (b"Continue unchecked", down + b"\r")
+offline = (b"Continue unchecked", down + mark)
 search_key = [(b"agent-data API key", typed), offline]
 existing = [(provider, mark), (b"Use your existing OpenAI API key?", b"\r"), *enter_id]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
@@ -237,11 +237,13 @@ offer = [(b"Choose a number:", b"1\r")]
 claude = (optional, down * 4 + mark)
 if sys.argv[1:] == ["phone-reuse"]:
     # An unused terminal input must never trigger provider discovery.
-    _, shown = wizard(direct + search_key + [(optional, b" " + down + mark),
+    _, shown = wizard(direct + [(b"agent-data API key", typed), (b"Continue unchecked", b"\r"),
+        (b"Press Space", down + mark), (optional, b" " + down + mark),
         (b"Check assigned numbers with Linq", b"\r"), (b"Press Space", down * 2 + mark),
         (b"How would you like to receive messages?", b"\r"), (b"Use it", b"\r"),
         (b"Press Space", down + mark), later], exit_code=0,
         env=dict(os.environ, LINQ_API_KEY="local input", JOBBER_TELEGRAM_BOT_TOKEN="local input"))
+    assert shown.count(b"Checking agent-data access") == 1
     assert b"Finding your Linq numbers" not in shown and b"Checking Telegram" not in shown
     assert b"Finish Linq setup later" in shown and b"Finish Telegram setup later" in shown
     sys.exit(0)
@@ -333,8 +335,9 @@ if sys.argv[1:] == ["manual-clients"]:
     previous = json.loads((private / "config.json").read_text())["connections"]
     if [item["id"] for item in previous[-2:]] == ["mcp", "a2a"]:
         menu = b"Finish a connection"
-        steps = [(b"Check live services", b"y"), (menu, up * 3 + b"\r"), steps[-2],
-                 (menu, up * 2 + b"\r"), steps[-1], (menu, up + b"\r")]
+        steps = [(b"Check live services", b"y"), (menu, b"\r"), (b"Press Space", up * 3 + mark),
+                 (b"Refresh Jobber", mark), (b"Assistant access is still unverified", b""), steps[-2],
+                 (menu, up * 2 + mark), steps[-1], (menu, up + mark)]
     _, shown = wizard(steps, exit_code=0, step_timeout=15)
     evidence = [b"Streamable HTTP at ", b"Finish connecting your MCP app",
                 b"Read the public Agent Card without credentials", b"A2A 1.0 over JSON-RPC 2.0",
@@ -409,7 +412,7 @@ if sys.argv[1:] == ["profile-clients"]:
     paths = configs + [folder / ".env" for folder in profiles] + [skill]
     saved = facts(paths)
     for index, label in [(4, b"OpenClaw"), (5, b"Hermes")]:
-        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r")],
+        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + mark)],
                            exit_code=0, step_timeout=40)
         assert b"already saved in " + label in repeat and b"Connect without the skill" not in repeat
         assert header not in repeat and credential.encode() not in repeat
@@ -454,7 +457,7 @@ if sys.argv[1:] == ["coding-clients"]:
     paths = [opencode / "jobber.auth", opencode / "opencode.json", home / ".codex/config.toml", shared]
     saved = facts(paths)
     for index, label in [(2, b"Codex"), (3, b"OpenCode")]:
-        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r")],
+        _, repeat = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + mark)],
                            exit_code=0, step_timeout=40)
         assert b"already saved in " + label in repeat and b"Connect without the skill" not in repeat
         assert header not in repeat and credential.encode() not in repeat
@@ -474,13 +477,13 @@ if sys.argv[1:] == ["phone-return"]:
         return path.stat().st_mtime_ns, path.read_bytes()
     stable = [root / "runtime.json", root / "connection.json", root / ".env", Path(".output/jobber-config.json")]
     previous = [facts(p) for p in stable]
-    steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r"), (b"Press Space", mark)]
     before = facts(config)
     _, cancelled = wizard(steps + [(b"Set up this account", b"\x1b")])
     assert b"Jobber remains running" in cancelled and before == facts(config)
     for attempt in range(2):
         _, shown = wizard(steps + [(b"Finish this connection later", down * 2 + mark),
-                          (b"Finish a connection", up + b"\r")], chat=True, exit_code=0)
+                          (b"Finish a connection", up + mark)], chat=True, exit_code=0)
         assert b"Jobber session " not in shown and b"Open a new chat" not in shown
         assert b"Telegram" in shown.split(b"Stop background work")[-1] and b"https://t.me/" not in shown
         assert json.loads(config.read_text())["connections"][-1]["deferred"]
@@ -500,12 +503,12 @@ if sys.argv[1:] == ["mixed-return"]:
     user = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
     files = [home / name for name in ("runtime.json", "connection.json", "config.json", ".env")] + [user]
     before = [(path.stat().st_mtime_ns, path.read_bytes()) for path in files]
-    steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r"),
+    steps = [(b"Check live services", b"y"), (b"Finish a connection", mark),
              (b"Set up this account", up + mark)]
     _, stopped = wizard(steps + [(b"How would you like to receive messages?", b"\x1b")], step_timeout=20)
     assert b"Jobber remains running" in stopped
     _, deferred = wizard(steps + [(b"How would you like to receive messages?", down * 2 + b"\r"),
-                         (b"Finish a connection", up + b"\r")], step_timeout=20, exit_code=0)
+                         (b"Finish a connection", up + mark)], step_timeout=20, exit_code=0)
     assert b"Finish Telegram setup later." in deferred and b"Connect Claude Code" not in deferred
     assert before == [(path.stat().st_mtime_ns, path.read_bytes()) for path in files]
     print("Cancelled and deferred Telegram on live return. Registration, service receipt, settings and credentials unchanged.")
@@ -520,7 +523,7 @@ if sys.argv[1:] == ["assistant-stopped"]:
     assert json.loads((root / "runtime.json").read_text())["state"] == "stopped"
     assert os.environ["JOBBER_TIMEZONE"] == "UTC" and 14400 - time.time() % 14400 > 3600
     _, resumed = wizard([change, (b"Repair a saved connection or edit an account", down * 4 + b"\r"),
-                         (b"Which connection needs setup?", down + b"\r"), cancel], step_timeout=35)
+                         (b"Which connection needs setup?", down + mark), cancel], step_timeout=35)
     assert b"Repair  mcp:second" in resumed
     pending = channels + [(optional, up * 2 + mark)]
     _, before = wizard(pending + [cancel], step_timeout=35)
@@ -540,7 +543,7 @@ if sys.argv[1:] == ["assistant-existing"]:
     file = profile / ".claude.json"
     document = profile / "skills/jobber/SKILL.md"
     original = (file.stat().st_mtime_ns, file.read_bytes(), document.stat().st_mtime_ns)
-    select_existing = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    select_existing = [(b"Check live services", b"y"), (b"Finish a connection", mark)]
     _, shown = wizard(select_existing, exit_code=0, step_timeout=35)
     assert b"Jobber skill already installed" in shown and b"Adding Jobber to" not in shown
     assert original == (file.stat().st_mtime_ns, file.read_bytes(), document.stat().st_mtime_ns)
@@ -564,7 +567,7 @@ if sys.argv[1:] == ["assistant-edited"]:
         writer.write("\nMy own instructions.\n")
     original = (note.stat().st_mtime_ns, note.read_bytes())
     mark_skill = (up if choices()[index]["assistant"].get("skill") is False else b"") + mark
-    _, shown = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r"),
+    _, shown = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + mark),
                        (b"Connect without the skill", mark_skill), (b"Continue without the skill", b"\r"),
                        (b"Press Space", down + mark)], exit_code=0, step_timeout=15)
     assert b"Jobber added to Claude Code" in shown and b"Jobber skill installed" not in shown
@@ -583,7 +586,7 @@ if sys.argv[1:] == ["assistant-resume"]:
     accounts = [item for item in json.loads((root / "config.json").read_text())["connections"]
                 if item["channel"] != "terminal"]
     assert accounts[-1]["assistant"]["app"] == "claude"
-    run = [(b"Check live services", b"y"), (b"Finish a connection", down * (len(accounts) - 1) + b"\r")]
+    run = [(b"Check live services", b"y"), (b"Finish a connection", down * (len(accounts) - 1) + mark)]
     before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in
               [root / "runtime.json", root / "connection.json", Path(".output/jobber-config.json")]]
     interrupted = dict(os.environ, PATH=os.environ["JOBBER_TEST_INTERRUPT_BIN"] + ":" + os.environ["PATH"])
@@ -1023,7 +1026,7 @@ if sys.argv[1:] == ["deferred-telegram"]:
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
     assert json.loads((private / "config.json").read_text())["connections"][-1] == {"id":"telegram", "channel":"telegram", "deferred": True}
     repair = [change, (b"Back to review", down * 4 + b"\r")]
-    _, result = wizard(repair + [(b"Which connection", b"\r"), *bot, later], exit_code=0)
+    _, result = wizard(repair + [(b"Which connection", b"\r"), (b"Press Space", mark), *bot, later], exit_code=0)
     assert b"JOBBER_TELEGRAM_BOT_TOKEN=" not in (private / ".env").read_bytes()
     assert b"Repair  telegram" not in result.rpartition(b"Save and start Jobber")[-1]
     sys.exit(0)
@@ -1035,7 +1038,7 @@ if sys.argv[1:] == ["deferred-linq"]:
         assert "Connection     linq · Set up later".encode() in result
         assert b"Linq CLI" not in result and b"checks assigned lines" not in result
     _, result = wizard([change, (b"Back to review", down * 5 + b"\r"),
-                        (b"Which connection", b"\r"),
+                        (b"Which connection", b"\r"), (b"Press Space", mark),
                         (b"Linq API token", typed), (b"Retry", up + mark), later], exit_code=0)
     assert b"dashboard.linqapp.com/api-tooling" in result and b"leave blank to set up later" in result
     assert result.index(b"Jobber will ask before listing participants") < result.index(b"Linq API token")

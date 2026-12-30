@@ -3,7 +3,7 @@ import { clawSkill, profileId, profileRegistration, selectProfile } from './setu
 import { instructions } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
 import { choiceList } from './choice-list.mjs';
-import { ask, channelCheck, choose, say } from './setup-prompts.mjs';
+import { ask, channelCheck, choose, chooseExplicit, say } from './setup-prompts.mjs';
 import { codingProfile, codingRegistration, codingSkill } from './coding-clients.mjs';
 import { callerSkill, installCallerSkill } from './caller-skill.mjs';
 import { claudeRegistration, describeClaude } from './claude-code.mjs';
@@ -134,7 +134,7 @@ export async function visitClient(context) {
         say(help(app, profile));
         say('Keep the current entry untouched. Confirm the address and credential before using it.');
       }
-      if (await choose(label, [['check', 'Check again'], later]) === 'later') return defer();
+      if (await chooseExplicit(label, [['check', 'Check again'], later]) === 'later') return defer();
       write = addSkill = false;
       continue;
     }

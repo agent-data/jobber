@@ -124,7 +124,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       if (!next) break;
       id = next.id;
     } else {
-      id ??= await choose('Finish a connection', [
+      id ??= await chooseExplicit('Finish a connection', [
         ...accounts.map(item => [item.id, (item.app ? clients[item.app] + ' · ' + item.id : item.id) +
           (item.deferred && !finished(item, result.live) ? ' · Set up later' : '') +
           ' · ' + item.conversation + ' · ' + item.delivery]),
