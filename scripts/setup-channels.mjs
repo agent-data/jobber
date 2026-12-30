@@ -3,7 +3,7 @@ import { multiselect, text } from '@clack/prompts';
 import { destinationReference, savedDestinations } from '../notifications/destination.mjs';
 import { clients } from './assistant-clients.mjs';
 import { callerAccess, selectedConnections } from './connections.mjs';
-import { ask, choose, output, say } from './setup-prompts.mjs';
+import { ask, chooseExplicit, output, say } from './setup-prompts.mjs';
 
 const phones = { linq: 'iMessage, RCS or SMS (Linq)', telegram: 'Telegram' };
 const order = [...Object.keys(phones), ...Object.keys(clients), 'mcp'];
@@ -53,7 +53,7 @@ export async function additions(saved, edits, first) {
       if (visits.length) say('Setup order   ' + visits.map(item => item.label ?? item.id).join(' → '));
       return [...edits.channel.filter(id => id === 'terminal'), ...visits.map(item => item.id)];
     }
-    const index = await choose('Name a connection for', options.map(({ label }, i) => [String(i), label]));
+    const index = await chooseExplicit('Name a connection for', options.map(({ label }, i) => [String(i), label]));
     const { channel, app } = options[Number(index)];
     const name = await ask(text({ output, message: 'Short name without private details, such as work',
       validate(value) {

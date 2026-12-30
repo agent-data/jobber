@@ -361,7 +361,7 @@ if sys.argv[1:] == ["shared-clients"]:
     for index, name, profile in [(2, b"personal", b"default"), (3, b"shared", b"shared")]:
         previous = json.loads((private / "config.json").read_text())["connections"]
         steps = [(b"Check live services", b"n")] + channels + [
-            (optional, up + mark), (b"Name a connection for", down * index + b"\r"),
+            (optional, up + mark), (b"Name a connection for", down * index + mark),
             (b"Short name", name + b"\r"), (b"mcp:" + name, b"\r"),
             (b"Local profile ID", profile + b"\r"), (b"Connect without the skill", mark),
             (b"Save settings and check live services", b"\r")]
@@ -633,7 +633,7 @@ if sys.argv[1:] == ["assistant-add"]:
     assert before["state"] == "ready"
     retained = [item["id"] for item in before["connections"]]
     if "mcp:claude" in retained:
-        addition = [(optional, up + mark), (b"Name a connection for", down * 4 + b"\r"),
+        addition = [(optional, up + mark), (b"Name a connection for", down * 4 + mark),
                     (b"Short name", b"second\r"), (b"mcp:second", b"\r")]
         selected_id = "mcp:second"
     else:
@@ -1169,6 +1169,8 @@ assert b"find current job openings" in search
 service = memory + search_key
 for columns in ("60", "80"):
     connections = cancel_at(service + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
+    # The preceding account retry list has its own Space hint.
+    connections = connections.partition(optional)[2]
     assert checked not in connections and b"Terminal" not in connections
     assert connections.count(b"Space Select") == 1 and b"Space: select" not in connections
     for name in [b"iMessage, RCS or SMS (Linq)", b"Telegram", b"OpenClaw", b"Hermes", b"Claude Code", b"A2A app"]:
@@ -1231,7 +1233,7 @@ without = cancel_at(line + channels + [(optional, b" \r"), cancel])
 assert b"Linq CLI" not in without and b"Connection     linq" not in without
 accounts = cancel_at(direct + search_key + [skip] + channels + [
     (optional, down * 7 + b" " + down * 2 + b" \r"),
-    (b"Name a connection for", down * 2 + b"\r"), (b"Short name", b"work\r"), (b"mcp:work", b"\x1b")])
+    (b"Name a connection for", b"\r"), (b"Press Space", down * 2 + mark), (b"Short name", b"work\r"), (b"mcp:work", b"\x1b")])
 assert b"mcp:work" in accounts and b"Other MCP app" in accounts
 assert checked + b"Terminal" not in accounts
 review = cancel_at(bot_only + bot + channels + [(optional, down + b" \r"), cancel])
