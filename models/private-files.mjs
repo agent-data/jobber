@@ -40,8 +40,12 @@ export function acquireLock(home, name, busy) {
   }
 }
 
+export function lockSettings(home) {
+  return acquireLock(home, 'settings.lock', 'Another Jobber update is active. Wait for it to finish and retry.');
+}
+
 export function withSave(home, publish) {
-  const release = acquireLock(home, 'settings.lock', 'Another Jobber update is active. Wait for it to finish and retry.');
+  const release = lockSettings(home);
   try { return publish(); }
   finally { release(); }
 }
