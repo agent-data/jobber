@@ -630,6 +630,9 @@ def exercise(root, entry):
         print("An occupied default folder can be changed without touching existing files.")
 
         app = owner / ".jobber" / "app"
+    if entry == "retained":
+        from retain import check_download
+        return check_download(owner, root / "detachable drive", command, rewrite, shell, terminal)
     if entry == "interrupted":
         # A missing offline cache interrupts a real install after the transfer.
         output = terminal(owner, command, prepare, npm_config_cache=str(root / "empty cache"), **rewrite)
@@ -861,6 +864,9 @@ class Install(unittest.TestCase):
 
     def test_pipe_interrupted(self):
         self.exercise_entry("interrupted")
+
+    def test_pipe_retained(self):
+        self.exercise_entry("retained")
 
     def test_pipe(self):
         self.exercise_entry("pipe")
