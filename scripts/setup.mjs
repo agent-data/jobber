@@ -234,6 +234,14 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
       : plan.downloads.length ? (services.managed && !memory.model ? 'install' : 'install-start')
       : options.json && services.managed && saved.models?.main && !saved.hindsight?.model ? 'memory-model' : 'start';
   }
+  // A maintenance save can leave an early guided setup unanswered. Use
+  // the same remaining action for review, apply and the startup gate.
+  if (candidate.checklistPending && !options.memoryOnly && !options.channel?.length &&
+      !missing.length && !services.issue && runtime === 'stopped') {
+    result.nextAction = 'checklist';
+    next = 'Finish the connection checklist with ' + command('setup') +
+      ' or explicitly include --channel terminal with --apply to skip extras.';
+  }
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
     Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
@@ -251,14 +259,16 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
-function confirmation(review, approved) {
-  if (review.missing.length || review.services.issue) return review;
+function confirmation(review, approved, deferMemory = false) {
+  // Deferring a supported route never chooses a model or authorizes a
+  // lookup. Preserve every other prerequisite, including custom endpoints.
+  if (review.services.issue || review.missing.some(name => !deferMemory || name !== 'memory-model')) return review;
   if (review.endpoints.length && !approved) return { ...review, status: 'needs-confirmation' };
 }
 
 async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
-  const blocked = confirmation(review, options['accept-endpoints']);
+  const blocked = confirmation(review, options['accept-endpoints'], options.memoryOnly && options.defer);
   if (blocked) return blocked;
   const active = review.runtime !== 'stopped';
   if (options.memoryOnly && (active || !review.checklistPending))
@@ -427,6 +437,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     if (review.downloads.length) return { ...review, status: 'needs-install', next: resume };
     if (services.install.length && options.json) setup(undefined, {}, review.memory, undefined, privateInputs);
   }
+  if (review.nextAction === 'checklist') return { ...review, status: 'needs-preparation' };
   if (options.json && review.memory.chatgpt) {
     const pending = await checkMemorySignIn(review, settings().values.hindsight);
     if (pending) return pending;
@@ -477,8 +488,7 @@ export async function runSetup(operation, values, completed) {
   }
   const start = async (approve, prepared, progress) => {
     const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
-    if (!review.missing.length && privateInputs.checklistPending())
-      return { ...review, status: 'needs-preparation', next: 'Finish the connection checklist with ' + command('setup') + '.' };
+    if (review.nextAction === 'checklist') return { ...review, status: 'needs-preparation' };
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
     return confirmation(review, confirmed) ?? startPrepared(review, completed, privateInputs, { interactive: Boolean(approve), ...progress });

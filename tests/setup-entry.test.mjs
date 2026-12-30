@@ -53,6 +53,7 @@ test('a separate memory account offers terminal key consent before and after ins
   walkthrough(t, env, 'memory-key');
   walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'consent') }, 'memory-consent');
   walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'manual') }, 'memory-manual');
+  walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'checklist') }, 'memory-checklist');
   walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'absent-grant') }, 'memory-plan');
 });
 

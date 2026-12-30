@@ -394,10 +394,32 @@ if sys.argv[1:] == ["memory-consent"]:
 
 if sys.argv[1:] == ["memory-manual"]:
     env = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellmrouter")
-    _, result = wizard(direct + [(b"Memory service", mark), (b"Exact model ID", b"gpt-4.1\r"),
+    _, saved = wizard(direct + [(b"Memory service", up + mark)], env=env, exit_code=0, step_timeout=30)
+    assert b"Exact model ID" not in saved.rpartition(b"Memory service")[2] and b"Settings saved" in saved
+    config = json.loads((Path(env["JOBBER_HOME"]) / "config.json").read_text())
+    assert config["hindsight"]["provider"] == "litellmrouter" and "model" not in config["hindsight"]
+    _, result = wizard([(b"Exact model ID", b"gpt-4.1\r"),
                        (b"agent-data API key", b"\x1b")], env=env, step_timeout=30)
     assert b"Memory model   gpt-4.1" in result and b"(Hindsight default)" not in result
     assert b"No supported Hindsight" not in result
+    sys.exit(0)
+
+if sys.argv[1:] == ["memory-checklist"]:
+    _, shown = wizard(direct + [(b"Memory service", up + mark)], exit_code=0, step_timeout=30)
+    assert b"agent-data API key" not in shown and b"Settings saved" in shown
+    command = ["node", "scripts/jobber.mjs", "setup", "--json"]
+    env = dict(os.environ, AGENT_DATA_API_KEY="local input")
+    def review(*args):
+        return json.loads(subprocess.check_output([*command, *args], env=env))
+    for flags in [[], ["--apply"], ["--start"]]:
+        pending = review(*flags)
+        assert pending["checklistPending"] and pending["nextAction"] == "checklist", pending["nextAction"]
+        assert "checklist" in pending["next"] and "--start" not in pending["next"]
+        assert pending["status"] != "prepared" and "start" not in pending["completed"]
+    finished = review("--apply", "--channel", "terminal")
+    assert finished["status"] == "prepared" and not finished["checklistPending"]
+    assert "--start" in finished["next"] and finished["nextAction"] == "start"
+    assert not (Path(env["JOBBER_HOME"]) / "runtime.json").exists()
     sys.exit(0)
 
 if sys.argv[1:] == ["running-account"]:
