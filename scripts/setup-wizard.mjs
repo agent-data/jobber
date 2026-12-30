@@ -23,7 +23,7 @@ import { providers, providerKeys } from '../models/native.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
-import { guideConnections, phoneHeading } from './setup-connections.mjs';
+import { finished, guideConnections, phoneHeading } from './setup-connections.mjs';
 import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, launchShell, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate } from './settings.mjs';
@@ -273,19 +273,32 @@ async function finishRunning(result, check, inputs, configurePhone, selected, ap
   if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
   say('Stop background work from your shell with\n' + ownerCommand(home, 'stop'));
-  const extra = result.connections.some(item => item.channel !== 'terminal');
-  if (result.connections.some(item => item.conversation === 'setup needed'))
-    say('To finish a deferred account, reopen setup and choose the live check, then select that account.');
+  const extras = result.connections.filter(item => item.channel !== 'terminal');
+  const resume = 'Reopen setup and choose the live check to return without restarting.\n' + ownerCommand(home);
   if (invited.size) {
+    say(resume);
     const apps = new Intl.ListFormat('en', { type: 'disjunction' }).format(invited);
     return { status: 'ready', next: 'Open a new ' + apps + ' session and paste this message.\n\n' +
       "  I'd like to start looking for jobs with Jobber. Help me get started." };
+  }
+  if (extras.length) {
+    const target = extras.find(item => item.id === result.lastConnection) ?? extras[0];
+    const phone = target.channel === 'linq' || target.channel === 'telegram';
+    if (phone && finished(target, result.live)) {
+      say(resume);
+      const chat = target.channel === 'telegram' ? 'your paired private Telegram chat' : 'your direct Linq chat';
+      return { status: 'ready', next: 'Start a conversation in ' + chat + ' (' + target.id + ').' };
+    }
+    const name = phone ? phoneHeading(target.id) :
+      'Finish connecting ' + (clients[target.app] ?? target.channel.toUpperCase() + ' app');
+    return { status: 'ready', next: name + ' when you’re ready.\n' + resume +
+      '\nUnder Finish a connection, choose ' + target.id + '.' };
   }
   const connect = ownerCommand(home, 'connect');
   if (!canOpenTerminal()) return { status: 'ready',
     next: 'Open a new chat in a fresh terminal without redirecting input or output.\n' + connect };
   const fresh = 'Open a new chat with\n' + connect;
-  if (!firstStart || extra || live.alreadyRunning) return { status: 'ready', next: fresh };
+  if (!firstStart || live.alreadyRunning) return { status: 'ready', next: fresh };
   say(result.terminalUpdates ? 'This conversation can receive updates.' : 'Terminal updates are off.');
   say('Keep your resume command private. Use /exit to leave Jobber running.');
   say('Tell Jobber what kind of work you’re looking for.');

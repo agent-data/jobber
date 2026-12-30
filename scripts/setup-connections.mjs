@@ -109,7 +109,11 @@ export function phoneHeading(id) {
 
 export async function guideConnections(result, check, remaining, { inputs, approvals, invited, configurePhone }) {
   const access = assistantAccess();
-  let id;
+  let id, lastConnection;
+  function deferPhone(item, deferred) {
+    inputs.deferPhone(item.id, deferred);
+    item.deferred = deferred;
+  }
   // Show shared access once at registration, including after delayed startup.
   let needsAccessNotice = true;
   for (;;) {
@@ -121,7 +125,9 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       id = next.id;
     } else {
       id ??= await choose('Finish a connection', [
-        ...accounts.map(item => [item.id, (item.app ? clients[item.app] + ' · ' + item.id : item.id) + ' · ' + item.conversation + ' · ' + item.delivery]),
+        ...accounts.map(item => [item.id, (item.app ? clients[item.app] + ' · ' + item.id : item.id) +
+          (item.deferred && !finished(item, result.live) ? ' · Set up later' : '') +
+          ' · ' + item.conversation + ' · ' + item.delivery]),
         ['later', 'Finish later and continue'],
       ]);
       if (id === 'later') break;
@@ -132,6 +138,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       id = undefined;
       continue;
     }
+    lastConnection = id;
     const assistant = item.channel === 'mcp' || item.channel === 'a2a';
     if (!remaining || !assistant) say(connectionSummary(item));
     const saved = assistant && readSettingsFile().connections?.find(entry => entry.id === id)?.assistant;
@@ -155,7 +162,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       needsAccessNotice = false;
     }
     const complete = !assistant && finished(item, result.live);
-    if (complete && item.deferred) inputs.deferPhone(id, false);
+    if (complete && item.deferred) deferPhone(item, false);
     if (remaining && complete) {
       say(item.channel === 'telegram' ? '✓ Telegram is paired.' :
         item.updates === false ? 'Linq updates are off.' : '✓ Linq direct chat saved. Check delivery separately.');
@@ -188,7 +195,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
           say(error instanceof TelegramIssue ? error.message : 'Pairing could not be confirmed. Check storage and live status before retrying.');
         }
       }
-      if (action === 'defer') inputs.deferPhone(id, true);
+      if (action === 'defer') deferPhone(item, true);
       if (action === 'defer' || action === 'back') {
         remaining?.delete(id);
         id = undefined;
@@ -202,7 +209,7 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     }
     const updated = await configurePhone(id);
     if (!updated) {
-      inputs.deferPhone(id, true);
+      deferPhone(item, true);
       remaining?.delete(id);
       id = undefined;
       continue;
@@ -219,6 +226,5 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     }
     result = updated;
   }
-  say('Reopen setup and choose the live check to return without restarting.\n' + ownerCommand(home));
-  return result;
+  return { ...result, lastConnection };
 }

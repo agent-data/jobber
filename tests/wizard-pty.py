@@ -152,12 +152,12 @@ if sys.argv[1:] == ["running"]:
     for evidence in [b"Jobber is running", b"Heartbeat  active", b"Next run", b"Stop background work"]:
         assert evidence in result, evidence
     assert b"Building Jobber" not in result and b"Choose all connections" not in result
-    assert b"fresh terminal" in result and b"Open Terminal now?" not in result
+    assert (b"fresh terminal" in result) == (not accounts) and b"Open Terminal now?" not in result
     assert b"Jobber session " not in result
 
     _, reopened = wizard(check + later, exit_code=0, chat=True, step_timeout=90)
     assert b"Jobber session " not in reopened and b"Open Terminal now?" not in reopened
-    assert b"Open a new chat with" in reopened and b"redirecting" not in reopened
+    assert (b"Open a new chat with" in reopened) == (not accounts) and b"redirecting" not in reopened
 
     for index, item in enumerate(accounts):
         if item["channel"] not in ("telegram", "linq"):
@@ -301,7 +301,7 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["client-scope"], ["mixed-first"], ["mixed-return"], ["coding-clients"], ["profile-clients"], ["shared-clients"], ["manual-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-edited"], ["assistant-add"], ["assistant-stopped"]):
+if sys.argv[1:] in (["client-scope"], ["phone-return"], ["mixed-first"], ["mixed-return"], ["coding-clients"], ["profile-clients"], ["shared-clients"], ["manual-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-edited"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
     for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME",
@@ -328,7 +328,7 @@ if sys.argv[1:] == ["manual-clients"]:
     credential = json.loads((private / "connection.json").read_text())["password"]
     original = (private / "runtime.json").read_bytes()
     steps = [(b"Check live services", b"n")] + channels + [
-        (optional, down * 2 + b" " + up + mark), (b"Save settings and check live services", b"\r"),
+        (optional, up * 2 + b" " + up + mark), (b"Save settings and check live services", b"\r"),
         (b"Finish connecting your MCP app", down + mark), (b"Finish connecting your A2A app", down + mark)]
     previous = json.loads((private / "config.json").read_text())["connections"]
     if [item["id"] for item in previous[-2:]] == ["mcp", "a2a"]:
@@ -341,6 +341,7 @@ if sys.argv[1:] == ["manual-clients"]:
                 b"A2A-Version: 1.0", b"Finish connecting your A2A app"]
     assert [shown.index(item) for item in evidence] == sorted(shown.index(item) for item in evidence)
     assert b"Which instructions" not in shown and b"Help me get started." not in shown
+    assert b"Open a new chat" not in shown and b"A2A app" in shown.split(b"Stop background work")[-1]
     assert credential.encode() not in shown and original == (private / "runtime.json").read_bytes()
     assert all(item["assistant"]["deferred"] for item in json.loads((private / "config.json").read_text())["connections"][-2:])
     print("Other MCP and A2A received only their own verified directions. No invitation or restart.")
@@ -459,6 +460,37 @@ if sys.argv[1:] == ["coding-clients"]:
         assert header not in repeat and credential.encode() not in repeat
     assert original == facts(stable) and saved == facts(paths)
     print("Codex and OpenCode saved. Shared caller reused. Single invitation last. Repeated visits preserved client, build and service files.")
+    sys.exit(0)
+
+if sys.argv[1:] == ["phone-return"]:
+    # A running, isolated checkout with one unfinished Telegram account.
+    root = Path(os.environ["JOBBER_HOME"])
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert current["state"] == "ready"
+    bot, = [c for c in current["connections"] if c["channel"] != "terminal"]
+    assert bot["id"] == "telegram" and bot["conversation"] == "setup needed"
+    config = root / "config.json"
+    def facts(path):
+        return path.stat().st_mtime_ns, path.read_bytes()
+    stable = [root / "runtime.json", root / "connection.json", root / ".env", Path(".output/jobber-config.json")]
+    previous = [facts(p) for p in stable]
+    steps = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    before = facts(config)
+    _, cancelled = wizard(steps + [(b"Set up this account", b"\x1b")])
+    assert b"Jobber remains running" in cancelled and before == facts(config)
+    for attempt in range(2):
+        _, shown = wizard(steps + [(b"Finish this connection later", down * 2 + mark),
+                          (b"Finish a connection", up + b"\r")], chat=True, exit_code=0)
+        assert b"Jobber session " not in shown and b"Open a new chat" not in shown
+        assert b"Telegram" in shown.split(b"Stop background work")[-1] and b"https://t.me/" not in shown
+        assert json.loads(config.read_text())["connections"][-1]["deferred"]
+        if attempt or bot.get("deferred"):
+            assert before == facts(config)
+        before = facts(config)
+    after = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert after["connections"][-1]["deferred"] and not after["pendingBuild"]
+    assert previous == [facts(p) for p in stable]
+    print("Pending phone retained, cancellation unchanged, deferral saved once. Final action stays with Telegram.")
     sys.exit(0)
 
 if sys.argv[1:] == ["mixed-return"]:
