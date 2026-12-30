@@ -408,6 +408,8 @@ def managed_return(owner, app, command, steps, options):
                HF_HOME=os.environ["HF_HOME"], JOBBER_HINDSIGHT_PYTHON=os.environ["JOBBER_HINDSIGHT_PYTHON"],
                JOBBER_TIMEZONE="UTC", JOBBER_PORT="0",
                npm_config_offline="true", npm_config_cache=cache)
+    if "JOBBER_TEST_PG0" in os.environ:
+        env["PG0_EXECUTABLE"] = str(shutil.copy2(os.environ["JOBBER_TEST_PG0"], owner.parent / "pg0"))
     for name in ("PG0_INSTALLATION_DIR",):
         if name in os.environ:
             env[name] = os.environ[name]
@@ -443,6 +445,9 @@ def managed_return(owner, app, command, steps, options):
         assert "⚠" not in resumed
         print("Reached an idle chat and resumed the same session through the printed command.")
         check_running(owner, app, terminal, env)
+        if "JOBBER_TEST_PG0" in os.environ:
+            from retain import check_retained
+            return check_retained(owner, app, command, options, env, terminal, resume)
         with (owner.parent / "operation.log").open("xb") as log:
             subprocess.run(["npm", "run", "test:operation"], cwd=app, check=True,
                            env=dict(env, JOBBER_HOME=str(private), JOBBER_TEST_LAUNCHER="1",
