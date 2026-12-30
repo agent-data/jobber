@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_preview
+from uninstall import check_preview, check_ownership
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -687,6 +687,7 @@ def exercise(root, entry):
         check_launcher(app)
         return
 
+    check_ownership(owner, app, shell)
     linked = root / "linked application"
     (linked / ".jobber").mkdir(mode=0o700, parents=True)
     (linked / ".jobber/app").symlink_to(app)

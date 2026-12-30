@@ -21,12 +21,35 @@ export async function uninstall(args) {
       console.log(command('uninstall') + ' [--full] [--dry-run]\nReview uninstall. Keep your data by default.\n  --full      Also remove local Jobber data.\n  --dry-run   Preview only. No changes.');
       return;
     }
-    if (values['dry-run']) {
-      const { removalPlan } = await import('./uninstall-plan.mjs');
-      console.log(review(await removalPlan({ full: values.full })));
+    const dry = values['dry-run'];
+    if (!dry && (!process.stdin.isTTY || !process.stderr.isTTY)) {
+      console.error('Use a private terminal or preview with ' + command('uninstall', '--dry-run') + '.');
+      process.exitCode = 1;
       return;
     }
-    throw new Error('Use preview.');
+    let full = values.full;
+    const cancel = () => console.error('Uninstall cancelled. Nothing changed.');
+    if (!full && !dry) {
+      const { choiceList } = await import('./choice-list.mjs');
+      const selected = await choiceList('Uninstall Jobber', [
+        ['keep', 'Keep my data', 'Remove Jobber. Keep settings, memories, chats and tasks.'],
+        ['full', 'Remove Jobber and its data', 'Start fresh next time.'],
+      ], { initial: 'keep', confirm: () => 'Review   Esc Cancel' });
+      if (typeof selected !== 'string') return cancel();
+      full = selected === 'full';
+    }
+    if (!dry) console.error('Checking installation…');
+    const { removalPlan } = await import('./uninstall-plan.mjs');
+    const plan = await removalPlan({ full });
+    if (dry) {
+      console.log(review(plan));
+      return;
+    }
+    console.error(review(plan));
+    const { approve } = await import('./setup-prompts.mjs');
+    if (await approve('Delete these files permanently? [y/N]') !== true) return cancel();
+    console.error('This preview cannot remove files. Nothing changed.');
+    process.exitCode = 1;
   } catch {
     console.error('Check the selected installation and private file permissions. Run ' + command('uninstall', '--help') + '.');
     process.exitCode = 1;

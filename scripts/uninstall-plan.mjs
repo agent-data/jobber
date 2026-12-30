@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { checkPrivate } from '../models/private-files.mjs';
-import { app, evidence, generatedFiles, identity, inspect, packages } from './generated-files.mjs';
+import { app, evidence, generatedFiles, identity, inspect, packages, buildOutputs, buildCaches, workflow, eve } from './generated-files.mjs';
 import { home, runtimeRecord } from './runtime-record.mjs';
 import { loginManager } from './login.mjs';
 
@@ -74,7 +74,12 @@ export async function removalPlan({ full }) {
   }
   const generated = generatedFiles();
   const verified = new Set();
-  if (generated.matches(packages)) verified.add(packages);
+  if (generated.matches(packages) && buildCaches.every(path => !inspect(path) || generated.matches(path)))
+    verified.add(packages);
+  for (const path of buildOutputs) {
+    if (path === eve && inspect(workflow)) continue;
+    if (generated.matches(path)) verified.add(path);
+  }
   const download = /^downloaded ([a-f0-9]{40}) (\d+:\d+)$/.exec(copy);
   if (download && identity(inspect(app)) === download[2] && cleanDownload(download[1], verified))
     remove.push({ path: app, label: 'Downloaded application' });
@@ -82,7 +87,8 @@ export async function removalPlan({ full }) {
     const reason = copy?.startsWith('checkout ') ? 'Existing checkout' :
       download ? 'Changed or shared download' : 'Unverified application';
     keep.push({ path: app, label: reason + ' (may contain private files)' });
-    for (const path of verified) remove.push({ path, label: 'Installed packages' });
+    for (const path of verified)
+      remove.push({ path, label: path === packages ? 'Installed packages' : 'Generated build' });
   }
   for (const [name, label] of [['config.json', 'Settings'], ['.env', 'Saved keys'], ['workspace', 'Workspace']]) {
     const path = join(home, name);

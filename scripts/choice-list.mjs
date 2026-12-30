@@ -52,7 +52,7 @@ export function checklist(message, options, initialValues, output = process.stde
 // focus never authorizes a lookup. Filter changes discard a previous mark.
 // https://bomb.sh/docs/clack/packages/core/
 export function choiceList(message, choices, { input, output = process.stderr, signal,
-  focus, confirm = () => 'Continue', filter, actions = [] } = {}) {
+  focus, initial, confirm = () => 'Continue', filter, actions = [] } = {}) {
   let rows = choices;
   let query = '';
   let typing = false;
@@ -90,6 +90,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
         '', ...(this.state === 'error' ? [this.error] : []), wrapTextWithPrefix(output, hint, '')].join('\n'));
     },
   }, false);
+  if (initial !== undefined) prompt.value = rows.find(([id]) => id === initial);
   prompt.on('key', (text, key) => {
     const size = rows.length + actions.length;
     if (key.name === 'down' || key.name === 'up') {

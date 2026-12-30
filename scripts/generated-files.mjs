@@ -11,6 +11,10 @@ import { home, readOwnership } from './runtime-record.mjs';
 export const app = resolve(import.meta.dirname, '..');
 export const evidence = join(home, 'installation-files.json');
 export const packages = join(app, 'node_modules');
+export const eve = join(app, '.eve');
+export const workflow = join(eve, '.workflow-data');
+export const buildOutputs = [eve, join(app, '.jobber-build'), join(app, '.output')];
+export const buildCaches = [join(packages, '.cache'), join(packages, '.nitro')];
 export const identity = info => info.dev + ':' + info.ino;
 export const inspect = path => lstatSync(path, { bigint: true, throwIfNoEntry: false });
 
@@ -18,14 +22,23 @@ export const inspect = path => lstatSync(path, { bigint: true, throwIfNoEntry: f
 // mtimes include changes to separately owned children such as Workflow.
 function fingerprint(root) {
   const digest = createHash('sha256');
-  const device = inspect(root)?.dev;
-  if (device === undefined || realpathSync(root) !== root) return;
+  const directory = inspect(root);
+  if (!directory?.isDirectory() || realpathSync(root) !== root) return;
+  const device = directory.dev;
   function visit(path, name) {
     const info = inspect(path);
     if (!info || info.dev !== device) throw new Error('Storage changed.');
     digest.update(JSON.stringify([name, String(info.ino), String(info.mode)]));
     if (info.isDirectory()) {
-      for (const child of readdirSync(path).sort()) visit(join(path, child), join(name, child));
+      for (const child of readdirSync(path).sort()) {
+        const next = join(path, child);
+        if (root === packages && buildCaches.includes(next) || next === workflow) continue;
+        // An idle terminal session leaves this empty skeleton in Eve 1.27.
+        if (root === eve && child === 'sandbox-cache' && !name &&
+            inspect(next)?.isDirectory() && readdirSync(next, { recursive: true }).join() === 'host,host/sessions' &&
+            inspect(join(next, 'host'))?.isDirectory() && inspect(join(next, 'host/sessions'))?.isDirectory()) continue;
+        visit(next, join(name, child));
+      }
     } else if (info.isSymbolicLink()) digest.update(JSON.stringify(readlinkSync(path)));
     else if (info.isFile()) digest.update([info.size, info.mtimeNs, info.ctimeNs].join(':'));
     else throw new Error('Unrecognized file type.');
@@ -47,6 +60,14 @@ export function generatedFiles() {
       replacePrivate(evidence, JSON.stringify({ app, home, groups }) + '\n');
     },
   };
+}
+
+// Only the producer can vouch for new output. Never adopt a pre-existing
+// directory, including owner additions made before a subsequent rebuild.
+export function preparing(paths) {
+  const generated = generatedFiles();
+  const owned = paths.filter(path => !inspect(path) || generated.matches(path));
+  return () => generated.record(owned);
 }
 
 // The installer runs this only after npm ci replaced the package set.

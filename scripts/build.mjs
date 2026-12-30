@@ -1,3 +1,4 @@
+import { buildCaches, buildOutputs, preparing } from './generated-files.mjs';
 import { command } from './setup-commands.mjs';
 import { buildChannels, verifyChannels } from './channel-build.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -60,7 +61,9 @@ export async function build() {
     const record = runtimeRecord();
     if (record && record.state !== 'stopped')
       throw new Error('Stop Jobber before building. Check the running installation with ' + command('status') + '.');
+    const recordBuild = preparing([...buildOutputs, ...buildCaches]);
     await buildStopped();
+    recordBuild();
   } finally { release(); }
 }
 
