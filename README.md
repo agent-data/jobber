@@ -85,6 +85,8 @@ Say “send it here” to use an established chat for a task. Otherwise Jobber c
 
 Run `jobber status` to check services and the live schedule while Jobber is running. Ask Jobber to pause the heartbeat to prevent future checks. Closing a chat leaves Jobber running, but sleep or shutdown can delay updates. Use `jobber stop` to stop managed services and `jobber start` to restart the same build.
 
+To [remove the software and keep your data](docs/storage.md#removing-jobber), run `jobber uninstall`. Review the paths before confirming. To return, repeat the install command and choose **Install Jobber with saved data**. Starting Jobber again requires a separate approval.
+
 ## Documentation and help
 
 [Setup recovery](docs/storage.md#review-and-resume-setup) · [Troubleshooting](skills/jobber-setup/references/troubleshooting.md) · [Support and GitHub Issues](.github/SUPPORT.md) · [Security policy](.github/SECURITY.md) · [Contributing](CONTRIBUTING.md)

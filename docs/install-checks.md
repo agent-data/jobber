@@ -49,6 +49,14 @@ To check [startup progress](storage.md#timezone-independent-process-ownership) i
 
 Keep the two workspaces and logs private. After a completed run each entry directory contains `wizard.log`, `operation.log` and the test account's `user` directory. If interrupted, set `HOME` to that **test** directory in a clean shell. Verify the reported home with `"$HOME/.local/bin/jobber" status`, stop that installation if needed and confirm shutdown before retiring its workspace. Use a new directory for another run.
 
+## Keep and return
+
+Run `python3 -u tests/install-pty.py Install.test_pipe_retained` with the same offline cache as the installer checks. [The walkthrough](../tests/retain.py) changes a file at the confirmation question, removes a clean download, cancels reinstall, takes the folder offline, checks a replacement at the same path, interrupts a real transfer and returns to the same settings.
+
+For an isolated managed check, use the prerequisites above, one new `JOBBER_TEST_MANAGED` directory and one route at a time. Set `JOBBER_TEST_PG0` to the absolute path of the selected wheel’s pg0 executable. Run `python3 -u tests/install-pty.py Install.test_checkout` with a retained catalog. The driver copies pg0 next to the disposable home and uses that copy for this run. An existing catalog under a downloaded app can protect that folder during removal. Use a clean download with no inserted files when checking deletion of the application.
+
+This opt-in check replaces the ordinary restart leg. It withholds the copied executable during confirmed uninstall and restores it even if an assertion fails. Verify that PostgreSQL alone stays up and both failures survive. Retry through the same launcher. Check scheduler closure and zero clients, retained credentials, session storage, cancellation and a stopped runtime at the startup question. Approve startup before the next four-hour boundary. Verify the original settings, live schedule and empty terminal session, no delivery attempts and a final normal stop. Keep real login registration and provider checks separate.
+
 ## Record each target separately
 
 The [hosted matrix](../.github/workflows/install.yml) runs only the local mirror checks, with independent [jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations) on [Ubuntu and macOS runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). It uses [read-only access and pinned actions](https://docs.github.com/en/actions/reference/security/secure-use). Pull requests targeting the preview normally test a [merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). [Manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) requires the workflow on the default branch.
