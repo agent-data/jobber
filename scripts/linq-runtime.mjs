@@ -17,11 +17,35 @@ export function ownedListeners(receipt) {
   return [Object.assign(receipt.listener, { id: 'linq', line: receipt.notifications?.linq?.line })];
 }
 
+// One test for outstanding work across public status, start and stop.
+// Uninstall additionally verifies older 404s before retiring a credential.
+export function pendingListener(item) {
+  return item.cleanupPending || !item.removal;
+}
+
 // An older stop could report removal for an HTTP 404 without an API
 // code. Require positive evidence before retiring the original key.
 export function needsRemovalCheck(item) {
-  return !['target_absent', 'not_registered'].includes(item.removal) &&
-    !(item.removal === 'removed' && ['2010', 'account-list'].includes(item.removalProof));
+  if (pendingListener(item)) return true;
+  if (['target_absent', 'not_registered'].includes(item.removal)) return false;
+  return item.removal !== 'removed' || !['2010', 'account-list'].includes(item.removalProof);
+}
+
+async function checkAccount(item, accounts) {
+  try { await confirmListenerAbsence(item, accounts); }
+  catch {
+    // Retain the original identity and key for a list-only retry, even
+    // when an older receipt claimed success without a subscription code.
+    delete item.removal;
+    delete item.removalProof;
+    item.cleanupPending = true;
+    item.ambiguousNotFound = true;
+    throw new Error(`Linq removal unverified. Check the connection and original key, then repeat ${command('stop')}.`);
+  }
+  item.removal = 'removed';
+  item.removalProof = 'account-list';
+  delete item.cleanupPending;
+  delete item.ambiguousNotFound;
 }
 
 // A foreground stop can finish with a bare 404 and exit. Confirm only
@@ -32,16 +56,9 @@ export async function confirmLinqRemoval(receipt, save) {
   const ambiguous = listeners.filter(item => needsRemovalCheck(item) &&
     (item.removal === 'removed' || item.ambiguousNotFound));
   if (ambiguous.length) {
-    await Promise.all(ambiguous.map(async item => {
-      try { await confirmListenerAbsence(item, accounts); }
-      catch { return; }
-      item.removal = 'removed';
-      item.removalProof = 'account-list';
-      delete item.cleanupPending;
-      delete item.ambiguousNotFound;
-    }));
+    await Promise.allSettled(ambiguous.map(item => checkAccount(item, accounts)));
     receipt.shutdownErrors = (receipt.shutdownErrors ?? []).filter(error =>
-      !ambiguous.some(item => item.removalProof && error.stage === 'Linq shutdown ' + item.id));
+      !ambiguous.some(item => !needsRemovalCheck(item) && error.stage === 'Linq shutdown ' + item.id));
     save(receipt);
   }
   return !listeners.some(needsRemovalCheck);
@@ -53,7 +70,7 @@ export function publicLinqStatus(receipt) {
   delete receipt.listener;
   const cleanup = [];
   for (const item of listeners) {
-    if (item.removal) continue;
+    if (!pendingListener(item)) continue;
     if (item.cleanupPending) {
       cleanup.push({ id: item.id, log: item.log, next: `Linq removal unverified. Restore the original key and run ${command('stop')}.` });
       continue;
@@ -132,7 +149,7 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
       try { status.destinationRef = await bindLinqSetup(uri, proof, authority); }
       catch { status.deliveryIssue = 'Could not bind this direct conversation. Check storage and repair ' + id + '.'; }
     }
-    if (listeners.some(item => item.line === linq.line && !item.removal)) {
+    if (listeners.some(item => item.line === linq.line && pendingListener(item))) {
       status.issue = `Linq cleanup is pending on this line. Verify the prior subscription and run ${command('stop')}.`;
     } else if (status.manual || secret?.trim()) {
       if (secret?.trim() && status.manual) env[keys.secret] = secret;
@@ -159,12 +176,13 @@ export async function startLinqConnections(root, url, uri, receipt, env, save) {
   if (failed) throw failed.reason;
 }
 
-export async function stopLinqConnections(receipt, stopGroup, save, recordError) {
+export async function stopLinqConnections(receipt, stopGroup, save, recordError, removing) {
+  const accounts = new Map();
   let stopped = true;
   const listeners = ownedListeners(receipt);
   receipt.linqListeners = listeners;
   delete receipt.listener;
-  await Promise.all(listeners.filter(item => !item.removal).map(async item => {
+  await Promise.all(listeners.filter(pendingListener).map(async item => {
     try {
       try { await stopGroup(item, 20_000); }
       catch (error) {
@@ -172,9 +190,15 @@ export async function stopLinqConnections(receipt, stopGroup, save, recordError)
         listenerStopFailed(item);
         throw error;
       }
-      item.cleanupPending = true;
-      item.removal = await verifyListenerRemoval(item);
-      delete item.cleanupPending;
+      if (item.cleanupPending && item.ambiguousNotFound) {
+        // Uninstall owns its single account check after local shutdown.
+        if (removing) return;
+        await checkAccount(item, accounts);
+      } else {
+        item.cleanupPending = true;
+        item.removal = await verifyListenerRemoval(item);
+        delete item.cleanupPending;
+      }
     } catch (error) { recordError('Linq shutdown ' + item.id, error); }
     try { save(receipt); }
     catch (error) { stopped = false; recordError('Linq shutdown receipt', error); }

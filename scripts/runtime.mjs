@@ -23,7 +23,7 @@ import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
 import { linqUpdateConnections } from '../notifications/destination.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
-import { confirmLinqRemoval, ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
+import { confirmLinqRemoval, ownedListeners, pendingListener, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 
 const credentialPath = join(home, 'connection.json');
@@ -398,7 +398,7 @@ async function start(appRoot, previous, foreground) {
   const { config, models, nativeModels, pendingBuild } = buildState(appRoot);
   showModelReadiness(await modelReadiness(modelSettingsReport(models)));
   const eveEnv = eveEnvironment(config.hindsight);
-  const linqListeners = previous ? ownedListeners(previous.state === 'stopped' ? previous : readJson(receiptPath)).filter(item => !item.removal) : [];
+  const linqListeners = previous ? ownedListeners(previous.state === 'stopped' ? previous : readJson(receiptPath)).filter(pendingListener) : [];
   if (pendingBuild) console.error('Settings have pending changes. Starting the recorded build; rebuild and restart to apply requested settings.');
   const managedMemory = config.hindsight.mode === 'managed';
   const chatgpt = managedMemory ? checkManagedLaunch(config.hindsight) : undefined;
@@ -568,7 +568,7 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
   if (receipt.home !== home || resolve(receipt.appRoot) !== resolve(appRoot))
     throw new Error('This runtime belongs to another installation. Check the recorded home and application. No signal sent.');
   const retryCleanup = receipt.state === 'stopped';
-  const pending = ownedListeners(receipt).filter(item => !item.removal);
+  const pending = ownedListeners(receipt).filter(pendingListener);
   if (retryCleanup && !pending.length) {
     if (!removing) console.log('Jobber is stopped.');
     return;
@@ -588,7 +588,7 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
     receipt.shutdownErrors.push({ stage, name: error.name, message: error.message, code: error.code, stack: error.stack });
   }
   if (retryCleanup) {
-    await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError);
+    await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError, removing);
     saveReceipt(receipt);
     if (shutdownErrors.length) throw shutdownErrors[0];
     if (!removing) console.log('Jobber is stopped. Linq cleanup verified.');
@@ -613,7 +613,7 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
     receipt.scheduler.lifecycle = closed;
     saveReceipt(receipt);
   }
-  let cleanupComplete = await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError);
+  let cleanupComplete = await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError, removing);
   await stopEve(receipt);
   stopped('Eve', receipt.eve);
   if (receipt.scheduler && receipt.postgres?.running !== false) {
@@ -930,7 +930,7 @@ export async function stopForRemoval({ app, runtime, login }) {
     }
     if (receipt) {
       const { scheduler, postgres, shutdownErrors = [] } = receipt;
-      const pending = ownedListeners(receipt).filter(item => !item.removal);
+      const pending = ownedListeners(receipt).filter(pendingListener);
       if (receipt.state === 'stopped' && scheduler && (scheduler.lifecycle?.state !== 'closed' ||
           scheduler.lifecycle.pid !== scheduler.process.pid || !(scheduler.lifecycle.at >= scheduler.startedAt) ||
           scheduler.connectionsRemaining !== 0 || shutdownErrors.some(error => error.stage.startsWith('scheduler '))))
