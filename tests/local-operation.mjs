@@ -19,15 +19,15 @@ assert.ok(home, 'Set JOBBER_HOME to a disposable directory before running this c
 // The README exercise launches the installed copy from outside the checkout.
 // No JOBBER_HOME override can conceal a broken saved location. See CONTRIBUTING.md.
 const installed = process.env.JOBBER_TEST_LAUNCHER === '1';
-function invoke(...args) {
+function invoke(args, env = process.env) {
   if (installed) return spawnSync(join(process.env.HOME, '.local/bin/jobber'), args, {
-    cwd: process.env.HOME, env: { ...process.env, JOBBER_HOME: undefined }, encoding: 'utf8',
+    cwd: process.env.HOME, env: { ...env, JOBBER_HOME: undefined }, encoding: 'utf8',
   });
-  return spawnSync(process.execPath, ['scripts/jobber.mjs', ...args], { encoding: 'utf8' });
+  return spawnSync(process.execPath, ['scripts/jobber.mjs', ...args], { env, encoding: 'utf8' });
 }
 
-function run(operation) {
-  const result = invoke(operation);
+function run(operation, env) {
+  const result = invoke([operation], env);
   assert.equal(result.status, 0, `${operation}: ${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
@@ -82,7 +82,13 @@ async function checkCallers(current, expected) {
 async function start(t, timezone, expected, reuse = false) {
   const logPath = join(home, 'logs', 'hindsight.log');
   const offset = !reuse && existsSync(logPath) ? statSync(logPath).size : 0;
-  assert.match(run('start'), /Memory authorization and generation are unverified/);
+  // The installed walkthrough already saved its checked local form input.
+  // Supply the same nonsecret input only to this checkout launch child.
+  const env = installed && process.env.JOBBER_TEST_SESSION ? process.env : {
+    ...process.env, AGENT_DATA_API_KEY: 'local input', NODE_USE_ENV_PROXY: '1',
+    HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost',
+  };
+  assert.match(run('start', env), /Memory authorization and generation are unverified/);
   const current = status();
   assert.equal(current.state, 'ready');
   assert.equal(current.eve.healthy, true);
@@ -109,7 +115,7 @@ async function checkStopped(current, expected) {
   const stopped = status();
   assert.equal(stopped.state, 'stopped');
   if (installed) {
-    const chat = invoke();
+    const chat = invoke([]);
     assert.equal(chat.status, 1);
     assert.equal(chat.stderr.trim(), stopped.next);
     assert.equal(status().state, 'stopped');
@@ -203,6 +209,14 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   const config = readFileSync(join(home, 'config.json'), 'utf8');
   let restarted;
   try {
+    if (!sessionId) {
+      const receipt = join(home, 'runtime.json');
+      const before = existsSync(receipt) && readFileSync(receipt);
+      const missing = invoke(['start']);
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /agent-data/);
+      assert.deepEqual(existsSync(receipt) && readFileSync(receipt), before);
+    }
     const first = await start(t, built.scheduling.timezone, expected, Boolean(sessionId));
     // A genuine receipt copied from a running installation still points
     // to its live process. Reject the different home before opening a key.
@@ -229,6 +243,7 @@ test('repeated start reuses managed services and a restart preserves the heartbe
     assert.equal(info.mode, 'production');
     assert.ok(info.tools.static.some(tool => tool.name === 'review_deep'));
     assert.equal(info.sandbox.provider, 'host');
+    // Reusing a ready instance needs no new credentials in this shell.
     assert.match(run('start'), /Memory authorization and generation are unverified/);
     // Live review never opens another chat. A standalone check uses the ordinary client.
     const original = await terminalDestinations(first);

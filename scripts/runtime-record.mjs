@@ -33,3 +33,9 @@ export function connectionPassword() {
   if (typeof password !== 'string' || !password.trim()) throw new Error('Restore the private connection.json used to launch Jobber.');
   return password;
 }
+
+// Before everReady existed, early login failures could leave only a stopped
+// receipt and a startupIssue. Keep ambiguous older returns quiet.
+export function previousLaunch(record) {
+  return record?.everReady ?? Boolean(record && (!record.startupIssue || record.scheduler));
+}

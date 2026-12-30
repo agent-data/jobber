@@ -83,3 +83,25 @@ for (const name of ['runtime-operation.json', 'runtime.json']) {
     assert.equal(existsSync(join(home, 'connection.json')), false);
   });
 }
+
+test('an unsuccessful first login leaves setup pending and creates no credential', () => {
+  const home = mkdtempSync(join(tmpdir(), 'jobber-login-key-'));
+  const env = { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external',
+    HINDSIGHT_API_URL: 'http://127.0.0.1:61999', EVE_TELEMETRY_DISABLED: '1', AGENT_DATA_API_KEY: '  ' };
+  const invoke = (...args) => spawnSync(process.execPath, args, { env, encoding: 'utf8' });
+  const setup = (...args) => invoke('scripts/jobber.mjs', 'setup', ...args);
+  const preparation = setup('--provider', 'openai', '--model', 'gpt-4.1');
+  assert.equal(preparation.status, 0, preparation.stderr);
+  // Exercise the foreground entry directly. Never register a login service.
+  const login = invoke('--input-type=module', '-e', "import { serve } from './scripts/runtime.mjs'; await serve(process.cwd());");
+  assert.equal(login.status, 0);
+  const state = JSON.parse(readFileSync(join(home, 'runtime.json')));
+  assert.equal(state.state, 'stopped');
+  assert.equal(JSON.parse(setup('--json').stdout).previousLaunch, false);
+  assert.match(state.startupIssue, /agent-data/);
+  assert.equal(existsSync(join(home, 'connection.json')), false);
+  const manual = invoke('scripts/jobber.mjs', 'start');
+  assert.equal(manual.status, 1);
+  assert.match(manual.stderr, /agent-data/);
+  assert.equal(existsSync(join(home, 'connection.json')), false);
+});

@@ -1,4 +1,5 @@
 import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
+import { previousLaunch } from './runtime-record.mjs';
 import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, readOwnership, receiptPath, runtimeRecord } from './activation.mjs';
 import { verifyEvePatch } from './check-eve-patch.mjs';
 import { loginManager, loginStatus } from './login.mjs';
@@ -219,7 +220,7 @@ export async function status(password, recorded = runtimeRecord()) {
     memoryReadiness: saved ? memoryReadiness(saved) : undefined });
   if (!recorded) return { state: 'stopped', home, ...stopped() };
   // A startup snapshot can outlive a pause or deletion. Only report live timing.
-  const { dailyWakeUp: startupWakeUp, startingProcess, notifications, inputs, refresh, chatgptSelected, receiverCredentials: launched, ...receipt } = recorded;
+  const { dailyWakeUp: startupWakeUp, everReady, startingProcess, notifications, inputs, refresh, chatgptSelected, receiverCredentials: launched, ...receipt } = recorded;
   publicLinqStatus(receipt);
   if (receipt.state === 'stopped') return { ...receipt, ...stopped() };
   const eveRunning = receipt.eve?.process && ownedProcess(receipt.eve.process);
@@ -341,6 +342,14 @@ Diagnostics:    ${command('status')}`);
     console.log(`Wake-up: ${wakeUp.status}${timing ? `; ${timing.type === 'cron' ? timing.cron : timing.at} (${timing.timezone ?? 'UTC'})` : ''}${wakeUp.nextRun ? `; next ${wakeUp.nextRun}` : ''}`);
   }
 }
+// Settings resolves the private file against this process's environment.
+// The manager and its child can have different environments. Neither check
+// makes an account request. See docs/storage.md#review-and-resume-setup.
+function requireSearchKey() {
+  if (!process.env.AGENT_DATA_API_KEY?.trim())
+    throw new Error('Set the agent-data search key before starting Jobber. Run ' + command('setup') + '.');
+}
+
 async function start(appRoot, previous, foreground) {
   verifyEvePatch(appRoot);
   if (previous && previous.state !== 'stopped') {
@@ -361,8 +370,9 @@ async function start(appRoot, previous, foreground) {
     } else if (previous.foreground && !abandoned) {
       throw new Error('The foreground service is already starting. Check status before retrying.');
     }
-    await stop(appRoot, { recovering: true });
   }
+  requireSearchKey();
+  if (previous && previous.state !== 'stopped') await stop(appRoot, { recovering: true });
   if (!existsSync(modelSettingsPath()) || !existsSync(join(appRoot, '.output', 'jobber-config.json'))) {
     if (foreground) throw new Error('Finish setup before starting the login service.');
     console.error('Finish setup before starting Jobber.\n' + command('setup'));
@@ -379,7 +389,7 @@ async function start(appRoot, previous, foreground) {
   const port = await availablePort(config.runtime.port, 'Eve');
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
-  const receipt = { state: 'starting', home, appRoot, foreground,
+  const receipt = { state: 'starting', everReady: previousLaunch(previous), home, appRoot, foreground,
     startingProcess: foreground ? undefined : processIdentity(process.pid), startedAt: new Date().toISOString(), workflowData: config.runtime.workflowData,
     memory: config.memory, notifications: launchAuthority(config), linqListeners, pendingBuild, nativeModels, nativeDiagnostics: { logs: join(appRoot, '.eve', 'logs'), traces: join(appRoot, '.eve', 'traces') }, hindsight: { mode: config.hindsight.mode, url: config.hindsight.url, configuration: config.hindsight, chatgpt } };
   if (managedMemory) {
@@ -462,7 +472,9 @@ async function start(appRoot, previous, foreground) {
   }
   await telegram.start(launch, saveReceipt);
   delete receipt.startingProcess;
-  receipt.state = 'ready'; saveReceipt(receipt);
+  receipt.state = 'ready';
+  receipt.everReady = true;
+  saveReceipt(receipt);
   if (foreground) return receipt;
   reportStart(await status(password, receipt), false);
 }
@@ -721,12 +733,13 @@ async function startupFailure(appRoot, foreground, error) {
     catch { /* The receipt retains shutdown evidence and any surviving owners. */ }
     owner = runtimeRecord();
   }
-  const result = owner ?? { state: 'stopped', home, appRoot, hindsight: {} };
+  const result = owner ?? { state: 'stopped', everReady: false, home, appRoot, hindsight: {} };
   if (result.state === 'stopped') {
     result.foreground = foreground;
     result.startedAt = new Date().toISOString();
   }
-  const source = /pg0|postgres|database/i.test(error.message) ? 'PostgreSQL storage' :
+  const source = /agent-data/.test(error.message) ? 'the agent-data search key' :
+    /pg0|postgres|database/i.test(error.message) ? 'PostgreSQL storage' :
     /memory|hindsight/i.test(error.message) ? 'the Hindsight service and its settings' :
     /linq/i.test(error.message) ? 'Linq registration and the listener log' : 'the saved setup, build and service logs';
   result.startupIssue = 'The login service could not start Jobber. Check ' + source + ' and reopen setup.';
@@ -952,6 +965,7 @@ export async function operate(operation, appRoot) {
   const startAtLogin = saved.login;
   const register = operation === 'start' && (managed ? !ownedProcess(managed) :
     (!current || current.state === 'stopped') && startAtLogin);
+  if (register) requireSearchKey();
   if (register || managed && operation !== 'start' || startAtLogin && operation === 'stop') {
     const manager = loginManager(home);
     if (!manager.supported) throw new Error('Login service unavailable. ' + manager.reason + ' Reopen setup to choose manual startup.');

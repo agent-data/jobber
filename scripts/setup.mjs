@@ -1,4 +1,5 @@
 import { loginManager, loginStatus } from './login.mjs';
+import { previousLaunch } from './runtime-record.mjs';
 import { activation, activationTarget, lockActivation, runtimeRecord, sameApproval } from './activation.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { modelReadiness } from './model-readiness.mjs';
@@ -38,7 +39,7 @@ function recordedState() {
 // A saved model can precede both the search key and the optional checklist.
 // Never infer an answer from the legacy terminal connection projection.
 function needsChecklist(saved, record) {
-  return saved.checklistPending || (saved.connections === undefined && !saved.setupChannel && !saved.linq && !record);
+  return saved.checklistPending || (saved.connections === undefined && !saved.setupChannel && !saved.linq && !previousLaunch(record));
 }
 
 async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
@@ -96,7 +97,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const heartbeat = record?.dailyWakeUp;
   const lastHeartbeat = heartbeat && { status: heartbeat.status, timing: heartbeat.schedule?.expression, source: 'last startup' };
   const checklistPending = needsChecklist(saved, record);
-  const result = { ...overview, login, checklistPending, previousLaunch: Boolean(record), lastHeartbeat, repairs, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
+  const result = { ...overview, login, checklistPending, previousLaunch: previousLaunch(record), lastHeartbeat, repairs, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
