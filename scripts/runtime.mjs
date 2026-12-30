@@ -23,7 +23,7 @@ import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
 import { softwareAdvice, linqSoftwareStatus } from './optional-software.mjs';
 import { linqUpdateConnections } from '../notifications/destination.mjs';
 import { connectionReview, receiverCredentials, selectedConnections } from './connections.mjs';
-import { ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
+import { confirmLinqRemoval, ownedListeners, publicLinqStatus, refreshLinqStatus, startLinqConnections, stopLinqConnections } from './linq-runtime.mjs';
 import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mjs';
 
 const credentialPath = join(home, 'connection.json');
@@ -917,7 +917,8 @@ export async function stopForRemoval({ app, runtime, login }) {
           throw new Error('PostgreSQL is still present.');
       }
     }
-    return { release, remotePending: ownedListeners(receipt).some(item => !item.removal) };
+    const remotePending = receipt ? !await confirmLinqRemoval(receipt, saveReceipt) : false;
+    return { release, remotePending };
   } catch (error) { release(); throw error; }
 }
 

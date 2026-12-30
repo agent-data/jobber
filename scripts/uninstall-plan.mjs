@@ -77,8 +77,8 @@ async function serviceReview(runtime) {
   }
   let pendingLinq = false;
   if (runtime?.linqListeners?.length || runtime?.listener) {
-    const { ownedListeners } = await import('./linq-runtime.mjs');
-    pendingLinq = ownedListeners(runtime).some(item => !item.removal);
+    const { ownedListeners, needsRemovalCheck } = await import('./linq-runtime.mjs');
+    pendingLinq = ownedListeners(runtime).some(needsRemovalCheck);
     if (pendingLinq) stop.push('Managed Linq listener and subscription (remote cleanup checked only after approval)');
   }
   stop.push(login.installed ? 'Startup at login   ' + login.file :
