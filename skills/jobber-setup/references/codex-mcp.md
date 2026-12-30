@@ -18,12 +18,6 @@ codex mcp add --help
 
 Resolve the executable for the intended receiving surface. Inspect that executable's version and help. An older PATH CLI can differ from the binary used by Desktop. Use a discovered installation path rather than a hardcoded application-bundle path.
 
-The December 9 inspection found PATH 0.144.3 without queue ingress and Desktop-bundled 0.174.0-alpha.17 with experimental queue methods. These observations establish capabilities, not a universal minimum version or Desktop delivery support. Resolve any required upgrade with the user.
-
-Record the selected runtime host, effective `CODEX_HOME`, and SQLite location. The `sqlite_home` configuration takes precedence over `CODEX_SQLITE_HOME`. Matching thread IDs alone do not prove matching stores.
-
-The current adapter runs locally and has no remote-host or profile setting. Preserve the receiving host's configuration. Resolve any required profile or remote route before selecting this adapter.
-
 **Continue when:** You identified the actual executable, version, receiving surface, and configuration owner.
 
 ## 2. Prepare the native MCP registration
@@ -43,6 +37,12 @@ Use `$jobber` for explicit invocation. In CLI or IDE, `/skills` lists available 
 Check actual invocation separately. Stop here for ordinary calls. Continue only for an approved update destination.
 
 ## 4. Bind the real existing conversation
+
+The December 9 inspection found PATH 0.144.3 without queue ingress and Desktop-bundled 0.174.0-alpha.17 with experimental queue methods. These observations establish capabilities, not a universal minimum version or Desktop delivery support. Resolve any required upgrade with the user.
+
+Record the selected runtime host, effective `CODEX_HOME`, and SQLite location. Check the effective [`sqlite_home` setting](https://learn.chatgpt.com/docs/config-file/config-reference) before relying on the [adapter’s `CODEX_SQLITE_HOME`](../../../notifications/codex.mjs). Matching thread IDs alone do not prove matching stores.
+
+The current adapter runs locally and has no remote-host or profile setting. Preserve the receiving host's configuration. Resolve any required profile or remote route before selecting this adapter.
 
 Inspect the current native conversation metadata. `CODEX_THREAD_ID` can identify a candidate, but it is not authorization or proof of the intended receiver. A delegated setup task must not silently bind its own subagent thread.
 
