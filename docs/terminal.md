@@ -11,6 +11,8 @@ During [installation](storage.md#installation), accept the offer to add `jobber`
 | Stop background work | `jobber stop` | `npm run stop` |
 | Check services and schedules | `jobber status` | `npm run status` |
 | [Preview uninstall](storage.md#uninstall-preview) | `jobber uninstall --dry-run` | `./scripts/jobber uninstall --dry-run` for the selected installation |
+| [Remove software and keep data](storage.md#removing-jobber) | `jobber uninstall` | `./scripts/jobber uninstall` |
+| [Review full removal](uninstall.md) | `jobber uninstall --full` | `./scripts/jobber uninstall --full` |
 | Open a new chat | `jobber` | `npm run connect` |
 | Repair optional software | `jobber setup --software-only` | `npm run setup -- --software-only` |
 
