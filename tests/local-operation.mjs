@@ -69,6 +69,7 @@ async function checkCallers(current, expected) {
       await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url), {
         requestInit: { headers: { authorization: localAuthorization() }, redirect: 'error' },
       }));
+      assert.match(client.getInstructions(), /Jobber.*job search[\s\S]+agent_send/);
       const { tools } = await client.listTools();
       assert.deepEqual(tools.map(tool => tool.name).sort(),
         ['agent_cancel', 'agent_get', 'agent_send', 'agent_start', 'agent_update']);
@@ -184,7 +185,7 @@ test('repeated start reuses managed services and a restart preserves the heartbe
   assert.equal(pendingBuild, false, 'Build the isolated checkout before starting this check.');
   assert.equal(built.hindsight.mode, 'managed');
   assert.ok(built.runtime.workflowData.startsWith(home + '/') && built.hindsight.pg0Home.startsWith(home + '/'));
-  assert.deepEqual(built.connections.map(item => item.id).sort(), expected);
+  assert.deepEqual(built.connections.map(item => item.id), expected.filter(id => id === 'terminal'));
   if (sessionId) {
     // Only the two literal form entries in this isolated offline install.
     const form = parseEnv(readFileSync(join(home, '.env'), 'utf8'));

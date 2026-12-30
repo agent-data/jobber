@@ -2,10 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
-import { home } from './settings.mjs';
+import { home, launchShell, readSettingsFile } from './settings.mjs';
 import { choose, connectionSummary, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
-import { assistantGuide } from './setup-assistant.mjs';
+import { assistantAccess, assistantGuide } from './setup-assistant.mjs';
+import { clients } from './assistant-clients.mjs';
+import { visitClaude } from './claude-code.mjs';
+import { visitOrder } from './setup-channels.mjs';
 
 function repair(id) {
   say('When ready to interrupt service, stop Jobber. Reopen setup, open Change settings, choose Repair a saved connection for ' + id + ', then rebuild and start.');
@@ -97,7 +100,8 @@ export function finished(item, live) {
     (line.destinationRef || line.listener?.destinationRef);
 }
 
-export async function guideConnections(result, check, remaining) {
+export async function guideConnections(result, check, remaining, { inputs, approvals, invited }) {
+  const access = assistantAccess();
   let id;
   // Show shared access once at registration, including after delayed startup.
   let needsAccessNotice = true;
@@ -105,12 +109,12 @@ export async function guideConnections(result, check, remaining) {
     const accounts = result.connections.filter(item => item.channel !== 'terminal');
     if (!accounts.length) return result;
     if (remaining) {
-      const next = accounts.find(item => remaining.has(item.id) && !finished(item, result.live));
+      const next = visitOrder(accounts).find(item => remaining.has(item.id) && !finished(item, result.live));
       if (!next) break;
       id = next.id;
     } else {
       id ??= await choose('Finish a connection', [
-        ...accounts.map(item => [item.id, item.id + ' · ' + item.conversation + ' · ' + item.delivery]),
+        ...accounts.map(item => [item.id, (item.app ? clients[item.app] + ' · ' + item.id : item.id) + ' · ' + item.conversation + ' · ' + item.delivery]),
         ['later', 'Finish later and continue'],
       ]);
       if (id === 'later') break;
@@ -123,6 +127,21 @@ export async function guideConnections(result, check, remaining) {
     }
     const assistant = item.channel === 'mcp' || item.channel === 'a2a';
     if (!remaining || !assistant) say(connectionSummary(item));
+    const saved = assistant && readSettingsFile().connections?.find(entry => entry.id === id)?.assistant;
+    if (item.app !== saved?.app) throw new Error('The selected app changed. Reopen setup to review it.');
+    if (item.app === 'claude') {
+      const approval = approvals?.get(id);
+      const approved = approval?.profile === saved.profile && approval?.skill === saved.skill &&
+        approval?.skill !== undefined && !approval.deferred;
+      if (await visitClaude({ shell: launchShell, saved, approved,
+        remember: (previous, choice) => inputs.assistant(id, previous, choice),
+        access: (choice, signal) => access(item, result.live, choice, signal),
+      })) invited.add(clients[item.app]);
+      if (!remaining) break;
+      remaining.delete(id);
+      id = undefined;
+      continue;
+    }
     if (assistant && needsAccessNotice) {
       say(callerAccess);
       for (const notice of assistantNotices) say(notice);
@@ -132,7 +151,7 @@ export async function guideConnections(result, check, remaining) {
     if (item.channel === 'telegram') registration = telegramGuide(id, result.live);
     else if (item.channel === 'linq') await linqGuide(item, result.live);
     else {
-      await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id));
+      await assistantGuide(item, result.destinations.filter(receiver => receiver.connectionId === id), result.live, saved, access);
       remaining?.delete(id);
       id = undefined;
       continue;

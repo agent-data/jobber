@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { httpEntry, registerClaude } from './claude-registration.mjs';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,14 +30,10 @@ const { password } = readJson(join(home, 'connection.json'));
 if (typeof password !== 'string' || !password.trim()) {
   throw new Error('The local connection credential is missing or invalid. Check the selected JOBBER_HOME.');
 }
-const entry = {
-  type: 'http',
-  url,
-  headers: { Authorization: `Basic ${Buffer.from(`jobber-local:${password}`, 'utf8').toString('base64')}` },
-};
-const result = spawnSync('claude', ['mcp', 'add-json', '--scope', 'user', 'jobber', '-'], {
-  input: JSON.stringify(entry), stdio: ['pipe', 'inherit', 'inherit'],
-});
-if (result.error) throw result.error;
-if (result.status === null) throw new Error(`Claude registration ended on signal ${result.signal}. Check its output before retrying.`);
-process.exitCode = result.status;
+const result = await registerClaude(process.env, httpEntry(url, password));
+if (result !== 'saved') {
+  console.error(result === 'unavailable'
+    ? 'Use Claude Code 2.1.327 or later in a private terminal outside Claude.'
+    : 'Could not confirm the user registration. Check jobber in Claude Code privately before retrying.');
+  process.exitCode = 1;
+} else console.log('Jobber added to Claude Code.');

@@ -156,7 +156,7 @@ export function runningSetup(review, { interactive = true, current = JSON.parse(
       eve: current.eve?.healthy, hindsight: current.hindsight?.healthy, postgres: current.postgres?.running,
       scheduler: current.scheduler?.running && current.scheduler.lifecycle?.state === 'ready',
       alreadyRunning: current.alreadyRunning, pendingBuild: current.pendingBuild, missingCredential: wake?.code === 'missing_credential', heartbeat: wake?.status, missingPreferences: wake?.code === 'missing_preferences',
-      origin: current.eve?.url, startedAt: current.startedAt, telegram: current.telegram,
+      origin: current.eve?.url, identity: current.eve?.process, startedAt: current.startedAt, telegram: current.telegram,
       linq: current.linqStatus, linqStatusIssue: current.linqStatusIssue,
       timing: wake?.schedule?.expression, nextRun: wake?.nextRun,
     };

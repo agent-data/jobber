@@ -2,7 +2,7 @@
 
 Keep registration in a trusted local operation outside the agent transcript. Only the user or a private helper may handle credentials. Stop if this requires exposing secrets to the agent.
 
-Use this reference for local Claude Code setup, an existing Jobber MCP entry, or caller-skill loading problems. Run commands from the selected checkout root. Keep the same `JOBBER_HOME` selection throughout setup.
+Start with [Claude Code in the setup wizard](../../../docs/mcp.md#private-claude-registration). Use the standalone steps below only for private registration or repair outside the wizard. Run commands from the selected checkout root. Keep the same `JOBBER_HOME` selection throughout setup.
 
 This path uses Jobber's existing launcher and generated owner credential. Claude Code owns its private MCP configuration. The caller skill stays separate from Jobber's runtime skills.
 

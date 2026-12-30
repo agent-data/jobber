@@ -297,6 +297,10 @@ function resolveSettings(saved, preview) {
   for (const field of ['python', 'cache', 'pg0Home', 'pg0Installation']) values.hindsight[field] = resolve(home, values.hindsight[field]);
   // Keep credential and private phone fingerprints out of config, build and Eve.
   values.connections = selectedConnections(saved).map(entry => {
+    if (entry.assistant) {
+      const { app, deferred } = entry.assistant;
+      return { id: entry.id, channel: entry.channel, assistant: { app, deferred } };
+    }
     if (!entry.linq) return entry;
     const { keyHash, phoneHash, ...linq } = entry.linq;
     return { ...entry, linq };

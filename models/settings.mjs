@@ -79,11 +79,21 @@ export function modelSettingsReport(models) {
     scope: 'shared', applies: 'subsequent-turns', currentTurn: 'Keeps its selected model.',
     execution: 'Saved configuration only. Check model.started and provider results to verify actual use and routing.' };
 }
+// Eve discovers MCP and A2A even with no clients. Only a configured
+// receiver or the terminal update grant belongs to the service. Keep []
+// distinct from legacy absence. See docs/mcp.md#setup-and-running-services.
+export function serviceConnection(item, legacyLine) {
+  return item.channel === 'terminal' ||
+    item.channel === 'telegram' && Boolean(item.telegram?.botId) ||
+    item.channel === 'linq' && Boolean(item.linq || item.id === 'linq' && legacyLine);
+}
+
 export function buildSettings(values) {
   // Eve's Hindsight adapter uses the service address and bank. A new
   // memory process consumes the saved generation settings at launch.
   const { provider, model, reasoning, ...hindsight } = values.hindsight;
-  return { ...values, models: {}, hindsight };
+  const connections = values.connections?.filter(item => serviceConnection(item, values.linq));
+  return { ...values, models: {}, hindsight, connections };
 }
 
 export function updateModelSettings(role, selection, reviewed) {

@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
 import { eveEnvironment, home, launchShell, memoryKey, readSettingsFile, settings } from './settings.mjs';
-import { buildSettings, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
+import { buildSettings, serviceConnection, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
 import { databaseOperation, postmaster, storageSettings } from './postgres.mjs';
 import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
 import { schedulerEnvironment, uvExecutable } from './service-environment.mjs';
@@ -226,7 +226,8 @@ export async function status(password, recorded = runtimeRecord()) {
   const hindsightRunning = receipt.hindsight?.mode === 'external' || (receipt.hindsight?.process && ownedProcess(receipt.hindsight.process));
   const eve = eveRunning ? await health(receipt.eve, '/eve/v1/health') : { healthy: false };
   // Never send today's key to a previous installation's address.
-  const requested = saved && settings(saved).values.hindsight;
+  const resolved = saved && settings(saved).values;
+  const requested = resolved?.hindsight;
   try { password ??= connectionPassword(); } catch { /* Report missing access below, never mint a replacement. */ }
   const paired = requested?.mode === receipt.hindsight.mode && requested.url === receipt.hindsight.url &&
     (!memoryKey(requested.url) || inputs && password && inputs.access === memoryAccess(requested, password, inputs.salt));
@@ -261,8 +262,14 @@ export async function status(password, recorded = runtimeRecord()) {
     } catch { receipt.linqStatusIssue = 'Could not refresh Linq destination status. Check storage.'; }
   }
   await telegramStatus(receipt, notifications, state === 'ready');
-  const active = connectionStatus({ notifications, linq: notifications?.linq,
-    connections: notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq }) },
+  // A failed Telegram receiver can lose its registration in the receipt.
+  // Keep that failure, never substitute a newer saved phone or terminal grant.
+  const launchedConnections = notifications?.connections ?? selectedConnections({ models: saved?.models, linq: notifications?.linq });
+  const connections = launchedConnections.filter(item => item.channel !== 'mcp' && item.channel !== 'a2a');
+  const activeIds = new Set(connections.map(item => item.id));
+  for (const item of resolved?.connections ?? [])
+    if (!serviceConnection(item, resolved.linq) && !activeIds.has(item.id)) connections.push(item);
+  const active = connectionStatus({ notifications, linq: notifications?.linq, connections },
     { ...receipt, state, receiverCredentials: launched });
   return { ...receipt, login, modelSettings, modelReadiness: readiness, memoryReadiness: memoryReadiness(saved, receipt.hindsight), state, ...active,
     ...(wakeUp ? { dailyWakeUp: wakeUp } : {}),
@@ -287,7 +294,8 @@ export function buildState(appRoot) {
   const config = buildSettings(readJson(builtPath));
   // Never combine an old route with live credentials from a different connection.
   const requested = settings().values;
-  if (!isDeepStrictEqual(launchAuthority(config), launchAuthority(buildSettings(requested))))
+  const requestedBuild = buildSettings(requested);
+  if (!isDeepStrictEqual(launchAuthority(config), launchAuthority(requestedBuild)))
     throw new Error(`Connections or notification settings changed. Rebuild with ${command('build')} before starting Jobber.`);
   const routes = config.hindsight.mode === 'managed'
     ? ['mode', 'url', 'python', 'generationRoute'] : ['mode', 'url'];
@@ -298,7 +306,7 @@ export function buildState(appRoot) {
   const nativeBuilt = existsSync(nativeBuiltPath) ? readJson(nativeBuiltPath) : null;
   const path = join(appRoot, 'agent', 'agent.ts');
   const source = { path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') };
-  const pendingBuild = JSON.stringify(config) !== JSON.stringify(buildSettings(requested)) || source.sha256 !== nativeBuilt?.source.sha256;
+  const pendingBuild = JSON.stringify(config) !== JSON.stringify(requestedBuild) || source.sha256 !== nativeBuilt?.source.sha256;
   Object.assign(config.hindsight, { provider: requested.hindsight.provider, model: requested.hindsight.model, reasoning: requested.hindsight.reasoning });
   return { config, models: requested.models, nativeModels: { authority: modelSettingsPath() + ':models', definitionSource: source, built: nativeBuilt?.models ?? null, builtSource: nativeBuilt?.source ?? null,
     builtPolicy: nativeBuilt?.declaredPolicy ?? null, builtEvidence: nativeBuilt?.evidence ?? null },

@@ -1,39 +1,76 @@
-import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
-import { callerUrl } from './connections.mjs';
+import { callerUrl, selectedConnections } from './connections.mjs';
+import { connectionPassword, receiptPath, runtimeRecord } from './activation.mjs';
 import { ownedProcess } from './process-identity.mjs';
-import { home } from './settings.mjs';
+import { home, readSettingsFile } from './settings.mjs';
 import { choose, say } from './setup-prompts.mjs';
 import { quote } from './setup-commands.mjs';
+import { httpEntry } from './claude-registration.mjs';
+import { clients as labels } from './assistant-clients.mjs';
 
-const clients = ['OpenClaw', 'Hermes', 'Claude Code', 'Codex', 'OpenCode', 'Other MCP app'];
+const clients = Object.values(labels).filter(name => name !== labels.a2a);
 const later = ['later', 'Finish later'];
 const reference = '${JOBBER_MCP_AUTHORIZATION}';
 
-// A stale receipt can name a port that now belongs to another service.
-// Refresh just this installation without reading a password, checking
-// Hindsight or contacting an assistant. See docs/mcp.md.
-async function liveAddress(item) {
+// A saved name is not a service grant. Bind approval to this specific
+// installation, launch and selected profile. Never follow redirects while
+// verifying a private header. See docs/mcp.md#setup-and-running-services.
+function localTarget(item, live, assistant) {
+  const saved = selectedConnections(readSettingsFile()).find(entry => entry.id === item.id);
+  if (!saved || saved.channel !== item.channel || !isDeepStrictEqual(saved.assistant, assistant)) return;
+  const receipt = runtimeRecord();
+  const url = callerUrl(item.channel, receipt);
+  if (!url || url !== item.url || receipt.startedAt !== live.startedAt || receipt.eve.url !== live.origin ||
+      !isDeepStrictEqual(receipt.eve.process, live.identity) || !ownedProcess(receipt.eve.process, receiptPath)) return;
+  return url;
+}
+
+export function assistantAccess() {
+  let verified;
+  return async (item, live, assistant, signal) => {
+    try {
+      const url = localTarget(item, live, assistant);
+      if (!url || item.channel !== 'mcp') return;
+      const entry = httpEntry(url, connectionPassword());
+      // Native MCP serves all clients. Reuse protocol discovery only
+      // after rechecking the selected app, live process, URL and header.
+      if (verified?.start === live.startedAt && isDeepStrictEqual(verified.entry, entry)) return entry;
+      const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
+      const client = new Client({ name: 'jobber-setup', version: '1.0.0' });
+      try {
+        await client.connect(new StreamableHTTPClientTransport(new URL(url), {
+          requestInit: { headers: entry.headers, redirect: 'error' },
+        }), { signal });
+        const { tools } = await client.listTools(undefined, { signal });
+        const available = new Set(tools.map(tool => tool.name));
+        if (!['agent_start', 'agent_send', 'agent_get', 'agent_update', 'agent_cancel'].every(name => available.has(name))) return;
+      } finally { await client.close(); }
+      verified = { start: live.startedAt, entry };
+      return entry;
+    } catch {
+      // A transport or JSON diagnostic can include credential material.
+    }
+  };
+}
+
+async function liveAddress(item, live, assistant, access) {
+  if (item.channel === 'mcp') return (await access(item, live, assistant))?.url;
   try {
-    const path = join(home, 'runtime.json');
-    const receipt = JSON.parse(readFileSync(path, 'utf8'));
-    const url = callerUrl(item.channel, receipt);
-    if (!url || receipt.home !== home || resolve(receipt.appRoot) !== resolve(import.meta.dirname, '..') ||
-        !receipt.notifications.connections.some(entry => entry.id === item.id) ||
-        !ownedProcess(receipt.eve.process, path)) return;
-    const response = await fetch(new URL('/eve/v1/health', url), { signal: AbortSignal.timeout(5000), redirect: 'error' });
-    await response.body?.cancel();
-    if (response.ok) return url;
-  } catch {
-    // Do not forward receipt contents or transport diagnostics.
-  }
+    const url = localTarget(item, live, assistant);
+    if (!url) return;
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+    const card = response.ok && await response.json();
+    if (card?.supportedInterfaces?.some(entry => entry.protocolBinding === 'JSONRPC' &&
+        entry.protocolVersion === '1.0' && entry.url === live.origin + '/eve/v1/a2a')) return url;
+  } catch { /* Keep endpoint diagnostics private. */ }
 }
 
 function instructions(app, url, profile) {
   if (!url) return say('No verified local address. Refresh Jobber before giving access.');
   if (!app) {
     say('Read the public Agent Card without credentials at ' + url);
-    say('Verify JSONRPC 1.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
+    say('Verify A2A 1.0 over JSON-RPC 2.0 at exactly ' + new URL(url).origin + '/eve/v1/a2a');
     say('Use HTTP Basic only there, JSON and A2A-Version: 1.0. A2A push is unavailable.');
     say('Verify the card and Basic support in your local A2A app. Use MCP for OpenClaw or Hermes.');
   } else {
@@ -70,15 +107,16 @@ function instructions(app, url, profile) {
   say('Confirm a reply separately. Updates need a separate receiver. See docs/mcp.md.');
 }
 
-export async function assistantGuide(item, receivers) {
+export async function assistantGuide(item, receivers, live, assistant, access) {
   say('Jobber is running. Finish connecting in your assistant.');
   say('Sharing access lets your assistant use files and run commands as you.');
   say('Recheck Jobber’s address after a restart. Keep diagnostics private.');
   for (const receiver of receivers) say([receiver.kind, receiver.purpose, receiver.delivery, receiver.next].filter(Boolean).join(' · '));
   const mcp = item.channel === 'mcp';
   let url = item.url;
+  const selected = labels[assistant?.app];
   for (;;) {
-    const app = mcp && await choose('Which instructions would you like?', [...clients.map(name => [name, name]), later]);
+    const app = mcp && (selected ?? await choose('Which instructions would you like?', [...clients.map(name => [name, name]), later]));
     if (app === 'later') return;
     let profile;
     for (;;) {
@@ -87,16 +125,16 @@ export async function assistantGuide(item, receivers) {
       const action = await choose('Next for ' + item.id, [
         ...(canPrepare ? [['profile', 'Prepare access for a local ' + app + ' profile']] : []),
         ['refresh', 'Refresh Jobber’s address and status'],
-        ...(mcp ? [['back', 'Choose another assistant']] : []), later,
+        ...(mcp && !selected ? [['back', 'Choose another assistant']] : []), later,
       ]);
       if (action === 'later') return;
       if (action === 'back') break;
       if (action === 'refresh') {
-        url = await liveAddress(item);
+        url = await liveAddress(item, live, assistant, access);
         if (url) say('Jobber is responding. Assistant access is still unverified.');
       } else {
         const { prepareProfile } = await import('./setup-profile.mjs');
-        profile = await prepareProfile(app, async () => url === await liveAddress(item));
+        profile = await prepareProfile(app, async () => url === await liveAddress(item, live, assistant, access));
       }
     }
   }

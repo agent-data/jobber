@@ -354,7 +354,7 @@ def key(prompt, keys="\r"):
 def check_first_chat(output):
     start, _, chat = output.partition("Jobber session ")
     order = ["Model provider", "OpenAI API key", "Exact model ID", "Memory service", "Hindsight installed",
-             "Memory model", "agent-data API key", "Startup preferences", "Select channels to set up",
+             "Memory model", "agent-data API key", "Startup preferences", "What would you like to connect?",
              "Save and start Jobber", "Next   Open chat", "Building Jobber", "Local database ready",
              "Starting Hindsight", "Hindsight ready", "Checking background work", "Heartbeat  active · every four hours"]
     positions = [start.index(item) for item in order]
@@ -440,7 +440,7 @@ def review_and_return(owner, app, retry, **options):
     chat = [key("Model provider"), key("Press Space", mark), key("OpenAI API key", "local input\r"),
             key("Enter a model ID", down + mark), key("Exact model ID", "gpt-4.1\r")]
     search = [key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r"),
-              key("Select channels to set up")]
+              key("What would you like to connect?")]
     if "JOBBER_TEST_MANAGED" in os.environ:
         return managed_return(owner, app, retry, [*chat, key("Memory service", mark), *search], options)
     intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
@@ -455,12 +455,12 @@ def review_and_return(owner, app, retry, **options):
     visible = subprocess.check_output(["node", "-p",
         "require('node:util').stripVTControlCharacters(require('node:fs').readFileSync(0,'utf8'))"],
         input=output, text=True)
-    for label in ["Base packages and Eve patch verified", "Model provider", "Select channels to set up",
+    for label in ["Base packages and Eve patch verified", "Model provider", "What would you like to connect?",
                   "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
                   "External Hindsight"]:
         assert label in visible, label
     first, _, edited = visible.partition("Review or change settings")
-    assert "Enter to continue or skip" in first and "Enter to continue or skip" in edited
+    assert "Enter Continue or skip" in first and "Enter Continue or skip" in edited
     assert "Connection     terminal · Updates enabled" in edited
     assert "Connection     mcp" not in first and "Connection     mcp" in edited
     assert "local input" not in output

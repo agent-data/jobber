@@ -103,6 +103,23 @@ export function privateInputs() {
     // again after any prompt, without holding a lock across owner input.
     committed: () => settings(baseline).values,
     verify: () => withSave(home, checkCurrent),
+    // A live connection visit has no outstanding draft. This guarded edit
+    // changes just the selected intent, even if authentication or skill
+    // installation later fails. It never replays earlier credential edits.
+    assistant(id, expected, choice) {
+      const index = baseline.connections?.findIndex(item => item.id === id);
+      const current = baseline.connections?.[index];
+      if (!current || !isDeepStrictEqual(current.assistant, expected))
+        throw new Error('The selected assistant changed. Reopen setup before continuing.');
+      if (isDeepStrictEqual(expected, choice)) return;
+      const candidate = { ...baseline, connections: baseline.connections.with(index, { ...current, assistant: choice }) };
+      settings(candidate);
+      withSave(home, () => {
+        checkCurrent();
+        replacePrivate(configPath, JSON.stringify(candidate, null, 2) + '\n');
+        baseline = candidate;
+      });
+    },
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);

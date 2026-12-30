@@ -58,8 +58,10 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
     const base = custom || env[key.replace(/_API_KEY$/, '_BASE_URL')];
     if (token?.trim()) chat[provider] = tag('chat', provider, base || null, token);
   }
-  const { hindsight, connections } = values;
-  const receiverNames = new Set(configuredDestinations({ ...values.notifications, connections })
+  const build = buildSettings(values);
+  const { hindsight } = values;
+  const { connections, linq } = build;
+  const receiverNames = new Set(configuredDestinations({ ...values.notifications, connections, linq })
     .flatMap(destinationCredentials));
   for (const { id, channel, telegram } of connections) {
     const names = channel === 'linq' ? Object.values(linqInputs(id)) :
@@ -68,7 +70,7 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
   }
   const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
     Object.entries(generationEnvironment(hindsight)).filter(([name]) => name.startsWith('HINDSIGHT_API_')).sort()) : undefined;
-  return { salt, chat, generation, build: tag('build', buildSettings(values)),
+  return { salt, chat, generation, build: tag('build', build),
     access: memoryAccess(hindsight, password, salt, env.HINDSIGHT_API_KEY),
     receivers: tag('receivers', [...receiverNames].sort().map(name => [name, process.env[name]])),
     quick: tag('quick', env.JOBBER_QUICK_MODEL_SET, env.JOBBER_QUICK_MODEL),

@@ -72,15 +72,15 @@ async function buildStopped() {
   new PgBoss({}).previewSchedule(values.notifications.recoveryCron, { count: 1 });
   mkdirSync(values.workspace, { recursive: true });
   mkdirSync(join(appRoot, '.jobber-build'), { recursive: true });
-  buildChannels(appRoot, values.connections, () => {
+  const buildValues = buildSettings(values);
+  buildChannels(appRoot, buildValues.connections, () => {
     const previous = existsSync(snapshotPath) ? readFileSync(snapshotPath, 'utf8') : null;
-    const buildValues = buildSettings(values);
     writeFileSync(snapshotPath, `${JSON.stringify(buildValues, null, 2)}\n`);
     try {
       execute('node_modules/typescript/bin/tsc', []);
       execute('node_modules/eve/bin/eve.js', ['build', ...process.argv.slice(3)]);
       const nativeBuilt = { source: nativeSource(), ...inspectBuiltModels(buildValues.connections) };
-      if (!isDeepStrictEqual(settings().values.connections, buildValues.connections))
+      if (!isDeepStrictEqual(buildSettings(settings().values).connections, buildValues.connections))
         throw new Error('Connections changed while building. Check settings and build again.');
       writeFileSync(builtPath, `${JSON.stringify(buildValues, null, 2)}\n`);
       writeFileSync(nativeBuiltPath, `${JSON.stringify(nativeBuilt, null, 2)}\n`);

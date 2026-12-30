@@ -46,6 +46,13 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('Claude access needs an explicit mark and deferral leaves the client alone', t => {
+  const { env } = installation({ TERM: 'xterm-256color', COLUMNS: '60', NO_COLOR: '1' });
+  walkthrough(t, env, 'assistant-defer');
+  assert.equal(existsSync(join(env.HOME, '.claude.json')), false);
+  assert.equal(existsSync(join(env.HOME, '.claude', 'skills', 'jobber')), false);
+});
+
 test('a separate memory account offers terminal key consent before and after installation', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with Hindsight installed');

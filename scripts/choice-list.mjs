@@ -1,5 +1,46 @@
 import { Writable } from 'node:stream';
-import { Prompt, getRows, isAccessible, wrapTextWithPrefix } from '@clack/core';
+import { GroupMultiSelectPrompt, Prompt, getRows, isAccessible, wrapTextWithPrefix } from '@clack/core';
+
+function promptDisplay(output) {
+  // Core 1.6 exposes accessible to the renderer, but always sends cursor
+  // motion to its output. Announce the first frame and focus changes in
+  // plain text while keeping Clack's input, validation and cancellation.
+  const plain = isAccessible();
+  const terminal = plain ? new Writable({ write(_chunk, _encoding, done) { done(); } }) : output;
+  let announced;
+  return { terminal, get announcing() { return plain && Boolean(announced); },
+    frame(text) {
+      if (!plain) return text;
+      if (announced !== text) output.write(text + '\n');
+      announced = text;
+    },
+  };
+}
+
+// Clack owns group navigation and marking. Keep the focused row visible
+// without color and state selection separately. Empty Enter is deliberate.
+// https://bomb.sh/docs/clack/packages/core/#groupmultiselectprompt
+export function checklist(message, options, initialValues, output = process.stderr) {
+  const display = promptDisplay(output);
+  return new GroupMultiSelectPrompt({
+    output: display.terminal, options, initialValues, selectableGroups: false, required: false,
+    render() {
+      if (this.state === 'cancel') return display.frame('Cancelled.');
+      if (this.state === 'submit') return display.frame(this.value.length ? '✓ Connections selected' : '✓ No extra connections');
+      const current = this.options[this.cursor];
+      if (display.announcing)
+        return display.frame(current.group + '   ' + current.label + (this.value.includes(current.value) ? '   Selected' : '   Unselected'));
+      const count = Math.max(3, getRows(output) - 7);
+      const first = Math.max(0, Math.min(this.cursor - Math.floor(count / 2), this.options.length - count));
+      const rows = this.options.slice(first, first + count).map(row => {
+        if (row.group === true) return '  ' + row.label;
+        const prefix = (row === current ? '  › ' : '    ') + (this.value.includes(row.value) ? '■ ' : '□ ');
+        return wrapTextWithPrefix(output, row.label, '      ', prefix);
+      });
+      return display.frame(['\n' + message, '', ...rows, '', '↑/↓ Move   Space Select   Enter Continue or skip'].join('\n'));
+    },
+  }).prompt();
+}
 
 // Clack owns the terminal, cancellation and validation. Unlike SelectPrompt,
 // focus never authorizes a lookup. Filter changes discard a previous mark.
@@ -10,24 +51,14 @@ export function choiceList(message, choices, { input, output = process.stderr, s
   let query = '';
   let typing = false;
   let cursor = Math.max(0, rows.findIndex(([id]) => id === focus));
-  // Core 1.6 exposes accessible to the renderer, but always sends cursor
-  // motion to its output. Announce the first frame and focus changes in
-  // plain text while keeping Clack's input, validation and cancellation.
-  const plain = isAccessible();
-  const terminal = plain ? new Writable({ write(_chunk, _encoding, done) { done(); } }) : output;
-  let announced;
+  const display = promptDisplay(output);
   const prompt = new Prompt({
-    input, output: terminal, signal,
+    input, output: display.terminal, signal,
     validate: value => value === undefined ? 'Press Space to select a choice first.' : undefined,
     render() {
-      function frame(text) {
-        if (!plain) return text;
-        if (announced !== text) output.write(text + '\n');
-        announced = text;
-      }
-      if (this.state === 'cancel') return frame('Cancelled.');
+      if (this.state === 'cancel') return display.frame('Cancelled.');
       const selection = this.value;
-      if (this.state === 'submit') return frame('✓ ' + message + '   ' + selection[1]);
+      if (this.state === 'submit') return display.frame('✓ ' + message + '   ' + selection[1]);
       const active = rows[cursor] ?? actions[cursor - rows.length];
       const draw = (row, index) => {
         const mark = row === selection ? '●' : '○';
@@ -36,9 +67,9 @@ export function choiceList(message, choices, { input, output = process.stderr, s
       };
       const hint = typing ? 'Space types a space   ↑/↓ Move into results'
         : (filter ? 'Type to search   ' : '') + '↑/↓ Move   Space Select   Enter ' + confirm((selection ?? active)[0]);
-      if (plain && announced) {
+      if (display.announcing) {
         const focus = (selection === active ? 'Selected   ' : 'Focus   ') + active[1];
-        return frame(this.state === 'error' ? this.error : typing ?
+        return display.frame(this.state === 'error' ? this.error : typing ?
           'Search   ' + query + '   ' + rows.length + ' results. Space types a space. Use arrows to select.' :
           focus + '   Enter ' + confirm((selection ?? active)[0]));
       }
@@ -48,7 +79,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
       if (!rows.length) visible.push('  No matches. Try another search or enter a model ID.');
       if (active[2]) visible.push(wrapTextWithPrefix(output, active[2], '    '));
       if (selection && selection !== active) visible.push('Selected   ' + selection[1]);
-      return frame(['\n' + message, ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
+      return display.frame(['\n' + message, ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
         ...visible, ...(actions.length ? ['', ...actions.map((row, i) => draw(row, rows.length + i))] : []),
         '', ...(this.state === 'error' ? [this.error] : []), wrapTextWithPrefix(output, hint, '')].join('\n'));
     },

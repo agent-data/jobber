@@ -1,35 +1,70 @@
+import { checklist } from './choice-list.mjs';
 import { multiselect, text } from '@clack/prompts';
 import { destinationReference, savedDestinations } from '../notifications/destination.mjs';
-import { callerAccess, choices, selectedConnections } from './connections.mjs';
+import { clients } from './assistant-clients.mjs';
+import { callerAccess, selectedConnections } from './connections.mjs';
 import { ask, choose, output, say } from './setup-prompts.mjs';
 
-const extras = choices.filter(item => item.channel !== 'terminal');
+const phones = { linq: 'iMessage, RCS or SMS (Linq)', telegram: 'Telegram' };
+const order = ['linq', 'telegram', 'claude', 'openclaw', 'hermes', 'codex', 'opencode', 'other', 'a2a', 'mcp'];
 
-// Only proposals belong in the checklist. Saved accounts have an explicit
-// removal action, even if the owner adds another account of the same type.
+export function visitOrder(items) {
+  const rank = item => order.indexOf(item.app ?? item.assistant?.app ?? item.channel);
+  return items.toSorted((a, b) => rank(a) - rank(b));
+}
+
+function catalog(used) {
+  const available = [];
+  for (const [app, label] of Object.entries({ ...phones, ...clients })) {
+    const channel = phones[app] ? app : app === 'a2a' ? 'a2a' : 'mcp';
+    const base = channel !== 'mcp' || app === 'other' ? channel : 'mcp:' + app;
+    const id = used.has(base) ? undefined : base;
+    available.push({ id, label, channel, app: phones[app] ? undefined : app });
+  }
+  return available;
+}
+
+// Use Clack's non-selectable headings. Normalize the submitted set to
+// displayed order before collecting credentials, regardless of key order.
+// https://bomb.sh/docs/clack/packages/prompts/#group-multiselect
 export async function additions(saved, edits, first) {
-  const savedIds = new Set(selectedConnections(saved).map(item => item.id));
+  const savedIds = new Set([...selectedConnections(saved).map(item => item.id),
+    ...savedDestinations(saved.notifications).map(target => target.connectionId)]);
+  const options = catalog(savedIds);
+  const named = edits.channel.filter(id => id.includes(':') && !options.some(row => row.id === id))
+    .map(id => ({ id, channel: id.split(':')[0], app: edits.assistants?.get(id)?.app }));
   let selected = edits.channel.filter(id => id !== 'terminal');
-  say('↑/↓ to move · Space to select · Enter to continue or skip');
   for (;;) {
-    const options = extras.filter(item => !savedIds.has(item.channel))
-      .map(item => ({ value: item.channel, label: item.label }));
-    for (const value of selected) if (value.includes(':')) options.push({ value, label: value });
-    if (!first) options.push({ value: 'add', label: 'Add another account or assistant' });
-    const answer = await ask(multiselect({ output, options, initialValues: selected,
-      required: false, showInstructions: false, message: 'Select channels to set up' }));
+    const rows = [...options.filter(option => option.id), ...named];
+    const groups = {};
+    for (const { id, label, app } of rows) {
+      const group = app ? 'Assistants' : 'Messaging';
+      (groups[group] ??= []).push({ value: id, label: label ?? (app ? clients[app] + ' · ' + id : id) });
+    }
+    if (!first) groups.More = [{ value: 'add', label: 'Add another account or assistant' }];
+    const answer = await ask(checklist('What would you like to connect?', groups, selected, output));
     selected = answer.filter(id => id !== 'add');
-    if (!answer.includes('add')) break;
-    const channel = await choose('Name a connection for', extras.map(item => [item.channel, item.label]));
+    if (!answer.includes('add')) {
+      const visits = visitOrder(rows.filter(row => selected.includes(row.id)));
+      const next = new Map();
+      for (const { id, app } of visits) if (app) next.set(id, edits.assistants?.get(id) ?? { app });
+      edits.assistants = next;
+      if (visits.some(item => !item.app && !edits.channel.includes(item.id))) say(callerAccess);
+      if (visits.length) say('Setup order   ' + visits.map(item => item.label ?? item.id).join(' → '));
+      return [...edits.channel.filter(id => id === 'terminal'), ...visits.map(item => item.id)];
+    }
+    const index = await choose('Name a connection for', options.map(({ label }, i) => [String(i), label]));
+    const { channel, app } = options[Number(index)];
     const name = await ask(text({ output, message: 'Short name without private details, such as work',
       validate(value) {
         if (!/^[a-z0-9][a-z0-9_-]*$/.test(value ?? '')) return 'Use lowercase letters, digits, underscores or hyphens.';
-        if (selected.includes(channel + ':' + value) || savedIds.has(channel + ':' + value)) return 'Choose a different name.';
+        const id = channel + ':' + value;
+        if (rows.some(item => item.id === id) || savedIds.has(id)) return 'Choose a different name.';
       } }));
-    selected.push(channel + ':' + name);
+    const id = channel + ':' + name;
+    named.push({ id, channel, app });
+    selected.push(id);
   }
-  if (selected.some(id => !edits.channel.includes(id))) say(callerAccess);
-  return [...edits.channel.filter(id => id === 'terminal'), ...selected];
 }
 
 export async function removals(saved, edits) {

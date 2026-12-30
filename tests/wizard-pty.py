@@ -215,7 +215,7 @@ if sys.argv[1:] == ["running"]:
                 assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)
 provider = b"Model provider"
-optional = b"Select channels to set up"
+optional = b"What would you like to connect?"
 finish = b"Review or change settings"
 cancel = (finish, b"\x1b")
 change = (finish, down + b"\r")
@@ -231,6 +231,163 @@ search_key = [(b"agent-data API key", typed), offline]
 existing = [(provider, mark), (b"Use your existing OpenAI API key?", b"\r"), *enter_id]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
+
+claude = (optional, down * 4 + mark)
+if sys.argv[1:] == ["assistant-defer"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    env = dict(os.environ, JOBBER_HINDSIGHT_MODE="external", COLUMNS=os.environ.get("COLUMNS", "60"), NO_COLOR="1")
+    _, shown = wizard(direct + search_key + [claude, (b"Connect without the skill", b"\r"), (b"Press Space", down * 2 + mark), later],
+                      env=env, exit_code=0)
+    order = [optional, b"Messaging", b"Assistants", b"Connect Claude Code", b"all your Claude Code projects",
+             b"Connect without the skill", b"Save and finish later"]
+    assert [shown.index(label) for label in order] == sorted(shown.index(label) for label in order)
+    if os.environ.get("ACCESSIBLE"):
+        assert b"Claude Code   Selected" in shown
+    else:
+        assert "› □ iMessage".encode() in shown and "› ■ Claude Code".encode() in shown
+    settings = json.loads((root / "config.json").read_text())
+    assert "checklistPending" not in settings
+    assert [item["id"] for item in settings["connections"]] == ["terminal", "mcp:claude"]
+    assert settings["connections"][1]["assistant"]["deferred"]
+    assert not (root / "runtime.json").exists()
+    assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
+    sys.exit(0)
+
+if sys.argv[1:] in (["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"]):
+    # Exercise only disposable profiles within the dedicated QA root.
+    qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
+    for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR"):
+        if qa not in Path(os.environ[key]).resolve().parents:
+            raise RuntimeError("Use a separate test home, installation and Claude profile under JOBBER_TEST_ASSISTANTS.")
+
+if sys.argv[1:] == ["assistant-existing"]:
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    file = profile / ".claude.json"
+    document = profile / "skills/jobber/SKILL.md"
+    original = (file.stat().st_mtime_ns, file.read_bytes(), document.stat().st_mtime_ns)
+    select_existing = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    _, shown = wizard(select_existing, exit_code=0, step_timeout=35)
+    assert b"Jobber skill already installed" in shown and b"Adding Jobber to" not in shown
+    assert original == (file.stat().st_mtime_ns, file.read_bytes(), document.stat().st_mtime_ns)
+    print("Exact skill and saved registration reused with no writes.")
+    sys.exit(0)
+
+if sys.argv[1:] == ["assistant-resume"]:
+    # Use a new disposable Claude profile each time. The interruption
+    # driver signals this wizard after a successful native save.
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    assert not profile.exists()
+    root = Path(os.environ["JOBBER_HOME"])
+    run = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in
+              [root / "runtime.json", root / "connection.json", Path(".output/jobber-config.json")]]
+    interrupted = dict(os.environ, PATH=os.environ["JOBBER_TEST_INTERRUPT_BIN"] + ":" + os.environ["PATH"])
+    previous = json.loads((root / "config.json").read_text())["connections"][-1]["assistant"]
+    select_skill = (up if previous.get("skill") is False else b"") + mark
+    _, stopped = wizard(run + [(b"Connect without the skill", select_skill)],
+                        env=interrupted, step_timeout=35)
+    assert b"Jobber remains running" in stopped
+    file = profile / ".claude.json"
+    original = (file.stat().st_mtime_ns, file.read_bytes())
+    skill = profile / "skills/jobber"
+    assert not skill.exists()
+    choice = os.environ["JOBBER_TEST_SKILL"]
+    _, shown = wizard(run + [(b"Continue without the skill", b"\r"), (b"Press Space", down * ["add", "only", "later"].index(choice) + mark)],
+                       exit_code=0, step_timeout=35)
+    assert b"already saved in Claude Code" in shown and b"Add the Jobber skill" in shown
+    assert b"Adding Jobber to" not in shown and b"Connect without the skill" not in shown
+    assert b"Building Jobber" not in shown and b"Starting Jobber" not in shown
+    assert original == (file.stat().st_mtime_ns, file.read_bytes())
+    assert skill.exists() == (choice == "add")
+    if skill.exists():
+        source = Path("skills/jobber")
+        assert {p.relative_to(skill): p.read_bytes() for p in skill.rglob("*") if p.is_file()} == {
+            p.relative_to(source): p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    intent = json.loads((root / "config.json").read_text())["connections"][-1]["assistant"]
+    assert intent["skill"] == (choice != "only")
+    assert bool(intent.get("deferred")) == (choice == "later")
+    assert before == [(p.stat().st_mtime_ns, p.read_bytes()) for p in
+                      [root / "runtime.json", root / "connection.json", Path(".output/jobber-config.json")]]
+    print("Interrupted after real save and before skill creation. Resume", choice,
+          "preserved user file, receipt, credential and build. Requested", intent["skill"], "installed", skill.exists())
+    sys.exit(0)
+
+if sys.argv[1:] == ["assistant-add"]:
+    # Already running in a disposable managed home. The edit must not
+    # regenerate the build, rotate access or change service identities.
+    private = Path(os.environ["JOBBER_HOME"])
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    assert private.exists() and not profile.exists()
+    command = ["node", "scripts/jobber.mjs"]
+    def status():
+        return json.loads(subprocess.check_output(command + ["status"]))
+    before = status()
+    assert before["state"] == "ready"
+    retained = [item["id"] for item in before["connections"]]
+    if "mcp:claude" in retained:
+        addition = [(optional, up + mark), (b"Name a connection for", down * 4 + b"\r"),
+                    (b"Short name", b"second\r"), (b"mcp:second", b"\r")]
+        selected_id = "mcp:second"
+    else:
+        addition = [claude]
+        selected_id = "mcp:claude"
+    paths = [private / "connection.json", Path(".output/jobber-config.json"), private / "runtime.json"]
+    original = [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    _, shown = wizard([(b"Check live services", b"n")] + channels + addition + [(b"Connect without the skill", down + mark),
+                      (b"Save settings and check live services", b"\r")], exit_code=0, step_timeout=30)
+    assert b"Jobber added to Claude Code" in shown and b"Jobber skill installed" not in shown
+    assert shown.rstrip().endswith(b"I'd like to start looking for jobs with Jobber. Help me get started.")
+    assert b"restart Jobber" not in shown and b"Building Jobber" not in shown and b"Jobber session " not in shown
+    assert not (profile / "skills/jobber").exists()
+    entry = json.loads((profile / ".claude.json").read_text())["mcpServers"]["jobber"]
+    assert entry["url"] == before["eve"]["url"] + "/eve/v1/mcp"
+    assert entry["headers"]["Authorization"].encode() not in shown
+    current = status()
+    assert current["state"] == "ready" and not current["pendingBuild"]
+    assert [item["id"] for item in current["connections"]] == retained + [selected_id]
+    for service in ["eve", "hindsight", "postgres", "scheduler"]:
+        assert before[service]["process"] == current[service]["process"]
+    assert original == [(p.stat().st_mtime_ns, p.read_bytes()) for p in paths]
+    assert not json.loads(subprocess.check_output(command + ["config"]))["pendingBuild"]
+    print("Connection alone saved. Service PIDs before and after", [current[name]["process"]["pid"]
+          for name in ("eve", "hindsight", "postgres", "scheduler")], "pendingBuild", current["pendingBuild"])
+    sys.exit(0)
+
+if sys.argv[1:] == ["assistant-first"]:
+    # Disposable prepared managed environment only. Use a fresh UTC
+    # schedule and the same blocked provider access as the installer.
+    root = Path(os.environ["JOBBER_HOME"])
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    assert not root.exists() and not profile.exists() and os.environ["JOBBER_TIMEZONE"] == "UTC"
+    assert 14400 - time.time() % 14400 > 3600
+    _, shown = wizard(direct + [(b"Memory service", mark)] + search_key + [claude,
+                   (b"Connect without the skill", mark), (b"Save and start Jobber", b"\r")],
+                   step_timeout=180, exit_code=0, chat=True)
+    evidence = [optional, b"Connect Claude Code", b"Save and start Jobber", b"Next   Add Jobber to Claude Code",
+                b"Jobber is running.", b"Jobber added to Claude Code", b"Jobber skill installed",
+                b"Open a new Claude Code session"]
+    assert [shown.index(item) for item in evidence] == sorted(shown.index(item) for item in evidence)
+    assert shown.rstrip().endswith(b"I'd like to start looking for jobs with Jobber. Help me get started.")
+    assert b"Jobber session " not in shown and b"Which instructions" not in shown
+    credential = json.loads((root / "connection.json").read_text())["password"]
+    entry = json.loads((profile / ".claude.json").read_text())["mcpServers"]["jobber"]
+    assert credential.encode() not in shown and entry["headers"]["Authorization"].encode() not in shown
+    current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
+    assert entry["url"] == current["eve"]["url"] + "/eve/v1/mcp"
+    assert (profile / "skills/jobber/SKILL.md").read_bytes() == Path("skills/jobber/SKILL.md").read_bytes()
+    print("First visit passed in order", [item.decode() for item in evidence], "registration saved, skill matched, invitation last")
+    sys.exit(0)
+
+if sys.argv[1:] == ["assistant-unavailable"]:
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    assert not profile.exists()
+    env = dict(os.environ, HINDSIGHT_API_URL="http://127.0.0.1:61999", JOBBER_HINDSIGHT_MODE="external")
+    _, shown = wizard(direct + search_key + [claude, (b"Connect without the skill", mark),
+                         (b"Save and start Jobber", b"\r"), (b"Approve these destinations", b"y")],
+                         env=env, step_timeout=140, chat=True)
+    assert b"Next   Add Jobber to Claude Code" in shown and b"External Hindsight is not ready" in shown
+    assert not profile.exists() and b"Jobber added" not in shown and b"Jobber session " not in shown
+    sys.exit(0)
 
 if sys.argv[1:] == ["startup-unavailable"]:
     # Refusal from a real closed loopback port before launch creates no service.
@@ -518,7 +675,7 @@ if sys.argv[1:] == ["saved"]:
     accounts = cancel_at(channels + [(b"Add another account", b"\x1b")])
     assert checked not in accounts and b"mcp:work" not in accounts
     kept = cancel_at(channels + [(optional, down * 2 + b" \r"), cancel])
-    for name in (b"mcp:work", b"a2a:home", b"mcp "):
+    for name in (b"mcp:work", b"a2a:home", b"mcp:openclaw "):
         assert b"Connection     " + name in kept
     assert b"Remove on save" not in kept
     remove = [change, (b"Remove a saved connection", down * 5 + b"\r"),
@@ -698,8 +855,8 @@ service = memory + search_key
 for columns in ("60", "80"):
     connections = cancel_at(service + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
     assert checked not in connections and b"Terminal" not in connections
-    assert connections.count(b"Space to select") == 1 and b"Space: select" not in connections
-    for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
+    assert connections.count(b"Space Select") == 1 and b"Space: select" not in connections
+    for name in [b"iMessage, RCS or SMS (Linq)", b"Telegram", b"OpenClaw", b"Hermes", b"Claude Code", b"A2A app"]:
         assert name in connections
 common = service + [skip]
 review = cancel_at(common + [cancel])
@@ -758,9 +915,9 @@ assert b"Linq CLI" in software
 without = cancel_at(line + channels + [(optional, b" \r"), cancel])
 assert b"Linq CLI" not in without and b"Connection     linq" not in without
 accounts = cancel_at(direct + search_key + [skip] + channels + [
-    (optional, down * 2 + b" " + down * 2 + b" \r"),
+    (optional, down * 7 + b" " + down * 2 + b" \r"),
     (b"Name a connection for", down * 2 + b"\r"), (b"Short name", b"work\r"), (b"mcp:work", b"\x1b")])
-assert checked + b"mcp:work" in accounts and checked + b"AI assistant via MCP" in accounts
+assert b"mcp:work" in accounts and b"Other MCP app" in accounts
 assert checked + b"Terminal" not in accounts
 review = cancel_at(bot_only + bot + channels + [(optional, down + b" \r"), cancel])
 assert b"Connection     telegram" not in review

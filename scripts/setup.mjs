@@ -273,7 +273,7 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   const active = review.runtime !== 'stopped';
   if (options.memoryOnly && (active || !review.checklistPending))
     return { ...review, status: 'needs-confirmation', next: 'The installation changed. Reopen setup to review it.' };
-  if (review.nextAction === 'review' || options.restart !== review.restart ||
+  if (review.nextAction === 'review' || options.restart !== review.restart || options.defer && review.restart ||
       options.approved && !sameApproval(options.approved, review))
     return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
   if (active && review.downloads.length)
@@ -469,7 +469,7 @@ export async function runSetup(operation, values, completed) {
       process.exitCode = 1;
     } else if (review.runtime !== 'stopped')
       console.error(`Check ${command('status')}. Restart Jobber after repairing a running memory service.`);
-    else console.error(review.missing.length || review.services.issue ? review.next : startInstructions(review));
+    else console.error(review.nextAction === 'checklist' || review.missing.length || review.services.issue ? review.next : startInstructions(review));
     return;
   }
   if (operation === 'configure') {

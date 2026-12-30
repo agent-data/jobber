@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { validateAssistant } from './assistant-clients.mjs';
 import { command } from './setup-commands.mjs';
 import { selectTelegramModes, telegramReview } from './telegram-account.mjs';
 import { configuredDestinations, savedDestinations, linqConnections, linqRuntimeKeys, receiverPurpose, destinationCredentials, destinationReference, missingDestinationCredentials, notificationSettings } from '../notifications/destination.mjs';
@@ -37,6 +38,10 @@ export function selectedConnections(saved, edits = {}) {
   for (const item of saved.connections ?? []) {
     const entry = selection(item?.id);
     const fields = ['id', 'channel'];
+    if (item.assistant !== undefined) {
+      validateAssistant(entry.channel, item.assistant);
+      fields.push('assistant');
+    }
     if (entry.channel === 'linq' && item.updates === false) fields.push('updates');
     if (entry.channel === 'linq' && item.linq) {
       validateLinqConnection(item, [...selected.values()], saved.linq);
@@ -121,6 +126,11 @@ export function connectionChanges(saved, edits) {
   const connections = selectedConnections(saved, edits);
   selectTelegramModes(connections, edits);
   for (const item of connections) {
+    const assistant = edits.assistants?.get(item.id);
+    if (assistant) {
+      validateAssistant(item.channel, assistant);
+      item.assistant = assistant;
+    }
     const checked = edits.checked?.get(item.id);
     if (checked) Object.assign(item, checked);
   }
@@ -227,7 +237,7 @@ export function connectionReview(settings, runtime, retained) {
       const url = callerUrl(channel, runtime);
       const step = channel === 'mcp' ? 'Check the server URL and discover the five Jobber tools.'
         : 'Read the Agent Card and verify the local JSON-RPC address before connecting.';
-      return { id, channel, url, conversation: url ? 'Jobber ready, host unverified' : 'selected',
+      return { id, channel, app: connection.assistant?.app, deferred: connection.assistant?.deferred, url, conversation: url ? 'Jobber ready, host unverified' : 'selected',
         delivery: 'not established',
         next: url ? step + ' See docs/mcp.md for private registration and repair.'
           : choice.prerequisite + ` After startup, run ${command('status')} for the current address.` };
