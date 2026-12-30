@@ -221,7 +221,7 @@ def check_git_history(owner, app, shell, *, stash):
     print("Uninstall protected " + ("a stash." if stash else "a local commit even after returning to the downloaded revision."))
 
 
-def check_full(owner, app, install, options, terminal):
+def check_full(owner, app, install, options, terminal, env=None):
     """Exercise direct and interactive full removal against an installed copy."""
     home = owner / ".jobber"
     launcher = owner / ".local/bin/jobber"
@@ -230,19 +230,52 @@ def check_full(owner, app, install, options, terminal):
     saved = {path: path.read_bytes() for path in sources}
     files = [home / name for name in ("config.json", ".env", "installation", "installation-tools",
                                       "workspace/notification-preferences.md")]
+    if env:
+        import json
+        from pathlib import Path
+        status = json.loads(subprocess.check_output([launcher, "status"], cwd=owner, env=env))
+        assert status["state"] == "ready" and status["dailyWakeUp"]["status"] == "active"
+        pids = [status[name]["process"]["pid"] for name in ("eve", "scheduler", "hindsight", "postgres")]
+        files.extend(home / name for name in ("runtime.json", "connection.json", "workflow/world.db",
+                     "logs/scheduler.log", "hindsight/pg0/instances/jobber/bootstrap.password"))
+        receipts = list(home.glob("scheduler-worker.*.json"))
+        assert receipts and "scheduler.delivery.started" not in (home / "logs/scheduler.log").read_text()
+        files.extend(receipts)
+        assert (app / ".eve/.workflow-data").is_symlink()
+        assert all((app / name).is_dir() for name in (".output", ".jobber-build"))
     assert all(path.is_file() for path in files)
+    locks = {path: path.stat().st_ino for path in home.glob("*.lock")}
+    assert (home / ".env").stat().st_size and locks
     if downloaded:
         command = shlex.quote(str(launcher)) + " uninstall --full"
         steps = []
     else:
         command = shlex.quote(str(app / "scripts/jobber")) + " uninstall"
         steps = [(("Enter Review",), "\x1b[B \r")]
-    result = terminal(owner, command, [*steps, (("Delete these files permanently? [y/N]",), "y\r")], code=0)
+    result = terminal(owner, command, [*steps, (("Delete these files permanently? [y/N]",), "y\r")],
+                      code=0, **(env or {}))
     assert "local input" not in result and "Sign Hindsight out" not in result
     assert "Jobber stopped" in result
     assert "remove the Jobber MCP server" in result.split("Jobber stopped", 1)[1]
     assert not any(path.exists() for path in [*files, launcher, app / "node_modules", home / "workspace"])
-    if downloaded:
+    assert all(path.stat().st_ino == inode and path.stat().st_size == 0 for path, inode in locks.items())
+    if env:
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            raise AssertionError("An original service process is still alive")
+        assert not any((home / name).exists() for name in ("workflow", "logs", "hindsight/pg0/instances/jobber"))
+        assert not (app / ".eve/.workflow-data").is_symlink()
+        assert not any((app / name).exists() for name in (".output", ".jobber-build"))
+        assert Path(env["HF_HOME"]).is_dir() and Path(env["JOBBER_HINDSIGHT_PYTHON"]).is_file()
+        if "PG0_INSTALLATION_DIR" in env:
+            assert Path(env["PG0_INSTALLATION_DIR"]).is_dir()
+        else:
+            assert not (home / "hindsight/pg0/installation").exists()
+        print("Four processes exited. Local conversations, logs, build settings and database were removed.")
+    if downloaded and not (env and "JOBBER_TEST_CATALOG" in os.environ):
         assert not app.exists()
     else:
         assert all(path.read_bytes() == before for path, before in saved.items())

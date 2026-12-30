@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_preview, check_ownership, check_running, check_protection, check_git_history
+from uninstall import check_full, check_preview, check_ownership, check_running, check_protection, check_git_history
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -93,7 +93,8 @@ def terminal(home, command, steps, *, code=1, **options):
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     output = result.decode().replace("\r", "")
     if os.environ.get("JOBBER_TEST_MANAGED") and "Model provider" in output:
-        with (home.parent / "wizard.log").open("x") as stream:
+        name = "wizard.log" if "Jobber session " in output else "reinstall.log"
+        with (home.parent / name).open("x") as stream:
             stream.write(output)
     assert not prompt, (prompt[0], status)
     assert (status != 0 if code is None else status == code), status
@@ -394,7 +395,7 @@ def check_first_chat(output):
     assert "Open a new" in chat and "⚠" not in chat
 
 
-def managed_return(owner, app, command, steps, options):
+def managed_return(owner, app, command, steps, options, full):
     # Explicit local run only. Retain the home for recovery if shutdown fails.
     # See CONTRIBUTING.md for isolated assets and scheduling requirements.
     private = owner / ".jobber"
@@ -445,6 +446,8 @@ def managed_return(owner, app, command, steps, options):
         assert "⚠" not in resumed
         print("Reached an idle chat and resumed the same session through the printed command.")
         check_running(owner, app, terminal, env)
+        if full:
+            return check_full(owner, app, command, options, terminal, env)
         if "JOBBER_TEST_PG0" in os.environ:
             from retain import check_retained
             return check_retained(owner, app, command, options, env, terminal, resume)
@@ -468,7 +471,7 @@ def installed_commands(output):
     return setup, setup.removesuffix("setup") + "status"
 
 
-def review_and_return(owner, app, retry, entry, revision, **options):
+def review_and_return(owner, app, retry, entry, revision, full=False, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
     mark = " \r"
@@ -477,11 +480,16 @@ def review_and_return(owner, app, retry, entry, revision, **options):
     search = [key("agent-data API key", "local input\r"), key("Continue unchecked"), key("Press Space", down + mark),
               key("What would you like to connect?")]
     if "JOBBER_TEST_MANAGED" in os.environ:
-        return managed_return(owner, app, retry, [*chat, key("Memory service", mark), *search], options)
+        return managed_return(owner, app, retry, [*chat, key("Memory service", mark), *search], options, full)
     intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
     change = key("Review or change settings", down + "\r")
     external = [key("Memory service", mark if intel else down + mark), key("Hindsight API URL")]
     choose = [*chat, *external, *search]
+    if full:
+        output = terminal(owner, retry, [*prepare, *choose, key("Save and finish later", down * 2 + "\r")],
+                          code=0, **options)
+        assert "Settings saved" in output and "External Hindsight" in output and "local input" not in output
+        return check_full(owner, app, retry, options, terminal)
     output = terminal(owner, retry, [*prepare, *choose,
                       change, key("Change connections", down * 2 + "\r"), key("Add another account", down * 7 + mark),
                       key("Review or change settings", "\x1b")], **options)
@@ -564,7 +572,7 @@ def review_and_return(owner, app, retry, entry, revision, **options):
 # Resolve exactly the local candidate as the preview. The only substitution
 # in the downloaded script is the raw-file origin, served from disk here.
 # https://git-scm.com/docs/git-config#Documentation/git-config.txt-urlltbasegtinsteadOf
-def exercise(root, entry):
+def exercise(root, entry, *, full=False):
     owner = root / "user"
     owner.mkdir(mode=0o700)
     source = root / "source.git"
@@ -690,7 +698,9 @@ def exercise(root, entry):
         assert "Choose another folder" not in output
     assert not (app / "node_modules").exists()
     print("Blank Enter stays. Cancel leaves the home and checkout untouched.")
-    review_and_return(owner, app, command, entry, revision, **rewrite)
+    review_and_return(owner, app, command, entry, revision, full=full, **rewrite)
+    if full:
+        return
     assert git(app, "rev-parse", "HEAD").decode().strip() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     for client in (".agents", ".claude"):
@@ -839,7 +849,30 @@ def exercise(root, entry):
     print("Conflicting private homes are shown together before any switch.")
 
 
-class Install(unittest.TestCase):
+class InstallerCheck(unittest.TestCase):
+    full = False
+
+    def exercise_entry(self, entry):
+        if "JOBBER_TEST_MANAGED" in os.environ:
+            root = Path(os.environ["JOBBER_TEST_MANAGED"]).resolve() / entry
+            root.mkdir(mode=0o700)
+            exercise(root, entry, full=self.full)
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                exercise(Path(tmp).resolve(), entry, full=self.full)
+
+
+class Full(InstallerCheck):
+    full = True
+
+    def test_checkout(self):
+        self.exercise_entry("checkout")
+
+    def test_pipe(self):
+        self.exercise_entry("pipe")
+
+
+class Install(InstallerCheck):
     def test_checkout_cancel(self):
         with tempfile.TemporaryDirectory() as tmp:
             owner = Path(tmp).resolve()
@@ -855,15 +888,6 @@ class Install(unittest.TestCase):
             self.assertIn("Skip adding the jobber command", output)
             self.assertNotIn("download the app", output)
             self.assertGreaterEqual(output.count("Choose a number:"), 2)
-
-    def exercise_entry(self, entry):
-        if "JOBBER_TEST_MANAGED" in os.environ:
-            root = Path(os.environ["JOBBER_TEST_MANAGED"]).resolve() / entry
-            root.mkdir(mode=0o700)
-            exercise(root, entry)
-        else:
-            with tempfile.TemporaryDirectory() as tmp:
-                exercise(Path(tmp).resolve(), entry)
 
     def test_checkout(self):
         self.exercise_entry("checkout")
