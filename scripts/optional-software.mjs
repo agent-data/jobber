@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { command, quote, softwareCommand } from './setup-commands.mjs';
 import { platformEnvironment } from './service-environment.mjs';
-import { generatedFiles, linqLink } from './generated-files.mjs';
 
 const checkout = join(import.meta.dirname, '..');
 const software = { id: 'linq', label: 'Linq CLI' };
@@ -159,6 +159,10 @@ function install(cwd) {
 export function prepareLinq(root = checkout) {
   const review = inspectLinq({ root });
   if (review.ready) return { ...review, reused: true };
+  // Help and software review run before JOBBER_HOME validation. Load the
+  // synchronous ownership module only for an approved checkout install.
+  // https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require
+  const ownership = root === checkout && createRequire(import.meta.url)('./generated-files.mjs');
   let dir;
   let step = 'the initial file copy';
   try {
@@ -198,6 +202,6 @@ export function prepareLinq(root = checkout) {
   }
   // The activation succeeded. A failure recording ownership must never
   // remove software already visible through the current link.
-  if (root === checkout) generatedFiles().record([dir, linqLink]);
+  if (ownership) ownership.generatedFiles().record([dir, ownership.linqLink]);
   return { ...review, ready: true, reused: false };
 }
