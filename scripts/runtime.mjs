@@ -1,5 +1,6 @@
 import { acquireLock, checkPrivate, replacePrivate } from '../models/private-files.mjs';
 import { previousLaunch } from './runtime-record.mjs';
+import { generatedFiles, inspect } from './generated-files.mjs';
 import { activation, activationTarget, connectionPassword, launchInputs, memoryAccess, readOwnership, receiptPath, runtimeRecord } from './activation.mjs';
 import { verifyEvePatch } from './check-eve-patch.mjs';
 import { loginManager, loginStatus } from './login.mjs';
@@ -14,7 +15,7 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkManagedLaunch, generationEnvironment, managedPort, memoryReadiness } from './managed-memory.mjs';
-import { eveEnvironment, home, launchShell, memoryKey, readSettingsFile, settings } from './settings.mjs';
+import { defaults, eveEnvironment, home, launchShell, memoryKey, readSettingsFile, settings } from './settings.mjs';
 import { buildSettings, serviceConnection, modelSettingsPath, modelSettingsReport, modelsFromSettings, readModelSettings } from '../models/settings.mjs';
 import { databaseOperation, postmaster, storageSettings } from './postgres.mjs';
 import { processIdentity, groupMembers, ownedProcess as inspectOwnedProcess } from './process-identity.mjs';
@@ -101,7 +102,9 @@ function hindsightEnvironment(config) {
     HINDSIGHT_API_RERANKER_LOCAL_FORCE_CPU: String(h.rerankerForceCpu),
     PG0_HOME: h.pg0Home, PG0_INSTALLATION_DIR: h.pg0Installation, HF_HOME: h.cache };
 }
-const pythonArgs = config => ['run', '--offline', '--no-project', '--python', config.hindsight.python, '--', 'python'];
+// Keep the installed environment unchanged on import, as in setup-memory.
+// https://docs.python.org/3.12/using/cmdline.html#cmdoption-B
+const pythonArgs = config => ['run', '--offline', '--no-project', '--python', config.hindsight.python, '--', 'python', '-B'];
 async function prepareManagedDatabases(uri, managedMemory) {
   const { Client } = await import('pg');
   const client = new Client({ connectionString: uri, application_name: 'jobber-storage-prepare' });
@@ -413,6 +416,11 @@ async function start(appRoot, previous, foreground) {
     await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Connecting to memory...');
   }
   const storage = storageSettings(config);
+  const local = defaults().hindsight;
+  // pg0 extracts PostgreSQL on first use. Never adopt existing software or
+  // inventory it on ordinary starts. See docs/storage.md#uninstall-preview.
+  const extracting = storage.pg0Home === local.pg0Home && storage.pg0Installation === local.pg0Installation &&
+    !inspect(storage.pg0Installation);
   const password = createPassword();
   receipt.inputs = launchInputs(config, eveEnv, password);
   receipt.chatgptSelected = Object.values(models).some(model => model?.provider === 'chatgpt');
@@ -429,6 +437,7 @@ async function start(appRoot, previous, foreground) {
   // Record actual storage ownership independently of memory mode, before consumers.
   saveReceipt(receipt);
   if (!uri) throw new Error('The managed PostgreSQL instance has no connection URI.');
+  if (extracting) generatedFiles(home).record([storage.pg0Installation]);
   Object.assign(receipt.postgres, await prepareManagedDatabases(uri, managedMemory));
   const schedulerUri = schedulerDatabaseUri(uri);
   const scheduler = await prepareScheduler(schedulerUri);

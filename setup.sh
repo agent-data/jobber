@@ -56,8 +56,13 @@ check_private() {
     darwin*) mode=$(stat -f %Lp "$1") ;;
     *) mode=$(stat -c %a "$1") ;;
   esac
-  [[ -d $1 && -O $1 && ! -L $1 && $mode == *00 ]] ||
-    stop "Use a private directory (700) owned by your account at $1."
+  if [[ $2 == file ]]; then
+    [[ -f $1 && -O $1 && ! -L $1 && $mode == *00 ]] ||
+      stop "Use a private file (600) owned by your account at $1."
+  else
+    [[ -d $1 && -O $1 && ! -L $1 && $mode == *00 ]] ||
+      stop "Use a private directory (700) owned by your account at $1."
+  fi
 }
 
 is_jobber() {
@@ -278,6 +283,11 @@ if [[ $1 == --jobber ]]; then
   shift
   if [[ $# != 1 || $1 != setup ]]; then
     cd -- "$app"
+    if [[ $1 == uninstall ]]; then
+      # Check the saved paths before selecting an executable from those paths.
+      check_private "$record" file
+      check_private "$home/installation-tools" file
+    fi
     . scripts/setup-runtime.sh
     select_entry
     run_jobber "$@"

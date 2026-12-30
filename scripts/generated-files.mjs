@@ -3,7 +3,7 @@
 // See ../docs/storage.md#uninstall-preview.
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replacePrivate } from '../models/private-files.mjs';
 import { home, readOwnership } from './runtime-record.mjs';
@@ -15,6 +15,8 @@ export const administration = join(app, '.git');
 export const packages = join(app, 'node_modules');
 export const eve = join(app, '.eve');
 export const workflow = join(eve, '.workflow-data');
+export const linq = join(app, 'optional/linq');
+export const linqLink = join(linq, 'current');
 export const buildOutputs = [eve, join(app, '.jobber-build'), join(app, '.output')];
 export const buildCaches = [join(packages, '.cache'), join(packages, '.nitro')];
 export const identity = info => info.dev + ':' + info.ino;
@@ -41,6 +43,8 @@ function hostSkills(path, device, name = '') {
 function fingerprint(root) {
   const digest = createHash('sha256');
   const directory = inspect(root);
+  if (root === linqLink && directory?.isSymbolicLink() && realpathSync(dirname(root)) === linq)
+    return digest.update(JSON.stringify([identity(directory), readlinkSync(root)])).digest('hex');
   if (!directory?.isDirectory() || realpathSync(root) !== root) return;
   const device = directory.dev;
   function visit(path, name) {
@@ -71,15 +75,24 @@ function fingerprint(root) {
 export function generatedFiles(root = app) {
   const file = root === app ? evidence : tools;
   const owner = identity(inspect(home));
+  const before = inspect(file);
   let saved;
   try { saved = readOwnership(file); }
   catch { saved = {}; } // A foreign or invalid file never authorizes replacement.
   const valid = saved?.format === 'jobber-generated-v1' &&
     (saved.owner === null || /^\d+:\d+$/.test(saved.owner)) &&
-    saved.groups && typeof saved.groups === 'object' && !Array.isArray(saved.groups);
+    Object.keys(saved).length === 3 && saved.groups && typeof saved.groups === 'object' &&
+    !Array.isArray(saved.groups) && Object.values(saved.groups).every(group => /^[a-f0-9]{64}$/.test(group));
   const exclusive = valid && saved.owner === owner;
   const groups = exclusive ? saved.groups : {};
   function publish(owner, groups) {
+    // A different home can select this checkout while the build runs.
+    // Never overwrite the intervening invalidation with stale evidence.
+    const current = inspect(file);
+    if (before?.ino !== current?.ino || before?.ctimeNs !== current?.ctimeNs) {
+      if (owner === null) throw new Error('Installation files changed. Retry setup.');
+      return;
+    }
     replacePrivate(file, JSON.stringify({ format: 'jobber-generated-v1', owner, groups }) + '\n',
       { create: !saved });
   }
