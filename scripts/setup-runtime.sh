@@ -16,7 +16,7 @@ select_runtime() {
 }
 
 check_runtime() {
-  node_info=$(node -p 'if (+process.versions.node.split(".")[0] < 24) process.exit(1); process.version + " (" + process.arch + ") " + process.execPath' 2>/dev/null) || return 1
+  node_info=$(node -p 'if (+process.versions.node.split(".")[0] < 24) process.exit(1); process.versions.node' 2>/dev/null) || return 1
   if [[ $1 == node ]]; then return 0; fi
   npm_version=$(npm --version 2>/dev/null) && [[ $npm_version == [0-9]* ]]
 }

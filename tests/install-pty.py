@@ -171,8 +171,8 @@ def check_launcher(checkout):
                           JOBBER_HOME=str(owner / "private data"), PATH=short_path)
         assert str(checkout) in output and str(owner / "private data") in output
         assert "Setup cancelled" in output
-        node = subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip()
-        assert node in output and "npm " in output
+        node = subprocess.check_output(["node", "-p", "process.versions.node"], text=True).strip()
+        assert "Node.js " + node in output and "npm " in output and "reused" in output
         print("Checkout opens the wizard in place with the selected private home.")
 
         fresh_path = str(owner / ".local/bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"
@@ -257,7 +257,7 @@ def check_launcher(checkout):
                     assert "Skip adding" not in reopened and "Add the jobber" not in reopened
                 else:
                     assert target.exists() == (mode == "add")
-                status = next(line for line in reopened.splitlines() if line.endswith(" status"))
+                status = installed_commands(reopened)[1]
                 checked = shell(fresh, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
                 assert json.loads(checked.stdout)["home"] == str(fresh / ".jobber")
                 print(f"Declined private Node, restored tools and followed the printed retry ({mode}).")
@@ -346,7 +346,7 @@ def check_launcher(checkout):
             fallback = output.strip().splitlines()[-1]
             assert "untouched" in output and "export PATH" not in output
             assert fallback.endswith(" setup") and fallback != "jobber setup"
-            status = next(line for line in output.splitlines() if line.endswith(" status"))
+            status = installed_commands(output)[1]
             result = shell(owner, status, path=path)
             assert json.loads(result.stdout)["home"] == str(owner / ".jobber")
             assert profile.read_text() == "# My shell settings\n" and not (owner / ".zshrc").exists()
@@ -386,6 +386,7 @@ def check_first_chat(output):
     assert re.search(r"(?:Building Jobber|Preparing local database|Starting Hindsight \(memory\)|Starting Jobber) +\[[1-9]\d*s\]", start)
     assert "Hindsight needs separate permission" not in start
     assert re.search(r"Next run +.+ \d{2}:\d{2} UTC \(scheduled\)", start)
+    assert "Check status" in start and " status" in start
     assert "Stop background work" in start and "This conversation can receive updates." in start
     assert "Tell Jobber" in start and "/exit" in start and "Open a new" not in start
     assert "Open a new" in chat and "⚠" not in chat
@@ -450,14 +451,16 @@ def managed_return(owner, app, command, steps, options):
             subprocess.run([launcher, "stop"], cwd=owner, env=env, check=True)
 
 
-def installed_commands(output, launcher):
-    before_wizard = output.split("Model provider", 1)[0]
-    commands = [line for line in before_wizard.splitlines() if line.endswith((" setup", " status"))]
-    assert [shlex.split(line) for line in commands] == [[str(launcher), "setup"], [str(launcher), "status"]]
-    return commands
+def installed_commands(output):
+    before_wizard = output.split("── Model provider", 1)[0]
+    commands = [line.strip() for line in before_wizard.splitlines() if line.strip().endswith((" setup", " status"))]
+    assert len(commands) == 1 and commands[0].startswith("Resume setup   ")
+    setup = commands[0].split("Resume setup   ", 1)[1]
+    assert setup.endswith(" setup")
+    return setup, setup.removesuffix("setup") + "status"
 
 
-def review_and_return(owner, app, retry, **options):
+def review_and_return(owner, app, retry, entry, revision, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
     mark = " \r"
@@ -479,7 +482,7 @@ def review_and_return(owner, app, retry, **options):
     visible = subprocess.check_output(["node", "-p",
         "require('node:util').stripVTControlCharacters(require('node:fs').readFileSync(0,'utf8'))"],
         input=output, text=True)
-    for label in ["Base packages and Eve patch verified", "Model provider", "What would you like to connect?",
+    for label in ["Jobber packages and Eve patch verified", "── Model provider", "What would you like to connect?",
                   "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
                   "External Hindsight"]:
         assert label in visible, label
@@ -493,14 +496,23 @@ def review_and_return(owner, app, retry, **options):
     assert (app / "node_modules/eve/package.json").exists()
     assert not (app / "optional/linq/node_modules").exists()
     assert str(app) in output and str(private) in output
-    assert (private / "installation").read_text().splitlines() == [str(app), str(private), "installed"]
+    acquisition = "checkout " + revision
+    if entry == "pipe":
+        info = app.stat()
+        acquisition = f"downloaded {revision} {info.st_dev}:{info.st_ino}"
+    info = (owner / ".local/bin/jobber").stat()
+    assert (private / "installation").read_text().splitlines() == [
+        str(app), str(private), "installed", acquisition, f"launcher {info.st_dev}:{info.st_ino}"]
     assert private.stat().st_mode & 0o777 == 0o700
     tools = (private / "installation-tools").read_text().splitlines()
     assert tools[:2] == [str(Path(shutil.which(tool)).parent.resolve()) for tool in ("node", "npm")]
-    assert subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip() in output
-    assert shutil.which("npm") in output
+    version = subprocess.check_output(["node", "-p", "process.versions.node"], text=True).strip()
+    npm = subprocess.check_output(["npm", "--version"], text=True).strip()
+    assert f"✓ Node.js {version} and npm {npm} reused" in output
+    assert "patch-package" not in output and "apply-patches" not in output
     print("Installed base packages and verified Eve. Added MCP alongside Terminal, then cancelled without saving.")
-    setup, status = installed_commands(output, owner / ".local/bin/jobber")
+    setup, status = installed_commands(output)
+    assert shlex.split(setup) == [str(owner / ".local/bin/jobber"), "setup"]
     enable = 'export PATH="$PATH:$HOME/.local/bin"'
     assert enable in output and "command -v jobber" in output
     verify = '[[ $(command -v jobber) -ef "$HOME/.local/bin/jobber" ]]'
@@ -520,6 +532,7 @@ def review_and_return(owner, app, retry, **options):
     draft = terminal(owner, elsewhere + setup, [*choose, *edit, key("Save edited instructions", "\x1b")])
     assert original == [record.stat().st_mtime_ns for record in records]
     assert "Install Jobber" not in draft and "Update these shell settings?" not in draft
+    assert "npm warnings" not in draft and "Installing Jobber packages" not in draft
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
     saved = terminal(owner, elsewhere + resume, [*choose, *edit,
                      key("Save and finish later", down * 2 + "\r")], code=0)
@@ -641,16 +654,16 @@ def exercise(root, entry):
     assert "Install Jobber" in output and output.count("Choose a number:") == 2
     assert all(text in output for text in ("Application", "Personal data", "Command", str(app),
                                            str(owner / ".jobber"), str(owner / ".local/bin/jobber")))
-    assert "package installation scripts" in output and "Application ready" not in output
+    assert "package scripts" in output and "Application ready" not in output
     if entry == "pipe":
-        assert "Jobber will download the app and run its package installation scripts." in output
+        assert "Jobber will download the app and run its package scripts." in output
         assert "Choose another folder or skip adding the jobber command" in output
     else:
         assert "download the app" not in output and "Skip adding the jobber command" in output
         assert "Choose another folder" not in output
     assert not (app / "node_modules").exists()
     print("Blank Enter stays. Cancel leaves the home and checkout untouched.")
-    review_and_return(owner, app, command, **rewrite)
+    review_and_return(owner, app, command, entry, revision, **rewrite)
     assert git(app, "rev-parse", "HEAD").decode().strip() == revision
     assert (app / "setup.sh").read_bytes() == (raw / "setup.sh").read_bytes()
     for client in (".agents", ".claude"):
@@ -675,9 +688,10 @@ def exercise(root, entry):
     (linked / ".jobber").mkdir(mode=0o700, parents=True)
     (linked / ".jobber/app").symlink_to(app)
     output = terminal(linked, command, [*prepare, *cancel], **rewrite)
-    status = next(line for line in output.splitlines() if line.endswith(" status"))
+    status = installed_commands(output)[1]
     result = shell(linked, status, path="/usr/bin:/bin:/usr/sbin:/sbin")
     assert str(app) in output and json.loads(result.stdout)["home"] == str(linked / ".jobber")
+    assert (linked / ".jobber/installation").read_text().splitlines()[3] == "checkout " + revision
     print("An existing linked application opens from another folder with its selected home.")
 
     owner = root / "second user"
@@ -776,7 +790,7 @@ class Install(unittest.TestCase):
             output = terminal(owner, command, cancel_install, SHELL="/bin/bash")
             self.assertEqual(before, set(owner.rglob("*")))
             self.assertEqual(profile.read_text(), "# Keep my shell settings")
-            self.assertIn("Install Jobber", output)
+            self.assertIn("── Install Jobber", output)
             self.assertIn(str(candidate), output)
             self.assertIn("Skip adding the jobber command", output)
             self.assertNotIn("download the app", output)

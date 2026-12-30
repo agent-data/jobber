@@ -1,4 +1,5 @@
 import { isAccessible } from '@clack/core';
+import { heading } from './choice-list.mjs';
 
 // Runtime events describe observed transitions. Elapsed time comes from one
 // local clock, never from polling services or estimating a percentage.
@@ -41,7 +42,7 @@ export function startupProgress(next, output = process.stderr) {
     else if (stage[1]) line('✓ ' + stage[1]);
     stage = undefined;
   }
-  line('\nStarting Jobber\n\nNext   ' + next + '\n');
+  line(heading('Starting Jobber', output) + '\n\nNext   ' + next + '\n');
   return {
     update(id) {
       if (!Object.hasOwn(stages, id) || stages[id] === stage) return;

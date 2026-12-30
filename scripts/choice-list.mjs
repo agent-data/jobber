@@ -1,6 +1,12 @@
 import { Writable } from 'node:stream';
 import { GroupMultiSelectPrompt, Prompt, getRows, isAccessible, wrapTextWithPrefix } from '@clack/core';
 
+// Match the shell installer before Clack is available. Keep the title
+// in the prompt frame so Clack removes it when it writes the result.
+export function heading(title, output = process.stderr) {
+  return '\n' + wrapTextWithPrefix(output, '── ' + title + ' ──', '');
+}
+
 function promptDisplay(output) {
   // Core 1.6 exposes accessible to the renderer, but always sends cursor
   // motion to its output. Announce the first frame and focus changes in
@@ -37,7 +43,7 @@ export function checklist(message, options, initialValues, output = process.stde
         const prefix = (row === current ? '  › ' : '    ') + (this.value.includes(row.value) ? '■ ' : '□ ');
         return wrapTextWithPrefix(output, row.label, '      ', prefix);
       });
-      return display.frame(['\n' + message, '', ...rows, '', '↑/↓ Move   Space Select   Enter Continue or skip'].join('\n'));
+      return display.frame([heading(message, output), '', ...rows, '', '↑/↓ Move   Space Select   Enter Continue or skip'].join('\n'));
     },
   }).prompt();
 }
@@ -79,7 +85,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
       if (!rows.length) visible.push('  No matches. Try another search or enter a model ID.');
       if (active[2]) visible.push(wrapTextWithPrefix(output, active[2], '    '));
       if (selection && selection !== active) visible.push('Selected   ' + selection[1]);
-      return display.frame(['\n' + message, ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
+      return display.frame([heading(message, output), ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
         ...visible, ...(actions.length ? ['', ...actions.map((row, i) => draw(row, rows.length + i))] : []),
         '', ...(this.state === 'error' ? [this.error] : []), wrapTextWithPrefix(output, hint, '')].join('\n'));
     },

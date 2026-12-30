@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { telegramInputs, telegramKeys } from './telegram-account.mjs';
 import { checkReceiver, TelegramIssue, validBotToken } from '../notifications/telegram-api.mjs';
-import { cancel, channelCheck, choose, chooseExplicit, say } from './setup-prompts.mjs';
+import { cancel, channelCheck, choose, chooseExplicit, say, section } from './setup-prompts.mjs';
 
 const later = ['later', 'Set up later'];
 const webhook = ['webhook', 'Through an existing HTTPS webhook'];
@@ -31,7 +31,7 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
     ['poll', 'On this computer (recommended)'], webhook, later,
   ], entry.telegram?.mode ?? 'poll');
   if (mode === 'later') return;
-  say('Connect Telegram');
+  section('Connect Telegram');
   say('Use a bot dedicated to Jobber. Sharing it can interrupt another app.');
   say('Open https://t.me/BotFather and send /newbot.');
   say('Already have a bot? Send /token to BotFather.');

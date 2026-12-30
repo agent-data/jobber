@@ -51,7 +51,8 @@ else
   name=node-v$version-$target
   url=https://nodejs.org/dist/v$version/$name.tar.gz
   destination=${JOBBER_HOME:?}/node
-  label="Private Node $version with npm from nodejs.org → $destination"
+  label="Node.js $version with npm from nodejs.org
+  Install in   $destination"
 fi
 [[ ! -e $destination && ! -L $destination ]] || stop "Check the existing $destination before retrying. Setup leaves it intact."
 for command in curl tar; do

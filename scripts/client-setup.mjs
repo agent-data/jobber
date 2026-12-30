@@ -3,7 +3,7 @@ import { clawSkill, profileId, profileRegistration, selectProfile } from './setu
 import { instructions } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
 import { choiceList } from './choice-list.mjs';
-import { ask, channelCheck, choose, chooseExplicit, say } from './setup-prompts.mjs';
+import { ask, channelCheck, choose, chooseExplicit, say, section } from './setup-prompts.mjs';
 import { codingProfile, codingRegistration, codingSkill } from './coding-clients.mjs';
 import { callerSkill, installCallerSkill } from './caller-skill.mjs';
 import { claudeRegistration, describeClaude } from './claude-code.mjs';
@@ -20,7 +20,7 @@ function currentProfile(app, shell) {
 export async function chooseClient(shell, saved) {
   const { app } = saved;
   const label = clients[app];
-  say('\nConnect ' + label + '\n');
+  section('Connect ' + label);
   const profile = named(app) ? await selectProfile(app, shell) : currentProfile(app, shell);
   if (profile === null) {
     say('Finish ' + label + ' setup later.');

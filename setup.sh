@@ -15,6 +15,7 @@ umask 077
 previous= saved= state= commit= download= acquisition=- launcher=-
 [[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
+section() { printf '\n── %s ──\n\n' "$1" >&2; }
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
   printf '%s [y/N] ' "$1" >&2
@@ -102,12 +103,13 @@ review_install() {
       if [[ $offer == add ]]; then action="$action or skip adding the jobber command"; fi
       if [[ $offer == skip ]]; then action="$action or add the jobber command"; fi
     fi
-    printf '\nInstall Jobber\n\n  Application    %s\n  Personal data  %s\n  Command        %s\n\n' \
+    section 'Install Jobber'
+    printf '  Application    %s\n  Personal data  %s\n  Command        %s\n\n' \
       "$app" "$home" "$command" >&2
     if [[ $download == yes ]]; then
-      echo 'Jobber will download the app and run its package installation scripts.' >&2
+      echo 'Jobber will download the app and run its package scripts.' >&2
     else
-      echo 'Jobber will run its package installation scripts if needed.' >&2
+      echo 'Jobber will run its package scripts if needed.' >&2
     fi
     printf '\n  1  Install\n' >&2
     if [[ -n $action ]]; then
@@ -158,6 +160,7 @@ install() {
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
     stop "Check the drive and write access for $app. Retry with" "$retry_download"
   trap 'rm -rf -- "$stage"; printf "Download unfinished. Retry in a private terminal with\\n%s\\n" "$retry_download" >&2' EXIT
+  echo 'Downloading Jobber…' >&2
   git init -q "$stage"
   git -C "$stage" fetch -q --depth=1 --no-tags https://github.com/agent-data/jobber.git "$commit"
   git -C "$stage" checkout -q --detach "$commit"
@@ -172,6 +175,7 @@ install() {
   [[ -d $app && ! -L $app && $(identity "$app") == "$staged" ]] ||
     stop "The destination changed. Check $app before retrying."
   acquisition="downloaded $commit $staged"
+  echo '✓ Jobber downloaded' >&2
 }
 
 # Persist the target before the transfer. Only an unfinished download
@@ -280,10 +284,12 @@ if [[ ! -t 0 || ! -t 2 ]]; then
 fi
 install_approved=
 if [[ $state == installed && $previous == "$app" && $saved == "$home" ]]; then
-  printf 'Application    %s\nPersonal data  %s\n' "$app" "$home" >&2
+  section 'Jobber setup'
+  printf '  Application    %s\n  Personal data  %s\n' "$app" "$home" >&2
   [[ $offer != add ]] || offer=skip
 else
   review_install
+  echo >&2
   install_approved=yes
   # Recheck after the prompt. Never recreate a missing parent on another drive.
   for dir in "$base" "$home"; do

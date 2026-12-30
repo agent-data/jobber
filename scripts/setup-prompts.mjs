@@ -1,10 +1,11 @@
-import { choiceList } from './choice-list.mjs';
+import { choiceList, heading } from './choice-list.mjs';
 import { command } from './setup-commands.mjs';
 import { isCancel, multiselect, select, selectKey, spinner } from '@clack/prompts';
 import { featureChoices, softwareOnly } from './setup-software.mjs';
 
 export const output = process.stderr;
 export const say = line => output.write(line + '\n');
+export const section = title => say(heading(title) + '\n');
 export const cancel = Symbol('cancel');
 export async function ask(promise) {
   const value = await promise;

@@ -5,7 +5,7 @@ import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
 import { MultiLinePrompt } from '@clack/core';
 import { confirm, password, text } from '@clack/prompts';
-import { approve, approveDownloads, ask, cancel, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, showSoftware } from './setup-prompts.mjs';
+import { approve, approveDownloads, ask, cancel, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, section, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
@@ -89,7 +89,7 @@ async function showReview(review, { notificationPreferences: draft, channel, che
     return choice.provider + ' / ' + choice.model + ' (' +
       [reasoning, choice.speed, choice.modelContextWindowTokens && choice.modelContextWindowTokens + ' tokens'].filter(Boolean).join(', ') + ')';
   }
-  say('\nUnsaved review');
+  section('Unsaved review');
   say('Model          ' + model(main));
   if (quick !== main) say('Quick review   ' + model(quick));
   if (deep !== main) say('Deep review    ' + model(deep));
@@ -245,7 +245,7 @@ function paused(reason, status = 'cancelled') {
 async function finishRunning(result, check, inputs, configurePhone, selected, approvals, firstStart = false) {
   if (result.runtime === 'starting') return result;
   const { live, modelReadiness } = result;
-  say(result.runtime === 'ready' ? 'Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
+  say(result.runtime === 'ready' ? '✓ Jobber is running.' : 'Jobber could not confirm all services. Some work may still be running.');
   if (result.login?.registered) say('Login startup is registered. To turn it off, choose Change startup at login in setup.');
   else if (result.login?.installed && result.login.loaded && result.login.active && result.login.registered === null)
     say('The login service is running. Check future login permission in System Settings. To turn it off, choose Change startup at login in setup.');
@@ -272,7 +272,8 @@ async function finishRunning(result, check, inputs, configurePhone, selected, ap
   if (result.runtime === 'starting') return result;
   if (result.status !== 'ready' || result.modelReadiness?.main.status === 'blocked')
     return { status: 'incomplete', next: 'Jobber readiness changed. Check status before continuing.\n' + ownerCommand(home, 'status') };
-  say('Stop background work from your shell with\n' + ownerCommand(home, 'stop'));
+  say('Check status from your shell with\n' + ownerCommand(home, 'status'));
+  say('Stop background work with\n' + ownerCommand(home, 'stop'));
   const extras = result.connections.filter(item => item.channel !== 'terminal');
   const resume = 'Reopen setup and choose the live check to return without restarting.\n' + ownerCommand(home);
   if (invited.size) {
@@ -541,7 +542,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const local = mode !== 'external' && !problem;
     const needsInstall = local && plan.install.length > 0;
     const changeable = local && !(independent && configured) && !process.env.HINDSIGHT_API_LLM_PROVIDER;
-    say('\nMemory\n\nJobber uses Hindsight to remember your preferences and past searches.');
+    section('Memory');
+    say('Jobber uses Hindsight to remember your preferences and past searches.');
     if (problem && mode !== 'external') say(problem);
     if (problem && mode === 'managed') throw new Error('Change JOBBER_HINDSIGHT_MODE to use an existing service.');
     if (local) {
@@ -759,7 +761,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const canSave = !view.services.issue && !view.missing.length;
       const askLogin = view.login.supported && view.login.selected === undefined && !view.previousLaunch;
       if (canSave && (checklist || askLogin)) {
-        say('\nStartup preferences\n');
+        section('Startup preferences');
         say(lastHeartbeat(view));
         say('The heartbeat checks for useful work and can use your model even when there’s no update. Ask Jobber to change or pause it.');
         if (askLogin) {

@@ -2,7 +2,7 @@ import { confirm } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { connectionBases, envPath } from './settings.mjs';
 import { credentialHelp } from './setup-guidance.mjs';
-import { ask, cancel, chooseExplicit, output, say } from './setup-prompts.mjs';
+import { ask, cancel, chooseExplicit, output, say, section } from './setup-prompts.mjs';
 
 // The SDK owns searches. 0.3.0 has no basic account method. Only the
 // documented service has this contract. See docs/storage.md#private-input.
@@ -41,7 +41,10 @@ export async function accountKey(inputs, name, service, replace = false) {
   const source = inputs.source(name);
   if (!replace && (source === 'file' || source === 'entered')) return;
   const search = name === 'AGENT_DATA_API_KEY';
-  if (search) say('\nagent-data\n\nJobber uses agent-data to find current job openings.');
+  if (search) {
+    section('agent-data');
+    say('Jobber uses agent-data to find current job openings.');
+  }
   const label = service + ' API key';
   const base = connectionBases[name];
   const address = base && privateInput(base);

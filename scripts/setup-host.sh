@@ -8,16 +8,21 @@ case $(uname -s) in
   Darwin|Linux) ;;
   *) stop 'Use macOS or Linux. On Windows check wsl -l -v in PowerShell. If needed, run wsl --install as administrator, restart, then run setup in your WSL2 Linux terminal.' ;;
 esac
+runtime=reused
 if ! select_runtime; then
-  echo 'Jobber needs a working Node 24+ and npm. Private tools leave your system installation unchanged.' >&2
+  section 'Private Node.js and npm'
+  echo 'Jobber needs Node.js 24 or later and npm.' >&2
+  echo 'Your system tools will stay unchanged.' >&2
   bash scripts/setup-download.sh check >&2
   confirm 'Download private Node and npm?'
+  echo 'Downloading and verifying Node.js and npm…' >&2
   bash scripts/setup-download.sh install
+  runtime=installed
   record_tools=yes
   export PATH="$JOBBER_HOME/node/bin:$PATH"
   check_runtime || stop 'Could not use the private Node and npm.'
 fi
-printf 'Node %s\nnpm %s %s\n' "$node_info" "$npm_version" "$(type -P npm)" >&2
+printf '✓ Node.js %s and npm %s %s\n' "$node_info" "$npm_version" "$runtime" >&2
 # Bash uses separate login and interactive files. Zsh reads .zshrc in
 # both kinds of interactive shell. See docs/terminal.md#return-from-any-folder.
 offer_command_path() {
@@ -49,7 +54,7 @@ offer_command_path() {
     echo 'The PATH entry is already saved. Check command -v jobber in a new terminal.' >&2
     return
   fi
-  printf 'To make jobber available in new terminals, append this line to the files below.\n  %s\n' "$line" >&2
+  printf '\nFor new terminals, append this line to the listed files.\n  %s\n' "$line" >&2
   printf '  %q\n' "${pending[@]}" >&2
   printf 'Update these shell settings? [y/N] ' >&2
   if IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]]; then
@@ -87,7 +92,9 @@ if [[ ! -d node_modules ]] || ! node scripts/setup-packages.mjs check; then
   [[ -w . ]] || stop 'Use a writable Jobber checkout to install its packages.'
   [[ ! -L node_modules ]] || stop 'Check the linked node_modules. Setup leaves linked packages untouched.'
   if [[ -e node_modules ]]; then
-    echo 'Package checks failed. npm ci replaces node_modules. Stop Jobber and preserve any edits first.' >&2
+    section 'Replace packages'
+    echo 'npm ci replaces node_modules and runs package scripts.' >&2
+    echo 'Stop Jobber and preserve any edits first.' >&2
     confirm 'Replace the existing packages?'
   elif [[ -z $install_approved ]]; then
     confirm 'Install base packages to open the wizard?'
@@ -108,11 +115,12 @@ if [[ $JOBBER_ENTRY == "$entry" && -z $lookup ]]; then
   # A return through the full launcher already works, even if the owner
   # previously declined a shell edit. Offer the change from setup.sh only.
   if [[ $offer != launcher ]]; then
-    echo 'To enable jobber in this shell, run export PATH="$PATH:$HOME/.local/bin" and check command -v jobber.' >&2
+    section 'Use jobber in this shell'
+    echo '  export PATH="$PATH:$HOME/.local/bin"' >&2
+    echo '  command -v jobber' >&2
     offer_command_path
   fi
 elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; then
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi
-printf 'Return to setup later with\n%q setup\n' "$JOBBER_ENTRY" >&2
-printf 'Check Jobber from any folder with\n%q status\n' "$JOBBER_ENTRY" >&2
+printf '\n  Resume setup   %q setup\n' "$JOBBER_ENTRY" >&2

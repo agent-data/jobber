@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { password } from '@clack/prompts';
-import { ask, cancel, channelCheck, chooseExplicit, output, say } from './setup-prompts.mjs';
+import { ask, cancel, channelCheck, chooseExplicit, output, say, section } from './setup-prompts.mjs';
 import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
@@ -109,7 +109,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
   let browse = false;
   let step = 'assigned lines';
   if (inputs) {
-    say('Connect Linq' + (id === 'linq' ? '' : ' · ' + id));
+    section('Connect Linq' + (id === 'linq' ? '' : ' · ' + id));
     say('Get your API token at https://dashboard.linqapp.com/api-tooling');
   }
   if (interactive) {

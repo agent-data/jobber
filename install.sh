@@ -24,6 +24,7 @@
     exit 1
   fi
   trap 'printf "Could not open setup. Check Git, curl and your connection, then retry with\n%s\n" "$retry_download" >&2' EXIT
+  echo 'Checking the Jobber preview…' >&2
   ref=refs/heads/codex/apt584-preview
   row=$(git ls-remote --exit-code --refs https://github.com/agent-data/jobber.git "$ref")
   commit=${row%%$'\t'*}
