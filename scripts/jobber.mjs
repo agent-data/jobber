@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const operation = process.argv[2];
 const terminalHelp = ['connect', 'usage', 'remote-info'].includes(operation) &&
   process.argv.length === 4 && ['-h', '--help'].includes(process.argv[3]);
-const needsSettings = operation !== 'setup' && !terminalHelp;
+const needsSettings = !['setup', 'uninstall'].includes(operation) && !terminalHelp;
 // Setup help and usage must work before loading the owner's private environment.
 // https://nodejs.org/api/esm.html#import-expressions
 const { configPath, envPath, eveEnvironment, home, settings } =
@@ -44,6 +44,9 @@ async function configuration() {
 if (terminalHelp) {
   const { help } = await import('./terminal.mjs');
   console.log(help);
+} else if (operation === 'uninstall') {
+  const { uninstall } = await import('./uninstall.mjs');
+  await uninstall(process.argv.slice(3));
 } else if (operation === 'setup') {
   const { setupCommand } = await import('./setup-options.mjs');
   await setupCommand(process.argv.slice(3));
@@ -79,5 +82,5 @@ if (terminalHelp) {
   try { await operate(operation, appRoot); }
   finally { release?.(); }
 } else {
-  throw new Error('Use setup, config, models, build, info, dev, start, connect, usage, status, remote-info, or stop. See README.md.');
+  throw new Error('Use setup, config, models, build, info, dev, start, connect, usage, status, remote-info, stop, or uninstall. See README.md.');
 }

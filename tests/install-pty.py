@@ -18,6 +18,8 @@ import termios
 import time
 import unittest
 
+from uninstall import check_preview
+
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
 os.environ["PATH"] = os.pathsep.join(folder for folder in os.get_exec_path()
@@ -550,6 +552,7 @@ def review_and_return(owner, app, retry, entry, revision, **options):
     state = json.loads(stopped.stdout)
     assert state["state"] == "stopped" and state["home"] == str(private)
     print("Saved for later. Resumed elsewhere and kept all three files unchanged. Jobber stayed stopped.")
+    check_preview(owner, app, entry, shell, terminal)
 
 
 # Resolve exactly the local candidate as the preview. The only substitution

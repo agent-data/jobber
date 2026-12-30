@@ -100,6 +100,7 @@ if [[ ! -d node_modules ]] || ! node scripts/setup-packages.mjs check; then
     confirm 'Install base packages to open the wizard?'
   fi
   node scripts/setup-packages.mjs install
+  node scripts/generated-files.mjs packages
   record_tools=yes
 fi
 if [[ $record_tools == yes ]]; then remember_runtime; fi
