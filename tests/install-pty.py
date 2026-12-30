@@ -18,7 +18,7 @@ import termios
 import time
 import unittest
 
-from uninstall import check_full, check_preview, check_ownership, check_running, check_protection, check_git_history
+from uninstall import check_full, check_busy_repair, check_preview, check_ownership, check_running, check_protection, check_git_history
 
 # Isolate a contributor's existing jobber command from the empty-home checks.
 # Exercise conflicts explicitly below. https://docs.python.org/3/library/shutil.html#shutil.which
@@ -725,6 +725,7 @@ def exercise(root, entry, *, full=False):
         assert "npm ci replaces node_modules" in output and not dependency.exists()
         assert "Dependency check failed" in output and "eve is missing" in output and "Model provider" not in output
         assert (app / "node_modules/ai/package.json").is_file()
+        check_busy_repair(owner, app, terminal)
         (root / "saved eve").rename(dependency)
         for path in ("patches/distribution/eve+1.27.0.patch", "patches/eve-1.27.0.json"):
             source_file = app / path

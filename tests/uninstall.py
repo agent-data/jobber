@@ -51,6 +51,30 @@ def check_preview(owner, app, entry, shell, terminal):
     print("Preview, Esc and declining either decision kept the installed files unchanged.")
 
 
+def check_busy_repair(owner, app, terminal):
+    # The checkout has a real missing dependency. Accept replacement while
+    # another process holds the same reservation used during final removal.
+    other = app / "node_modules/ai/package.json"
+    before = other.stat()
+    with subprocess.Popen(["node", "--input-type=module", "-e", """
+        import { reserveWriter, identity, inspect, app } from './scripts/generated-files.mjs';
+        const reservation = reserveWriter(identity(inspect(app)));
+        console.log('ready');
+        try { for await (const _ of process.stdin) {} }
+        finally { reservation.release(); }
+    """], cwd=app, env=dict(HOME=str(owner), PATH=os.environ["PATH"]),
+         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as writer:
+        assert writer.stdout.readline().strip() == "ready"
+        setup = shlex.quote(str(owner / ".local/bin/jobber")) + " setup"
+        result = terminal(owner, setup, [(("Replace the existing packages?",), "y\r")])
+        assert not (app / "node_modules/eve").exists()
+        assert other.stat().st_ctime_ns == before.st_ctime_ns
+        assert "Installing Jobber packages" not in result and "Model provider" not in result
+        assert ".jobber-generated.json.lock" in result and "Setup unfinished" in result
+    assert writer.returncode == 0
+    print("An approved package repair left dependencies untouched during a concurrent removal.")
+
+
 def check_ownership(owner, app, shell):
     private = owner / ".jobber"
     path = str(owner / ".local/bin") + os.pathsep + os.environ["PATH"]
