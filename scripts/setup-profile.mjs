@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { clientProcess, clientOutput } from './coding-clients.mjs';
 import { join, resolve, basename, dirname, isAbsolute } from 'node:path';
-import { callerSkill } from './caller-skill.mjs';
+import { callerSkill, callerSkillSource } from './caller-skill.mjs';
 import { text } from '@clack/prompts';
 import { ask, choose, output, say } from './setup-prompts.mjs';
 import { home, settings, launchShell } from './settings.mjs';
@@ -123,8 +123,8 @@ export async function clawSkill(options) {
   if (previous) return callerSkill(previous, { openclaw: true }) === 'match' ? 'match' : 'conflict';
   if (previous !== null || callerSkill(path, { openclaw: true }) !== 'absent') return;
   if (!options.write) return 'absent';
-  const source = join(import.meta.dirname, '..', 'skills', 'jobber');
-  if (callerSkill(source) !== 'match') return;
+  const source = callerSkillSource();
+  if (!source) return;
   try { await run('skills', 'install', source, '--agent', agent.id, '--json'); }
   catch { /* Verify the saved skill without bypassing install policy. */ }
   if (await visible() === path && callerSkill(path, { openclaw: true }) === 'match') return 'installed';

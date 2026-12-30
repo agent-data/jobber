@@ -288,7 +288,7 @@ if sys.argv[1:] == ["assistant-defer"]:
     assert b"Jobber added" not in shown and b"Starting Jobber" not in shown
     sys.exit(0)
 
-if sys.argv[1:] in (["client-scope"], ["mixed-first"], ["mixed-return"], ["coding-clients"], ["profile-clients"], ["shared-clients"], ["manual-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-add"], ["assistant-stopped"]):
+if sys.argv[1:] in (["client-scope"], ["mixed-first"], ["mixed-return"], ["coding-clients"], ["profile-clients"], ["shared-clients"], ["manual-clients"], ["assistant-existing"], ["assistant-first"], ["assistant-resume"], ["assistant-edited"], ["assistant-add"], ["assistant-stopped"]):
     # Exercise only disposable profiles within the dedicated QA root.
     qa = Path(os.environ["JOBBER_TEST_ASSISTANTS"]).resolve(strict=True)
     for key in ("HOME", "JOBBER_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME",
@@ -349,7 +349,7 @@ if sys.argv[1:] == ["shared-clients"]:
             (b"Local profile ID", profile + b"\r"), (b"Connect without the skill", mark),
             (b"Save settings and check live services", b"\r")]
         if index == 3:
-            steps.append((b"Continue without the skill", down + b"\r"))
+            steps.append((b"Continue without the skill", down + mark))
         _, shown = wizard(steps, exit_code=0, step_timeout=45)
         assert credential.encode() not in shown and shown.rstrip().endswith(b"Help me get started.")
         assert b"Jobber added to " in shown
@@ -502,17 +502,47 @@ if sys.argv[1:] == ["assistant-existing"]:
     print("Exact skill and saved registration reused with no writes.")
     sys.exit(0)
 
+if sys.argv[1:] == ["assistant-edited"]:
+    # Start with a saved Claude selection and a fresh disposable profile.
+    import shutil
+    root = Path(os.environ["JOBBER_HOME"])
+    profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    assert not profile.exists()
+    def choices():
+        return [item for item in json.loads((root / "config.json").read_text())["connections"]
+                if item["channel"] != "terminal"]
+    index = next(i for i, item in enumerate(choices()) if item.get("assistant", {}).get("app") == "claude")
+    skill = profile / "skills/jobber"
+    shutil.copytree("skills/jobber", skill)
+    note = skill / "SKILL.md"
+    with note.open("a") as writer:
+        writer.write("\nMy own instructions.\n")
+    original = (note.stat().st_mtime_ns, note.read_bytes())
+    mark_skill = (up if choices()[index]["assistant"].get("skill") is False else b"") + mark
+    _, shown = wizard([(b"Check live services", b"y"), (b"Finish a connection", down * index + b"\r"),
+                       (b"Connect without the skill", mark_skill), (b"Continue without the skill", b"\r"),
+                       (b"Press Space", down + mark)], exit_code=0, step_timeout=15)
+    assert b"Jobber added to Claude Code" in shown and b"Jobber skill installed" not in shown
+    assert shown.rstrip().endswith(b"Help me get started.")
+    assert choices()[index]["assistant"]["skill"] is False
+    assert original == (note.stat().st_mtime_ns, note.read_bytes())
+    print("Edited skill preserved and connection-only choice saved.")
+    sys.exit(0)
+
 if sys.argv[1:] == ["assistant-resume"]:
     # Use a new disposable Claude profile each time. The interruption
     # driver signals this wizard after a successful native save.
     profile = Path(os.environ["CLAUDE_CONFIG_DIR"])
     assert not profile.exists()
     root = Path(os.environ["JOBBER_HOME"])
-    run = [(b"Check live services", b"y"), (b"Finish a connection", b"\r")]
+    accounts = [item for item in json.loads((root / "config.json").read_text())["connections"]
+                if item["channel"] != "terminal"]
+    assert accounts[-1]["assistant"]["app"] == "claude"
+    run = [(b"Check live services", b"y"), (b"Finish a connection", down * (len(accounts) - 1) + b"\r")]
     before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in
               [root / "runtime.json", root / "connection.json", Path(".output/jobber-config.json")]]
     interrupted = dict(os.environ, PATH=os.environ["JOBBER_TEST_INTERRUPT_BIN"] + ":" + os.environ["PATH"])
-    previous = json.loads((root / "config.json").read_text())["connections"][-1]["assistant"]
+    previous = accounts[-1]["assistant"]
     select_skill = (up if previous.get("skill") is False else b"") + mark
     _, stopped = wizard(run + [(b"Connect without the skill", select_skill)],
                         env=interrupted, step_timeout=35)
