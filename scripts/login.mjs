@@ -41,8 +41,10 @@ export function installationIdentity(home, mode) {
   return [selected ? 'launcher' : 'checkout', hash('sha256', JSON.stringify(pair))];
 }
 
+const serviceLabel = home => 'dev.jobber.' + hash('sha256', home).slice(0, 20);
+
 export function loginDefinition(platform, home, mode = 'checkout') {
-  const label = 'dev.jobber.' + hash('sha256', home).slice(0, 20);
+  const label = serviceLabel(home);
   const argv = [process.execPath, join(app, 'scripts', 'service.mjs'), home,
     ...installationIdentity(home, mode)];
   if (argv.some(arg => /[\x00-\x1f]/.test(arg))) throw new Error('The login manager cannot use these installation paths.');
@@ -82,7 +84,7 @@ const manual = reason => ({ supported: false, reason, next: 'Start Jobber manual
 
 // Keep the native definition as the authority for registration. A saved Yes
 // alone cannot tell us that an OS manager has accepted this installation.
-export function loginManager(home) {
+export function loginManager(home, { removal = false } = {}) {
   const user = userInfo();
   if (!user.uid || user.homedir !== homedir() || !isAbsolute(home))
     return manual('Login startup needs a normal account in its own home directory.');
@@ -95,17 +97,24 @@ export function loginManager(home) {
   const available = mac ? ctl('print', domain) !== undefined :
     Boolean(ctl('show', '--property=Version', '--value')) &&
     call('/usr/bin/loginctl', ['show-user', String(user.uid), '--property=Linger', '--value']) === 'no';
-  if (!available) return manual('A login-scoped user service manager is unavailable.');
   const directory = mac ? join(user.homedir, 'Library', 'LaunchAgents')
     : join(process.env.XDG_CONFIG_HOME ?? join(user.homedir, '.config'), 'systemd', 'user');
-  if (!isAbsolute(directory)) return manual('Check the user service directory.');
+  const file = join(directory, serviceLabel(home) + (mac ? '.plist' : '.service'));
+  function unavailable(reason) {
+    // A missing manager does not disprove an existing registration.
+    if (removal && (!isAbsolute(directory) || lstatSync(file, { throwIfNoEntry: false })))
+      throw new Error('Cannot verify startup at login. Check the user service manager.');
+    return manual(reason);
+  }
+  if (!available) return unavailable('A login-scoped user service manager is unavailable.');
+  if (!isAbsolute(directory)) return unavailable('Check the user service directory.');
   let parent = directory;
   while (!existsSync(parent) && dirname(parent) !== parent) parent = dirname(parent);
   try {
     accessSync(parent, constants.W_OK | constants.X_OK);
     const owner = statSync(parent);
-    if (owner.uid !== user.uid || owner.mode & 0o022) return manual('Check ownership of the user service directory.');
-  } catch { return manual('The user service directory is unavailable.'); }
+    if (owner.uid !== user.uid || owner.mode & 0o022) return unavailable('Check ownership of the user service directory.');
+  } catch { return unavailable('The user service directory is unavailable.'); }
   if (!existsSync(home)) {
     let ancestor = dirname(home);
     while (!existsSync(ancestor) && dirname(ancestor) !== ancestor) ancestor = dirname(ancestor);
@@ -113,7 +122,6 @@ export function loginManager(home) {
     return { supported: true, installed: false, registered: false, loaded: false };
   }
   const { label, contents } = loginDefinition(process.platform, home, process.env.JOBBER_ENTRY ? 'launcher' : 'detect');
-  const file = join(directory, mac ? label + '.plist' : label);
   const target = domain + '/' + label;
   const check = () => {
     if (!lstatSync(file, { throwIfNoEntry: false })) return false;
@@ -129,19 +137,21 @@ export function loginManager(home) {
       loaded = ctl('print', target) !== undefined;
       // Neither the file nor a loaded job proves permission at next login.
       registered = installed ? null : false;
-      if (loaded) {
+      if (loaded || removal) {
         // launchctl print output is expressly unstable. The legacy list
         // command documents PID, last status and label as three columns.
         const rows = ctl('list')?.split('\n').map(line => line.trim().split(/\s+/));
         const row = rows?.find(fields => fields[2] === label);
-        if (!row || !/^(?:-|[1-9]\d*)$/.test(row[0]))
+        if (!rows || Boolean(row) !== loaded || row && !/^(?:-|[1-9]\d*)$/.test(row[0]))
           throw new Error('The login manager cannot verify the service in this session.');
-        pid = row[0] === '-' ? 0 : Number(row[0]);
-        pending = !pid && row[1] !== '0';
+        if (row) {
+          pid = row[0] === '-' ? 0 : Number(row[0]);
+          pending = !pid && row[1] !== '0';
+        }
       }
     } else {
-      const props = ctl('show', label, '--property=FragmentPath,ActiveState,MainPID,UnitFileState,LoadState');
-      if (props === undefined && installed) throw new Error('Cannot inspect the login unit. Check the user manager.');
+      const props = ctl('show', label, '--property=FragmentPath,ActiveState,MainPID,UnitFileState,LoadState,DropInPaths');
+      if (props === undefined && (installed || removal)) throw new Error('Cannot inspect the login unit. Check the user manager.');
       const state = Object.fromEntries((props ?? '').split('\n').map(line => {
         const index = line.indexOf('=');
         return [line.slice(0, index), line.slice(index + 1)];
@@ -152,6 +162,11 @@ export function loginManager(home) {
       registered = installed && state.UnitFileState === 'enabled';
       pid = Number(state.MainPID || 0);
       pending = state.ActiveState === 'activating' || state.ActiveState === 'deactivating';
+      if (removal && (state.DropInPaths || !Number.isSafeInteger(pid) ||
+          (installed ? !loaded || !['enabled', 'disabled'].includes(state.UnitFileState) ||
+            !pid && !pending && !['failed', 'inactive'].includes(state.ActiveState)
+          : state.LoadState !== 'not-found' || state.ActiveState !== 'inactive')))
+        throw new Error('Cannot verify the user service definition or activity.');
       if ((state.FragmentPath || loaded || pid || pending) && (!installed || state.FragmentPath !== file))
         throw new Error('Cannot verify ownership of this systemd definition. Check the user manager.');
     }
@@ -166,7 +181,7 @@ export function loginManager(home) {
   function stop(pid) {
     const current = inspect();
     if ((current.pid || pid) && current.pid !== pid) throw new Error('Login process identity changed. Check status. No stop sent.');
-    if (current.loaded || current.active || current.pending) {
+    if ((mac || !removal) && current.loaded || current.active || current.pending) {
       if (mac) requireSuccess('bootout', target);
       else requireSuccess('stop', label);
     }
@@ -205,11 +220,15 @@ export function loginManager(home) {
     remove() {
       // Without a verified PID, stop refuses an active service. Cancel an
       // inactive or pending job before removing its on-disk definition.
-      const current = stop();
+      const current = removal ? inspect() : stop();
+      if (removal && (current.active || current.pending || mac && current.loaded))
+        throw new Error('The login service is still active. Check status.');
       if (!current.installed) return;
-      if (!mac && current.registered) requireSuccess('disable', label);
+      if (!mac && current.registered) requireSuccess('disable', label, ...(removal ? ['--no-reload'] : []));
       if (check()) unlinkSync(file);
       if (!mac) requireSuccess('daemon-reload');
+      if (removal && inspect().installed)
+        throw new Error('The login registration is still present.');
     },
   };
 }
