@@ -46,11 +46,16 @@ def check_retained(owner, app, command, options, env, terminal, resume):
         "scheduler connection verification", "PostgreSQL shutdown"}
     assert not any(map(alive, ["eve", "scheduler", "hindsight"])) and alive("postgres")
     assert all(path.read_bytes() == before for path, before in saved.items())
-    assert "PostgreSQL" in output and str(launcher) + "' uninstall" in output
+    for message in ("✓ Scheduler stopped", "✓ Eve stopped", "✓ Managed Hindsight stopped",
+                    "Scheduler connections unverified", "PostgreSQL shutdown unverified", "Manual startup"):
+        assert message in output, message
+    assert "restart at login" not in output and "✓ Jobber stopped" not in output
+    assert str(launcher) + "' uninstall" in output
     print("Unavailable pg0 kept the live database, application, launcher, credentials and two unresolved checks.")
 
     output = uninstall(0)
     assert "Jobber stopped" in output and str(private) in output
+    assert "Uninstall Jobber" in output and "project README" in output
     stopped = json.loads(record.read_bytes())
     assert stopped["state"] == "stopped" and not stopped["shutdownErrors"]
     assert stopped["scheduler"]["connectionsRemaining"] == 0

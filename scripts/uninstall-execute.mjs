@@ -37,8 +37,7 @@ function removeReviewed(plan, retireDownload) {
   const { app, home, record, roots, remove, full } = plan;
   const retained = full ? undefined : retainedRecord(plan);
   console.error('Removing the reviewed files…');
-  console.error('If interrupted, check the manual cleanup guide before reinstalling.\n' +
-    'https://github.com/agent-data/jobber/blob/codex/apt584-preview/docs/uninstall.md#manual-cleanup');
+  console.error('If interrupted, see “Uninstall Jobber” in the project README for manual cleanup before reinstalling.');
   let path = record;
   try {
     for (const item of remove) {
@@ -86,7 +85,8 @@ export async function executeRemoval(plan) {
   try {
     release = lockActivation();
     const current = await recheckRemoval(plan);
-    issue = 'Could not verify shutdown. Check the service logs and PostgreSQL.\nSome services may still be running or restart at login.';
+    issue = 'Could not verify shutdown. Check the private service logs.\n' +
+      (current.login.installed ? 'Jobber may restart at login.' : 'Manual startup. No startup at login recorded.');
     shutdown = await stopForRemoval(current);
     console.error('✓ Jobber stopped');
     issue = 'Could not verify login removal. Jobber may restart at login. Check your user service manager.';

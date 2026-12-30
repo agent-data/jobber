@@ -580,6 +580,10 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
   receipt.shutdownErrors = retryCleanup ? (receipt.shutdownErrors ?? []).filter(
     error => !pending.some(item => error.stage === 'Linq shutdown ' + item.id)) : [];
   function recordError(stage, error) {
+    if (removing) {
+      const check = stage === 'scheduler connection verification' ? 'Scheduler connections' : stage;
+      console.error('× ' + check + ' unverified');
+    }
     shutdownErrors.push(error);
     receipt.shutdownErrors.push({ stage, name: error.name, message: error.message, code: error.code, stack: error.stack });
   }
@@ -591,9 +595,18 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
     return;
   }
   // Stop long polling before Eve or PostgreSQL. Preserve ownership on timeout.
-  for (const receiver of receipt.telegram ?? []) await stopGroup(receiver, 10000);
+  // Report verified exits separately from a scheduler receipt, database
+  // check or remote listener result. See docs/storage.md#shutdown-and-return-checks.
+  function stopped(name, service) {
+    if (removing && service?.process) console.error('✓ ' + name + ' stopped');
+  }
+  for (const receiver of receipt.telegram ?? []) {
+    await stopGroup(receiver, 10000);
+    stopped('Telegram polling', receiver);
+  }
   if (receipt.scheduler) {
     await stopGroup(receipt.scheduler);
+    stopped('Scheduler', receipt.scheduler);
     const closed = schedulerLifecycle(receipt.scheduler);
     if (!recovering && closed?.state !== 'closed')
       recordError('scheduler shutdown', new Error(`Scheduler did not record successful native shutdown. Inspect ${receipt.scheduler.log} and ${receipt.scheduler.receipt}.`));
@@ -602,6 +615,7 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
   }
   let cleanupComplete = await stopLinqConnections(receipt, stopGroup, saveReceipt, recordError);
   await stopEve(receipt);
+  stopped('Eve', receipt.eve);
   if (receipt.scheduler && receipt.postgres?.running !== false) {
     // Verification is evidence, not a prerequisite for independent cleanup. An
     // unavailable database is not an observed zero; preserve all errors below.
@@ -630,8 +644,10 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
     }
   }
   let memoryClosed = true;
-  try { await stopManagedMemory(receipt); }
-  catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
+  try {
+    await stopManagedMemory(receipt);
+    stopped('Managed Hindsight', receipt.hindsight);
+  } catch (error) { memoryClosed = cleanupComplete = false; recordError('memory shutdown', error); }
   if (memoryClosed) try {
     const recorded = receipt.postgres ?? receipt.hindsight.database;
     if (recorded || !removing && receipt.hindsight.mode === 'managed') {
@@ -654,6 +670,7 @@ async function stop(appRoot, { recovering = false, receipt = runtimeRecord(), re
         if (postmaster(database.dataDirectory)) throw new Error('PostgreSQL restarted during shutdown. Check the owner before retrying.');
       }
     }
+    stopped('PostgreSQL', recorded);
     if (receipt.postgres) receipt.postgres.running = false;
     if (receipt.hindsight.database) receipt.hindsight.database.running = false;
   } catch (error) { cleanupComplete = false; recordError('PostgreSQL shutdown', error); }
