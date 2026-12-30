@@ -29,13 +29,19 @@ def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=Fal
         for prompt, keys in steps:
             output = b""
             deadline = time.monotonic() + step_timeout
-            while prompt not in output:
-                timeout = max(0, deadline - time.monotonic())
-                if not select.select([master], [], [], timeout)[0]:
-                    raise AssertionError(f"Expected {prompt!r}, saw {output[-200:]!r}")
-                chunk = os.read(master, 8192)
-                output += chunk
-                transcript.extend(chunk)
+            # A heading and its prompt can arrive together or in separate reads.
+            # https://docs.python.org/3.9/library/os.html#os.read
+            markers = prompt if isinstance(prompt, tuple) else (prompt,)
+            start = 0
+            for marker in markers:
+                while (position := output.find(marker, start)) < 0:
+                    timeout = max(0, deadline - time.monotonic())
+                    if not select.select([master], [], [], timeout)[0]:
+                        raise AssertionError(f"Expected {marker!r}, saw {output[-200:]!r}")
+                    chunk = os.read(master, 8192)
+                    output += chunk
+                    transcript.extend(chunk)
+                start = position + len(marker)
             os.write(master, keys() if callable(keys) else keys)
         final_prompt = output
         # Keep draining redraws and the final instructions until the command exits.
@@ -275,8 +281,11 @@ if sys.argv[1:] == ["mixed-defer"]:
         assert "telegram" not in settings["connections"][-2] and settings["connections"][-2]["deferred"]
         assert b"TELEGRAM" not in (home / ".env").read_bytes()
     home = Path(os.environ["JOBBER_HOME"]) / "profiles"
+    # Clack redraws the submitted OpenClaw question before Hermes is ready.
+    # See text() in https://unpkg.com/@clack/prompts@1.9.0/dist/index.mjs
     _, shown = wizard(direct + search_key + [(optional, down * 3 + b" " + up + mark),
-                      (b"Local profile ID", b"\r"), (b"Local profile ID", b"\r"), later],
+                      ((b"Connect OpenClaw", b"Local profile ID"), b"\r"),
+                      ((b"Connect Hermes", b"Local profile ID"), b"\r"), later],
                       env=dict(os.environ, JOBBER_HOME=str(home)), exit_code=0)
     assert shown.index(b"Connect OpenClaw") < shown.index(b"Connect Hermes")
     assert b"Connect without the skill" not in shown
