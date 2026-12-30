@@ -21,6 +21,14 @@ function volume(path) {
   } else return call('/usr/bin/findmnt', ['--noheadings', '--raw', '--output', 'UUID', '--target', path]);
 }
 
+// Installer verification runs before Node is available. setup.sh uses the
+// same native UUID + inode pair, falling back to the device on UUID-less hosts.
+export function locationIdentity(path, volumes) {
+  const info = statSync(path, { bigint: true });
+  if (!volumes.has(info.dev)) volumes.set(info.dev, volume(path));
+  return [volumes.get(info.dev), String(info.ino)];
+}
+
 export function installationIdentity(home, mode) {
   const record = join(homedir(), '.jobber', 'installation');
   let selected = false;
@@ -32,11 +40,9 @@ export function installationIdentity(home, mode) {
   if (mode === 'launcher' && !selected) throw new Error('This is no longer the selected Jobber installation. Reopen setup.');
   const volumes = new Map();
   const pair = [app, home].map(path => {
-    const info = statSync(path, { bigint: true });
-    if (!volumes.has(info.dev)) volumes.set(info.dev, volume(path));
-    const uuid = volumes.get(info.dev);
-    if (!uuid) throw new Error('Cannot verify the mounted installation volume. Use manual startup.');
-    return [uuid, String(info.ino)];
+    const pair = locationIdentity(path, volumes);
+    if (!pair[0]) throw new Error('Cannot verify the mounted installation volume. Use manual startup.');
+    return pair;
   });
   return [selected ? 'launcher' : 'checkout', hash('sha256', JSON.stringify(pair))];
 }

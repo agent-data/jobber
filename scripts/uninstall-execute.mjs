@@ -1,6 +1,7 @@
 // See docs/storage.md#removing-jobber for reservation order and retention.
 import { rmSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
+import { locationIdentity } from './login.mjs';
 import { lockSettings, replacePrivate } from '../models/private-files.mjs';
 import { lockActivation } from './activation.mjs';
 import { identity, inspect } from './generated-files.mjs';
@@ -8,11 +9,17 @@ import { stopForRemoval } from './runtime.mjs';
 import { command } from './setup-commands.mjs';
 import { recheckRemoval } from './uninstall-plan.mjs';
 
-function retain({ app, home, record, remove }) {
+function retain({ app, home, record, remove, launcher, copy, roots }) {
+  const volumes = new Map();
+  function location(path) {
+    const [uuid, inode] = locationIdentity(path, volumes);
+    return uuid ? uuid + ':' + inode : identity(inspect(path));
+  }
   const download = remove.some(item => item.path === app);
-  const location = download ? 'download ' + identity(inspect(dirname(app))) : 'checkout ' + identity(inspect(app));
-  const entry = remove.some(item => item.path === join(dirname(dirname(record)), '.local/bin/jobber')) ? 'add' : 'skip';
-  const retained = [app, home, 'retained-' + entry, location, identity(inspect(home)), ''].join('\n');
+  const source = download ? 'download ' + location(dirname(app)) : 'checkout ' + location(app);
+  const entry = remove.some(item => item.path === launcher) ? 'add' : 'skip';
+  const revision = /^(?:downloaded|checkout) ([a-f0-9]{40})(?: |$)/.exec(copy)?.[1] ?? '-';
+  const retained = [app, home, 'retained-' + entry, source, location(home), revision, ''].join('\n');
   console.error('Removing the reviewed software. If interrupted, check the manual cleanup guide before reinstalling.');
   let path = record;
   try {
@@ -24,6 +31,7 @@ function retain({ app, home, record, remove }) {
       rmSync(path, { recursive: file.isDirectory() });
     }
     path = record;
+    if (identity(inspect(record)) !== roots[2]) throw new Error('Another installation was selected.');
     replacePrivate(record, retained);
     console.error('✓ Jobber removed. Saved data remains at ' + home);
     console.error('Reinstall with the same command. Saved tasks and connections can resume after you approve startup.');
