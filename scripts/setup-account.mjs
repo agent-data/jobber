@@ -41,7 +41,7 @@ export async function accountKey(inputs, name, service, replace = false) {
   const source = inputs.source(name);
   if (!replace && (source === 'file' || source === 'entered')) return;
   const search = name === 'AGENT_DATA_API_KEY';
-  if (search) say('agent-data');
+  if (search) say('\nagent-data\n\nJobber uses agent-data to find current job openings.');
   const label = service + ' API key';
   const base = connectionBases[name];
   const address = base && privateInput(base);

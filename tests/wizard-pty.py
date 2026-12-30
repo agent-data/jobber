@@ -94,20 +94,21 @@ if sys.argv[1:] == ["models"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["first"]:
-    opened = [(b"Choose a model provider", b"7\r"),
-              (b"Provider for exact ID", b"\r"), (b"Exact model ID", b"gpt-4.1\r"),
-              (b"OpenAI API key", b"local input\r"), (b"Select channels to set up", b"\r"),
-              (b"agent-data API key", b"local input\r"),
-              (b"Continue unchecked", down + b"\r"), (b"Memory service", b"\r")]
-    _, result = wizard(opened + [(b"Save and finish later", down * 2 + b"\r")], exit_code=0)
-    assert result.count(b"Checking agent-data access") == 1
-    assert b"settings/account#api-key" in result and b"Install software" in result
-    assert b"Save and start" not in result and b"Press Enter to check" not in result
+    root = Path(os.environ["JOBBER_HOME"])
+    opened = [(b"Model provider", b" \r"), (b"OpenAI API key", b"local input\r"),
+              (b"Enter a model ID", down + b" \r"), (b"Exact model ID", b"gpt-4.1\r")]
+    _, result = wizard(opened + [(b"Save and finish later", up + b" \r")], exit_code=0)
+    assert b"Checking agent-data access" not in result and b"Start Jobber when" not in result
+    assert b"Save settings and install Hindsight locally" in result
     assert b"Settings saved" in result and b"Building Jobber" not in result
-    assert b"Review your choices" not in result and checked + b"Terminal" not in result
-    _, resumed = wizard([(b"Save and install", b"\x1b")])
-    for prompt in (b"Select channels to set up", b"API key", b"Checking agent-data access", b"Building Jobber"):
-        assert prompt not in resumed, prompt
+    saved = json.loads((root / "config.json").read_text())
+    assert "connections" not in saved and "login" not in saved
+    assert saved["hindsight"]["provider"] == "openai" and saved["models"]["main"]["model"] == "gpt-4.1"
+    assert not (root / "runtime.json").exists()
+    _, resumed = wizard([(b"install Hindsight locally", b"\x1b")])
+    assert b"Model provider" not in resumed and b"Checking agent-data access" not in resumed
+    checked = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json", "--start"]))
+    assert checked["missing"] == ["AGENT_DATA_API_KEY"] and "start" not in checked["completed"]
     sys.exit(0)
 
 if sys.argv[1:] == ["chat"]:
@@ -202,22 +203,33 @@ if sys.argv[1:] == ["running"]:
             else:
                 assert b"JSONRPC" in help_text and b"/eve/v1/a2a" in help_text and b"push" in help_text
     sys.exit(0)
-provider = b"Choose a model provider"
+provider = b"Model provider"
 optional = b"Select channels to set up"
 finish = b"Review or change settings"
 cancel = (finish, b"\x1b")
 change = (finish, down + b"\r")
 channels = [change, (b"Change connections", down * 2 + b"\r")]
 later = (b"Save and finish later", down * 2 + b"\r")
-exact = [(provider, b"7\r"), (b"Provider for exact ID", b"\r"), (b"Exact model ID", b"gpt-4.1\r")]
 typed = b"local input\r"
-direct = exact + [(b"OpenAI API key", typed)]
+mark = b" \r"
+enter_id = [(b"Enter a model ID", down + mark), (b"Exact model ID", b"gpt-4.1\r")]
+direct = [(provider, mark), (b"OpenAI API key", typed), *enter_id]
 skip = (optional, b"\r")
 offline = (b"Continue unchecked", down + b"\r")
 search_key = [(b"agent-data API key", typed), offline]
-existing = exact + [(b"Use your existing OpenAI API key?", b"\r")]
+existing = [(provider, mark), (b"Use your existing OpenAI API key?", b"\r"), *enter_id]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
+
+if sys.argv[1:] == ["startup-unavailable"]:
+    # Refusal from a real closed loopback port before launch creates no service.
+    env = dict(os.environ, HINDSIGHT_API_URL="http://127.0.0.1:1", JOBBER_HINDSIGHT_MODE="external")
+    _, shown = wizard(direct + [*search_key, skip, (b"Save and start Jobber", b"\r"),
+                                (b"Approve these destinations", b"y")], env=env, step_timeout=120)
+    assert b"Next   Open chat" in shown and b"Building Jobber   [1s]" in shown
+    assert b"Checking Hindsight" in shown and b"External Hindsight is not ready" in shown
+    assert b"Jobber session " not in shown
+    sys.exit(0)
 
 if sys.argv[1:] == ["memory-back"]:
     root = Path(os.environ["JOBBER_HOME"])
@@ -266,24 +278,29 @@ if sys.argv[1:] == ["memory-key"]:
                        AGENT_DATA_BASE_URL="http://127.0.0.1:1")
             if not installed:
                 del env["JOBBER_HINDSIGHT_PYTHON"]
-            steps = [*direct, skip, (b"agent-data API key", typed), (b"Memory service", down * 2 + b"\r"),
-                     (b"Provider for memory generation", down + b"\r"),
+            steps = [*direct, (b"Memory service", down * 2 + mark),
+                     (b"Provider for memory generation", down + mark),
+                     (b"Memory service", mark if installed else up + mark),
                      (b"Use your existing Anthropic API key?", b"\r" if accept else b"n")]
             if not accept:
                 steps.append((b"  Anthropic API key", b"local input replacement\r"))
-            _, result = wizard([*steps, later, (b"Approve these destinations", b"y")], env=env, exit_code=0)
+            if installed:
+                steps += [(b"agent-data API key", typed), skip, later, (b"Approve these destinations", b"y")]
+            _, result = wizard(steps, env=env, exit_code=0)
             assert b"Checking agent-data access" not in result and b"Reading Anthropic" not in result
             assert (b"replacement" in (root / ".env").read_bytes()) == (not accept)
             del env["ANTHROPIC_API_KEY"]
             review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"], env=env))
-            assert review["memory"]["provider"] == "anthropic" and not review["missing"]
+            assert review["memory"]["provider"] == "anthropic"
+            assert review["missing"] == ([] if installed else ["AGENT_DATA_API_KEY"])
             assert review["services"]["hindsightInstalled"] == installed
             if not installed:
                 # The installed provider now decides whether the saved
                 # account is required. Keep the shell key absent.
                 env["JOBBER_HINDSIGHT_PYTHON"] = os.environ["JOBBER_HINDSIGHT_PYTHON"]
                 review = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--json"], env=env))
-            assert review["credentials"]["ANTHROPIC_API_KEY"] == "file" and not review["missing"]
+            assert review["credentials"]["ANTHROPIC_API_KEY"] == "file"
+            assert review["missing"] == ([] if installed else ["AGENT_DATA_API_KEY"])
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-conflict"]:
@@ -300,9 +317,8 @@ if sys.argv[1:] == ["memory-conflict"]:
     def selected():
         return json.loads(subprocess.check_output(command + ["--json"], env=env))["memory"]["credential"]
     assert selected() == "HINDSIGHT_API_LLM_API_KEY"
-    edits = [change, (b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
-             (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r"),
-             (b"Use your existing Anthropic API key?", b"\r"), later]
+    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+             (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r"), later]
     _, transcript = wizard(edits, env=env, exit_code=1, step_timeout=30)
     assert selected() == "HINDSIGHT_API_LLM_API_KEY"
     assert file.read_bytes() == original and b"HINDSIGHT_API_LLM_API_KEY" in transcript
@@ -336,11 +352,10 @@ if sys.argv[1:] == ["memory-plan"]:
     assert not root.exists()
     env = dict(os.environ, JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt",
                HINDSIGHT_API_LLM_CHATGPT_HOME="absent-grant")
-    _, result = wizard(direct + [skip, *search_key, change,
-        (b"Change memory model", down * 5 + b"\r"), (b"Hindsight account models", b"\r"),
-        (b"Checking local Hindsight sign-in", b""), (b"Continue with ChatGPT in your browser", b"n"),
-        (b"Back to memory", up + b"\r"), cancel], env=env, step_timeout=45)
-    assert b"Sign-in deferred" in result and b"Settings saved" not in result
+    _, result = wizard(direct + [(b"Memory service", mark), (b"Sign in with ChatGPT", b"\r"),
+                                      (b"Press Space", up + mark)], env=env, step_timeout=45)
+    assert b"separate permission" in result and b"Settings saved" not in result
+    assert b"agent-data API key" not in result and b"Checking ChatGPT sign-in" not in result
     assert not root.exists()
     sys.exit(0)
 
@@ -352,8 +367,8 @@ if sys.argv[1:] == ["running-account"]:
     current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
     assert current["state"] == "ready" and [c["id"] for c in current["connections"]] == ["terminal"]
     switch = [(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-              (b"Provider connection", up + b"\r"), (b"Provider for exact ID", down + b"\r"),
-              (b"Exact model ID", b"claude-haiku-5-5\r"), (b"Use your existing Anthropic API key?", b"\r")]
+              (provider, down * 2 + mark),
+             (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r")]
     preview = [*switch, (b"Use Anthropic for memory too", b"\x1b")]
     _, changed = wizard(preview, env=dict(os.environ, ANTHROPIC_API_KEY="local input replacement"))
     assert b"Save and restart Jobber" in changed
@@ -390,8 +405,8 @@ if sys.argv[1:] in (["running-conflict"], ["running-preferences"]):
         return b"\r"
 
     _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-                        (b"Provider connection", up + b"\r"), (b"Provider for exact ID", up + b"\r"),
-                        (b"Exact model ID", b"gpt-4.1\r"), (b"Use your existing OpenAI API key?", b"\r"),
+                        (provider, down + mark),
+                        (b"Use your existing OpenAI API key?", b"\r"), *enter_id,
                         *edit, (b"Save and restart Jobber", concurrent_edit)],
                        env=dict(os.environ, OPENAI_API_KEY="local input replacement"), step_timeout=130)
     assert (b"Notification preferences changed" if preferences else b"Settings changed") in result
@@ -408,8 +423,8 @@ if sys.argv[1:] in (["running-conflict"], ["running-preferences"]):
 if sys.argv[1:] == ["running-previous-key"]:
     assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
     _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-                        (b"Provider connection", up + b"\r"), (b"Provider for exact ID", up + b"\r"),
-                        (b"Exact model ID", b"gpt-4.1\r"), (b"Use your existing OpenAI API key?", b"\r"),
+                        (provider, down + mark),
+                        (b"Use your existing OpenAI API key?", b"\r"), *enter_id,
                         (b"Use OpenAI for memory too", down * 2 + b"\r"),
                         (b"Change a private credential", down * 3 + b"\r"),
                         (b"Which value do you want to replace?", down * 2 + b"\r"),
@@ -426,9 +441,8 @@ if sys.argv[1:] == ["provider-change"]:
     subprocess.run(command + ["--provider", "openai", "--model", "gpt-4.1"], check=True, stdout=subprocess.PIPE)
     (root / ".env").write_text("OPENAI_API_KEY=local entry\nAGENT_DATA_API_KEY=local entry\n")
     (root / ".env").chmod(0o600)
-    edits = [change, (b"Change provider or model", b"\r"), (b"Provider connection", up + b"\r"),
-             (b"Provider for exact ID", down + b"\r"), (b"Exact model ID", b"claude-haiku-5-5\r"),
-             (b"Use your existing Anthropic API key?", b"\r"),
+    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+             (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r"),
              (b"Use Anthropic for memory too", down + b"\r"), later]
     _, transcript = wizard(edits, env=dict(os.environ, ANTHROPIC_API_KEY="local input"), exit_code=0)
     assert b"Reading Anthropic" not in transcript and b"Checking agent-data" not in transcript
@@ -470,7 +484,7 @@ if sys.argv[1:] == ["deferred-telegram"]:
     private = Path(os.environ["JOBBER_HOME"])
     bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
            (b"Enter a different bot token", down + b"\r")]
-    pick = existing + [(optional, down + b" \r")] + bot + reuse
+    pick = existing + reuse + [(optional, down + b" \r")] + bot
     _, result = wizard(pick + [later], exit_code=0)
     assert b"Check the BotFather token" in result and b"t.me/BotFather" in result and b"/newbot" in result and b"/token" in result
     assert b"Press Enter to check the bot and its webhook settings with Telegram." in result
@@ -482,7 +496,7 @@ if sys.argv[1:] == ["deferred-telegram"]:
     assert b"Repair  telegram" not in result.rpartition(b"Save and start Jobber")[-1]
     sys.exit(0)
 if sys.argv[1:] == ["deferred-linq"]:
-    first = existing + [(optional, b" \r"), (b"Linq API token", b"\r")] + reuse
+    first = existing + reuse + [(optional, b" \r"), (b"Linq API token", b"\r")]
     for visit in [first, []]:
         _, result = wizard(visit + [later], exit_code=0)
         assert b"Settings saved" in result and b"did not start" in result
@@ -504,7 +518,7 @@ if sys.argv[1:] == ["partial"]:
             pass
         return down * 2 + b"\r"
 
-    _, partial = wizard(existing + [skip, *reuse, (finish, occupy_workspace)],
+    _, partial = wizard(existing + [*reuse, skip, (finish, occupy_workspace)],
                         env=dict(os.environ, JOBBER_WORKDIR=workspace))
     assert b"Settings saved" in partial and b"Cannot create the workspace" in partial, partial[-420:]
     assert partial.count(b"JOBBER_HOME=") == 1 and b" --json" not in partial
@@ -514,11 +528,11 @@ if sys.argv[1:] == ["partial"]:
     sys.exit(0)
 
 intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
-external = [(b"Memory service", b"\r" if intel else down + b"\r"), (b"Hindsight API URL", b"\r")]
+external = [(b"Memory service", mark if intel else down + mark), (b"Hindsight API URL", b"\r")]
 if sys.argv[1:] == ["resume"]:
     owner = os.environ["HOME"]
     private = dict(os.environ, JOBBER_HOME=os.path.join(owner, "owner's private folder"))
-    _, saved = wizard(offer + direct + [skip, *search_key, *external, later], env=private,
+    _, saved = wizard(offer + direct + [*external, *search_key, skip, later], env=private,
                       command=["bash", "setup.sh"], exit_code=0)
     assert b"Settings saved" in saved and b"did not start" in saved
     assert saved.strip().endswith(b" setup") and b" --apply --install" not in saved
@@ -571,22 +585,22 @@ if sys.argv[1:] == ["withdraw"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["memory"]:
-    _, unchanged = wizard([(b"Finish later", down * 2 + b"\r")], exit_code=0)
-    assert b"Use this model and start Jobber" in unchanged and b"Save and finish later" not in unchanged
-    for evidence in [b"New heartbeat every four hours in ", b"quiet checks", b"prompts", b"agent-data"]:
-        assert evidence in unchanged, evidence
-    assert b"plaintext" not in unchanged and b"Chat           " not in unchanged
-    _, result = wizard([(b"Change memory model", down + b"\r"), (b"Back to memory", down + b"\r"),
-        (b"Exact model ID", b"gpt-4.1-mini\r"), later], exit_code=0)
-    assert b"Checking agent-data access" not in result
-    assert b"openai / gpt-4.1-mini" in result and b"Building Jobber" not in result
-    assert b"Settings saved" in result
+    _, result = wizard([*search_key, skip, change, (b"Change memory model", down * 5 + b"\r"),
+        (b"Back to memory", down + mark), (b"Exact model ID", b"gpt-4.1-mini\r"), later], exit_code=0, step_timeout=45)
+    assert result.count(b"Checking agent-data access") == 1
+    for item in [b"Hindsight installed", b"(Hindsight default)", b"agent-data", optional, finish]:
+        assert item in result, item
+    assert result.index(b"(Hindsight default)") < result.index(b"agent-data") < result.index(optional)
+    assert b"Use this model and start" not in result and b"gpt-4.1-mini" in result
+    assert b"Settings saved" in result and b"Building Jobber" not in result
+    _, again = wizard([cancel])
+    assert optional not in again and b"Checking agent-data" not in again
     sys.exit(0)
 
 if sys.argv[1:] == ["custom"]:
-    _, result = wizard([(provider, b"1\r"), exact[2],
-        (b"Use your existing OpenAI API key?", b"\r"), skip,
-        (b"agent-data API key", typed), cancel])
+    _, result = wizard([(provider, mark), enter_id[1],
+        (b"Use your existing OpenAI API key?", b"\r"),
+        (b"agent-data API key", typed), skip, cancel])
     assert b"OPENAI_BASE_URL" in result and b"AGENT_DATA_BASE_URL" in result
     assert b"platform.openai.com" not in result and b"agent-data.motie.dev" not in result
     assert b"Checking agent-data access" not in result and b"Access remains unchecked" in result
@@ -595,30 +609,33 @@ if sys.argv[1:] == ["custom"]:
 # Enter alone never chooses a vendor. Search only after the owner asks for models.
 first = cancel_at([(provider, b"\x1b")])
 assert b"Linq" not in first and b"PostgreSQL" not in first
-cancel_at([(provider, b"\r"), (b"Choose a number", b"7\r"), (b"Provider for exact ID", up + b"\r"), (provider, b"\x1b")])
+cancel_at([(provider, mark), (b"OpenAI API key", typed), (b"Back to providers", up + mark), (provider, b"\x1b")])
 cancel_at([(b"Which features", b"\x1b")], "--", "--software-only")
 for number, label in [(1, b"OpenAI"), (2, b"Anthropic"), (5, b"Google Gemini"), (6, b"OpenRouter")]:
-    model = cancel_at([(provider, str(number).encode() + b"\r"), (label + b" API key", b"\x1b")])
+    model = cancel_at([(provider, down * (number - 1) + mark), (label + b" API key", b"\x1b")])
     assert b"Back to providers" not in model
-assert b"ChatGPT" in first and b"sign in" in first and b"Enter exact model ID" in first
+assert b"ChatGPT" in first and b"sign in" in first and b"Enter a model ID" not in first
+if not intel:
+    local = cancel_at(direct + [(b"Save and finish later", b"\x1b")])
+    assert b"Hindsight" in local and b"CPU" in local and b"hindsight-api==" in local
+    assert optional not in local and b"agent-data API key" not in local
+    assert b"separate permission" not in local
+memory = direct + external
+search = cancel_at(memory + [(b"agent-data API key", b"\x1b")])
+assert b"https://agent-data.motie.dev/settings/account#api-key" in search
+assert b"find current job openings" in search
+service = memory + search_key
 for columns in ("60", "80"):
-    connections = cancel_at(direct + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
+    connections = cancel_at(service + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
     assert checked not in connections and b"Terminal" not in connections
     assert connections.count(b"Space to select") == 1 and b"Space: select" not in connections
     for name in [b"iMessage, RCS or SMS via Linq", b"Telegram", b"OpenClaw, Hermes", b"Agent2Agent"]:
         assert name in connections
-search = cancel_at(direct + [skip, (b"agent-data API key", b"\x1b")])
-assert b"https://agent-data.motie.dev/settings/account#api-key" in search
-service = direct + [skip, *search_key]
-memory = external if intel else [(b"Memory service", b"\r")]
-common = service + memory
+common = service + [skip]
 review = cancel_at(common + [cancel])
 assert b"openai / gpt-4.1" in review and b"plaintext" in review
-if intel:
-    assert b"External Hindsight" in review and b"pg0-embedded==" in review
-    assert b"hindsight-api==" not in review
-else:
-    assert b"Local Hindsight" in review and b"CPU" in review
+assert b"External Hindsight" in review and b"pg0-embedded==" in review
+assert b"hindsight-api==" not in review
 for evidence in [b"Software to install", b"Review or change settings", b"View technical details"]:
     assert evidence in review, evidence
 for detail in [b"Linq", b"adapter constructed", b"catalog entries", b"shared owner password", b"context tokens"]:
@@ -630,54 +647,50 @@ details = cancel_at(common + [(finish, down * 3 + b"\r"), (b"Back to review", b"
 assert b"Checkout build inspection" in details and b"Credentials" in details
 
 # External addresses and custom account settings must stay private.
-review = cancel_at(service + [external[0], (b"Hindsight API URL", b"http://127.0.0.1:8888/private-path\r"), cancel])
+review = cancel_at(direct + [external[0], (b"Hindsight API URL", b"http://127.0.0.1:8888/private-path\r"), *search_key, skip, cancel])
 assert b"External Hindsight" in review and b"hindsight-api==" not in review
 assert b"pg0-embedded==" in review and b"HINDSIGHT_API_URL" in review
 preconfigured = dict(os.environ, HINDSIGHT_API_URL="http://localhost:8888/private-path")
-_, review = wizard(service + [(b"Memory service", b"\r"), (finish, b"\r"), (b"Approve these destinations", b"\x1b")], env=preconfigured)
+_, review = wizard(direct + [(b"Memory service", mark), *search_key, skip, (finish, b"\r"), (b"Approve these destinations", b"\x1b")], env=preconfigured)
 assert b"External Hindsight" in review and b"http://localhost:8888" in review
 assert b"HINDSIGHT_API_URL" in review and b"HINDSIGHT_API_KEY" not in review
 cloud = dict(os.environ, HINDSIGHT_API_URL="https://api.hindsight.vectorize.io")
-cancel_at(service + [(b"Memory service", b"\r"), (b"HINDSIGHT_API_KEY", b"\x1b")], env=cloud)
+cancel_at(direct + [(b"Memory service", mark), (b"HINDSIGHT_API_KEY", b"\x1b")], env=cloud)
 blocked = dict(os.environ, JOBBER_HINDSIGHT_PYTHON=os.path.join(os.environ["HOME"], "missing", "python"))
-review = cancel_at(common + [(finish, b"\r"), (b"Change memory service", b"\x1b")], env=blocked)
-assert b"Change memory service" in review and b"Save and finish later" not in review
-gateway = [exact[0], (b"Provider for exact ID", down * 2 + b"\r"), (b"Exact model ID", b"openai/gpt-4.1\r"),
-           (b"Vercel AI Gateway API key", typed), skip, *search_key, (b"Memory service", b"\r")]
-if intel:
-    review = cancel_at(gateway + [(b"Hindsight API URL", b"\r"), cancel])
-    assert b"gateway / openai/gpt-4.1" in review and b"External Hindsight" in review
-else:
-    _, review = wizard(gateway + [cancel])
-    assert b"gateway / openai/gpt-4.1" in review and b"public Gateway catalog" in review
+_, review = wizard(direct + [external[0], external[1]], env=blocked)
+assert b"JOBBER_HINDSIGHT_PYTHON" in review and b"Checking agent-data access" not in review
+gateway = [(provider, down * 2 + mark), (b"Enter a model ID", down + mark), (b"Exact model ID", b"openai/gpt-4.1\r"),
+           (b"Vercel AI Gateway API key", typed), (b"Memory service", b"\x1b")]
+review = cancel_at(gateway)
+if not intel:
+    assert b"public Gateway catalog" in review
 custom = dict(os.environ, OPENAI_BASE_URL="http://localhost:11434/v1")
-review = cancel_at([(provider, b"1\r"), exact[2], skip, *search_key, *memory,
-                    (finish, b"\r"), (b"Change memory service", b"\x1b")], env=custom)
-assert b"localhost:11434" not in review and b"Save and finish later" not in review
+_, review = wizard([(provider, mark), enter_id[1], (b"Memory service", b"\x1b")], env=custom)
+assert b"localhost:11434" not in review and b"Public discovery is disabled" in review
 pinned = dict(os.environ, JOBBER_TIMEZONE="America/Chicago", JOBBER_HINDSIGHT_MODE="external")
-review = cancel_at(service + [change, (b"Change connections", b"\x1b")], env=pinned)
+review = cancel_at(direct + [*search_key, skip, change, (b"Change connections", b"\x1b")], env=pinned)
 assert b"America/Chicago" in review and b"JOBBER_TIMEZONE" in review and b"Change time zone" not in review
 assert b"JOBBER_HINDSIGHT_MODE" in review
 
 os.environ["JOBBER_HINDSIGHT_MODE"] = "external"
-bot_only = direct + [(optional, down + b" \r")]
+bot_only = direct + search_key + [(optional, down + b" \r")]
 mode = cancel_at(bot_only + [(b"Set up later", b"\x1b")])
 assert "● On this computer (recommended)".encode() in mode
 assert b"Through an existing HTTPS webhook" in mode
 bot = [(b"How would you like to receive messages?", b"\r"), (b"Telegram bot token", typed),
        (b"Enter a different bot token", down + b"\r")]
-phone = cancel_at(bot_only + bot + search_key + [cancel])
+phone = cancel_at(bot_only + bot + [cancel])
 assert b"Connection     telegram" in phone
-line = direct + [(optional, b" \r"), (b"Linq API token", b"\r"), *search_key, change,
+line = direct + [*search_key, (optional, b" \r"), (b"Linq API token", b"\r"), change,
                  (b"Choose additional software for Linq", down * 4 + b"\r"), (b"Which features", b" " + down + b" \r")]
 software = cancel_at(line + [cancel])
 assert b"Linq CLI" in software
 without = cancel_at(line + channels + [(optional, b" \r"), cancel])
 assert b"Linq CLI" not in without and b"Connection     linq" not in without
-accounts = cancel_at(service + channels + [
+accounts = cancel_at(direct + search_key + [skip] + channels + [
     (optional, down * 2 + b" " + down * 2 + b" \r"),
     (b"Name a connection for", down * 2 + b"\r"), (b"Short name", b"work\r"), (b"mcp:work", b"\x1b")])
 assert checked + b"mcp:work" in accounts and checked + b"AI assistant via MCP" in accounts
 assert checked + b"Terminal" not in accounts
-review = cancel_at(bot_only + bot + search_key + channels + [(optional, down + b" \r"), cancel])
+review = cancel_at(bot_only + bot + channels + [(optional, down + b" \r"), cancel])
 assert b"Connection     telegram" not in review

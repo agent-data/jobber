@@ -78,20 +78,24 @@ export function modelLists() {
 
 // One public inventory and one provider-ID map. A successful empty list,
 // denied account or stale list cannot supply an automatic default.
-export async function findGatewayDefault(lists, memory) {
+export async function findGatewayDefault(lists, memory, explain = () => {}) {
   const target = { provider: 'gateway', credential: providers.gateway.key, scope: 'public' };
   const account = lists.get({ ...target, scope: 'account' });
-  if (account?.error || (account && !account.inventory.models.length)) return;
+  if (account?.error) return explain('Gateway could not check your account. Try again or choose a model.');
+  if (account && !account.inventory.models.length) return explain('Your Gateway account listed no models.');
   let entry = lists.get(target);
   if (!entry || entry.error?.temporary) entry = await lists.refresh(target, () => discoverModels('gateway'));
-  if (entry.error || !entry.inventory.models.length) return;
+  if (entry.error) return explain('The public Gateway catalog is unavailable. Try again or choose a model.');
+  if (!entry.inventory.models.length) return explain('The public Gateway catalog returned no models.');
   try {
     const match = await gatewayDefault(memory.defaultModel, entry.inventory);
-    if (!match || (match.maxOutput && match.maxOutput < memory.maxCompletion)) return;
-    if (account && !languageModels(account.inventory, 'memory').some(row => row.id === match.id)) return;
+    if (!match || (match.maxOutput && match.maxOutput < memory.maxCompletion))
+      return explain('No unique, compatible Gateway model matched the Hindsight default.');
+    if (account && !languageModels(account.inventory, 'memory').some(row => row.id === match.id))
+      return explain('Your Gateway account did not list the Hindsight default.');
     return match.id;
   } catch {
-    return;
+    explain('The Gateway model mapping is unavailable. Try again or choose a model.');
   }
 }
 

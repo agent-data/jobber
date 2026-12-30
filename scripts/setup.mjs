@@ -34,6 +34,12 @@ function recordedState() {
   return runtimeRecord()?.state ?? 'stopped';
 }
 
+// A saved model can precede both the search key and the optional checklist.
+// Never infer an answer from the legacy terminal connection projection.
+function needsChecklist(saved, record) {
+  return saved.connections === undefined && !saved.setupChannel && !saved.linq && !record;
+}
+
 async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const saved = readSettingsFile();
   const proposed = connectionChanges(saved, options);
@@ -88,7 +94,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     throw new Error(login.reason + ' ' + login.next);
   const heartbeat = record?.dailyWakeUp;
   const lastHeartbeat = heartbeat && { status: heartbeat.status, timing: heartbeat.schedule?.expression, source: 'last startup' };
-  const result = { ...overview, login, previousLaunch: Boolean(record), lastHeartbeat, repairs, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
+  const checklistPending = needsChecklist(saved, record);
+  const result = { ...overview, login, checklistPending, previousLaunch: Boolean(record), lastHeartbeat, repairs, enrollment, phones, removing, manualInputs, repairing: options.repair ?? [], status: 'needs-input',
     channel, runtime, nextAction: 'input', runtimeSource: 'local record only', missing, services, memory, timezone: values.scheduling.timezone,
     ...plan, ...setupGuidance(values, services, plan.downloads), next: 'Choose ' + missing.map(name => '--' + name).join(', ') + '.' };
   if (!main) {
@@ -152,7 +159,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (priority.length) notices.push(`Priority requested for ${priority.join(', ')}. Availability and charges depend on the connection.`);
   if (quickSource === 'JOBBER_QUICK_MODEL' && models.quick)
     notices.push('JOBBER_QUICK_MODEL overrides quick review and uses the direct OpenAI connection. Check billing with that provider.');
-  keys.add('AGENT_DATA_API_KEY');
+  if (!options.memoryOnly) keys.add('AGENT_DATA_API_KEY');
   if (privateInputs.source('HINDSIGHT_API_KEY') === 'entered' && memoryBinding.address !== values.hindsight.url)
     privateInputs.discard(['HINDSIGHT_API_KEY']);
   const accessKey = memoryKey(values.hindsight.url);
@@ -176,9 +183,11 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     for (const name of destination.credentials) keys.add(name);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
-  const searchIssue = directKeyIssue('AGENT_DATA_API_KEY');
-  if (searchIssue) throw new Error(searchIssue);
-  if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
+  if (!options.memoryOnly) {
+    const searchIssue = directKeyIssue('AGENT_DATA_API_KEY');
+    if (searchIssue) throw new Error(searchIssue);
+    if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
+  }
   for (const direct of ['openai', 'anthropic']) {
     const key = providerKeys[direct];
     const issue = directKeyIssue(key);
@@ -223,7 +232,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (!missing.length && !services.issue) {
     result.nextAction = runtime !== 'stopped' ? 'review'
       : plan.downloads.length ? (services.managed && !memory.model ? 'install' : 'install-start')
-      : services.managed && saved.models?.main && !saved.hindsight?.model ? 'memory-model' : 'start';
+      : options.json && services.managed && saved.models?.main && !saved.hindsight?.model ? 'memory-model' : 'start';
   }
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
@@ -252,6 +261,8 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   const blocked = confirmation(review, options['accept-endpoints']);
   if (blocked) return blocked;
   const active = review.runtime !== 'stopped';
+  if (options.memoryOnly && (active || !review.checklistPending))
+    return { ...review, status: 'needs-confirmation', next: 'The installation changed. Reopen setup to review it.' };
   if (review.nextAction === 'review' || options.restart !== review.restart ||
       options.approved && !sameApproval(options.approved, review))
     return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
@@ -384,7 +395,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
   }
   // Re-read the saved state so an interrupted install never needs to replay
   // a removal or a completed registration.
-  const remaining = options.feature ? { feature: options.feature } : {};
+  const remaining = options.memoryOnly ? { memoryOnly: true } : options.feature ? { feature: options.feature } : {};
   review = accountStatus(await inspect(remaining, privateInputs));
   if (review.downloads.length) {
     const resume = resumeInstallation(review.endpoints, options.feature);
@@ -420,6 +431,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     const pending = await checkMemorySignIn(review, settings().values.hindsight);
     if (pending) return pending;
   }
+  if (options.memoryOnly) return { ...review, status: 'memory-ready' };
   if (!options.json && review.nextAction === 'memory-model' && !options['memory-model'])
     return { ...review, status: 'memory-model' };
   return { ...review, status: 'prepared', next: startInstructions(review) };
@@ -463,11 +475,11 @@ export async function runSetup(operation, values, completed) {
     console.log('Setup preserves existing files. No services or model calls were started.');
     return;
   }
-  const start = async (approve, prepared) => {
+  const start = async (approve, prepared, progress) => {
     const review = prepared ?? await inspect({}, privateInputs, { reviewSoftware: false });
     const confirmed = approve ? await approve(review) : values['accept-endpoints'];
     if (approve && !confirmed) return;
-    return confirmation(review, confirmed) ?? startPrepared(review, completed, privateInputs, { interactive: Boolean(approve) });
+    return confirmation(review, confirmed) ?? startPrepared(review, completed, privateInputs, { interactive: Boolean(approve), ...progress });
   };
   if (operation === 'pair') {
     const { pairTelegram } = await import('./telegram-pair.mjs');
@@ -486,7 +498,8 @@ export async function runSetup(operation, values, completed) {
   }
   if (operation === 'wizard') {
     const { wizard } = await import('./setup-wizard.mjs');
-    return wizard({ inputs: privateInputs, runtime: recordedState(), check: () => runningSetup(),
+    const record = runtimeRecord();
+    return wizard({ inputs: privateInputs, runtime: record?.state ?? 'stopped', needsChecklist: saved => needsChecklist(saved, record), check: () => runningSetup(),
       review: options => inspect(options, privateInputs),
       prepare: (options, approveInstall, askMemory) => prepare(options, privateInputs, completed, approveInstall, askMemory), start });
   }

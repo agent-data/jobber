@@ -1,3 +1,4 @@
+import { choiceList } from './choice-list.mjs';
 import { accountKey } from './setup-account.mjs';
 import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
@@ -185,8 +186,7 @@ function showDecision(view, edits, lists, sharedProvider) {
   }
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
-  if (memory.chatgpt) say('Hindsight requires separate ChatGPT sign-in and plan permission.');
-  if (nextAction !== 'memory-model') say('Chat           ' + models.main.provider + ' / ' + models.main.model);
+  say('Chat           ' + models.main.provider + ' / ' + models.main.model);
   say('Memory         ' + (services.managed
     ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memory.model : '')
       : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memory.model : '')
@@ -216,7 +216,7 @@ function showDecision(view, edits, lists, sharedProvider) {
   say('Models receive prompts, tool context and job evidence.');
   say('Search criteria go to agent-data.');
   say('Startup resumes work and deliveries. Even quiet checks can cost money.');
-  return nextAction === 'memory-model' ? 'Memory model' : 'Save and start';
+  return 'Save and start';
 }
 
 function unfinished(result) {
@@ -279,11 +279,10 @@ async function finishRunning(result, check, selected, firstStart = false) {
     : 'Setup saved. Chat closed unexpectedly. If you received a session ID, use its resume command.\n' + fresh };
 }
 
-export async function wizard({ inputs, runtime, check, review, prepare, start }) {
+export async function wizard({ inputs, runtime, needsChecklist, check, review, prepare, start }) {
   let saved = readSettingsFile();
   const deferredPhones = new Set();
-  const fresh = !saved.models?.main && saved.connections === undefined && !saved.setupChannel && !saved.linq;
-  const edits = { connectionSource: saved, deferredPhones, channel: fresh ? ['terminal'] : [] };
+  const edits = { connectionSource: saved, deferredPhones, channel: [] };
   let main = saved.models?.main;
   let explainedKeys = false;
   let prepared = false;
@@ -434,36 +433,49 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     }
   }
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
-  async function memory() {
+  async function memory(initialSetup = false) {
     const configured = process.env.HINDSIGHT_API_LLM_PROVIDER ?? saved.hindsight?.provider;
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
     const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
     const current = generationProvider();
-    const label = current === 'chatgpt' ? 'ChatGPT (separate sign-in and plan permission)' :
-      current && (providers[memoryConnection(current).route]?.name ?? current);
-    // Inspect the host without applying local bind rules to an external URL.
-    // The chosen mode still passes ordinary settings validation on review.
+    const label = current && (providers[memoryConnection(current).route]?.name ?? current);
     const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
-    const problem = mode !== 'external' && (externalAddress
-      ? 'To run Hindsight locally, change or unset HINDSIGHT_API_URL in your shell or private .env.'
-      : servicePlan({ ...previewSettings(candidate).values.hindsight, mode: 'managed' }).memoryIssue);
-    if (problem) say(problem);
-    if (problem && mode === 'managed') {
-      say('Change JOBBER_HINDSIGHT_MODE at its source to use an existing service.');
-      return;
-    }
+    const plan = mode !== 'external' && !externalAddress &&
+      servicePlan({ ...previewSettings(candidate).values.hindsight, mode: 'managed' });
+    const problem = externalAddress ? 'Change or unset HINDSIGHT_API_URL to run Hindsight locally.' : plan?.memoryIssue;
     const local = mode !== 'external' && !problem;
-    // A compatible first install can use the same provider. Resolve the
-    // installed Hindsight default before startup. See docs/managed-memory.md.
-    if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
-    if (current && memoryConnection(current).credential === 'HINDSIGHT_API_LLM_API_KEY')
-      say('Memory uses its own generation key. Check the memory provider separately.');
-    say('Hindsight stores memories and job evidence. Even with local CPU retrieval, generation can send data to a provider and cost money.');
-    const service = await choose('Memory service', [
-      ...(local ? [['managed', label ? 'Run Hindsight locally with ' + label + ' for generation' : 'Run Hindsight locally and choose a generation provider']] : []),
-      ...(mode === 'managed' ? [] : [['external', 'Use my existing Hindsight service']]),
-      ...(local && current && !(independent && configured) && !process.env.HINDSIGHT_API_LLM_PROVIDER ? [['change', 'Run locally with another generation provider']] : []),
-    ], local ? initial : 'external');
+    const needsInstall = local && plan.install.length > 0;
+    const changeable = local && !(independent && configured) && !process.env.HINDSIGHT_API_LLM_PROVIDER;
+    say('\nMemory\n\nJobber uses Hindsight to remember your preferences and past searches.');
+    if (problem && mode !== 'external') say(problem);
+    if (problem && mode === 'managed') throw new Error('Change JOBBER_HINDSIGHT_MODE to use an existing service.');
+    if (local) {
+      if (needsInstall) {
+        say('Local installation needs several GB of disk space. Retrieval uses CPU by default.');
+        say('Software to install  ' + plan.install.join(', '));
+      }
+      if (current) {
+        const dedicated = memoryConnection(current).credential === 'HINDSIGHT_API_LLM_API_KEY';
+        say('Local memory sends conversation details and job evidence to ' + label +
+          (dedicated ? ' using its own key.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
+        if (current === 'chatgpt' && needsInstall) say('Hindsight needs its own permission to use your ChatGPT plan.');
+        if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
+      }
+    }
+    const localLabel = !current ? 'Choose a local memory provider' : initialSetup && needsInstall
+      ? 'Save settings and install Hindsight locally' : 'Use local Hindsight' + (label ? ' with ' + label : '');
+    let service;
+    for (;;) {
+      service = await ask(choiceList('Memory service', [
+        ...(local ? [['managed', localLabel]] : []),
+        ...(mode === 'managed' ? [] : [['external', 'Use an existing Hindsight service']]),
+        ...(current && changeable ? [['change', 'Change memory settings']] : []),
+        ...(local ? [['details', 'View installation details']] : []),
+        ...(local && initialSetup && current ? [['defer', 'Save and finish later']] : []),
+      ], { output, focus: local ? initial : 'external' }));
+      if (service !== 'details') break;
+      for (const line of plan.guidance) say(line);
+    }
     if (service === 'external') {
       edits.memory = 'external';
       delete edits['memory-model'];
@@ -485,11 +497,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     }
     // An uncommitted suggestion follows chat. Saved and deliberate choices
     // stay independent, including after a later change to the chat account.
-    if (current && service === 'managed') {
+    if (current && (service === 'managed' || service === 'defer')) {
       edits.memory = 'managed';
       delete edits['memory-url'];
       resolveGateway = current === 'gateway';
-      return;
+      return service;
     }
     const choices = Object.entries(providers).filter(([id]) => !(independent && id === 'gateway'))
       .map(([id, route]) => [memoryProvider(id), route.name + (id === 'chatgpt' ? ' (separate sign-in and plan permission)'
@@ -497,9 +509,8 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (current && !choices.some(([name]) => name === current)) choices.push([current, current + ' (configured)']);
     choices.push(['other', 'Enter another Hindsight provider name']);
     if (!current) choices.push(['back', 'Back to memory services']);
-    let provider = current ? await choose('Provider for memory generation', choices, current)
-      : await ask(chooseProvider('Provider for memory generation', choices, { output }));
-    if (provider === 'back') return memory();
+    let provider = await ask(chooseProvider('Provider for memory generation', choices, { output, focus: current }));
+    if (provider === 'back') return memory(initialSetup);
     edits.memory = 'managed';
     delete edits['memory-url'];
     if (provider === 'other') provider = (await ask(text({ output, message: 'Exact Hindsight provider name',
@@ -509,6 +520,85 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     if (provider !== current) delete edits['memory-model'];
     if (provider === configured) delete edits['memory-provider'];
     else edits['memory-provider'] = provider;
+    if (initialSetup) return memory(true);
+  }
+  async function changeMemoryModel(view) {
+    const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
+    const picked = await pickModelChoice(undefined, { lists, beforeList: key, memory: view.memory,
+      memoryList: signal => memoryPlanModels(hindsight.python, signal,
+        () => checkMemorySignIn(view, hindsight, { interactive: true, standalone: true, draft: true })) });
+    if (picked) {
+      suggested = false;
+      edits['memory-model'] = picked.choice.model;
+      if (!edits['memory-provider'] && !saved.hindsight?.provider) edits['memory-provider'] = view.memory.provider;
+    }
+    return Boolean(picked);
+  }
+
+  async function collectMemoryKey(memory, credentials) {
+    say('Hindsight needs a key for ' + memory.provider + ' / ' + memory.model + '.');
+    say(credentialHelp[memory.credential] ?? 'Use the API key for your memory provider.');
+    say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
+    return credentials.collect(memory.credential);
+  }
+
+  // Save before downloading. The shared writer preserves the absence of
+  // an answer to later questions. See docs/managed-memory.md.
+  async function initialMemory(change = false) {
+    let choice;
+    if ((change || !saved.models?.main) && process.env.JOBBER_HINDSIGHT_MODE !== 'external') choice = await memory(true);
+    await bindMemoryDraft();
+    const inspect = () => review({ ...edits, memoryOnly: true });
+    let view = await inspect();
+    if (!view.checklistPending) return;
+    if (view.services.managed && view.downloads.length && !choice) {
+      choice = await memory(true);
+      await bindMemoryDraft();
+      view = await inspect();
+    }
+    if (view.services.issue || view.manualInputs.length) return paused(view.services.issue ?? view.next, 'incomplete');
+    for (const missing of view.missing) if (Object.hasOwn(view.credentials, missing)) await key(missing);
+    if (view.missing.some(name => Object.hasOwn(view.credentials, name))) view = await inspect();
+    if (view.services.managed && (view.downloads.length || choice === 'defer')) {
+      const { channel, ...confirmed } = edits;
+      const result = await prepare({ ...confirmed, memoryOnly: true, approved: view,
+        defer: choice === 'defer', 'accept-endpoints': true },
+        current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
+      if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
+      if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
+      if (!['memory-ready', 'memory-model'].includes(result.status)) return unfinished(result);
+      prepared = true;
+      saved = readSettingsFile();
+      for (const name of Object.keys(edits)) delete edits[name];
+      Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
+      view = result;
+    }
+    if (!view.services.managed) {
+      say('✓ Existing Hindsight service · Its operator manages memory generation.');
+      return;
+    }
+    say('✓ Hindsight installed');
+    if (view.memory.defaultModel) {
+      resolveGateway = false;
+      const model = await findGatewayDefault(lists, view.memory, line => { say(line); });
+      if (model) edits['memory-model'] = model;
+      else {
+        if (!await changeMemoryModel(view)) throw cancel;
+      }
+      view = await inspect();
+    }
+    if (view.memory.model) {
+      const explicit = saved.hindsight?.model || process.env.HINDSIGHT_API_LLM_MODEL || !suggested;
+      say('  Memory model   ' + view.memory.model + (explicit ? '' : ' (Hindsight default)'));
+      if (!explicit && !edits['memory-model']) edits['memory-model'] = view.memory.model;
+    }
+    if (view.memory.chatgpt) {
+      const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
+      const pending = await checkMemorySignIn(view, hindsight, { interactive: true, draft: !prepared,
+        changeable: !process.env.JOBBER_HINDSIGHT_MODE || !process.env.HINDSIGHT_API_LLM_PROVIDER });
+      if (pending?.status === 'change') return initialMemory(true);
+      if (pending) return paused(pending.next, pending.status);
+    }
   }
   try {
     if (runtime !== 'stopped') {
@@ -518,17 +608,15 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
     }
     if (!main) await pickModel();
     if (!saved.scheduling?.timezone && !process.env.JOBBER_TIMEZONE && !defaults().scheduling.timezone) await timeZone();
-    if (fresh) {
-      await pickChannel(true);
+    const initial = needsChecklist(saved);
+    if (initial) {
+      const pending = await initialMemory();
+      if (pending) return pending;
+      await key('AGENT_DATA_API_KEY');
     }
-    let firstVisit = fresh;
+    let checklist = initial;
     let afterInstall;
     for (;;) {
-      if (firstVisit) {
-        await key('AGENT_DATA_API_KEY');
-        if (!process.env.JOBBER_HINDSIGHT_MODE) await memory();
-        firstVisit = false;
-      }
       await bindMemoryDraft();
       let view = afterInstall ?? await review(edits);
       afterInstall = undefined;
@@ -550,16 +638,27 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
       if (view.memory.defaultModel && resolveGateway) {
         resolveGateway = false;
         say('Looking up the installed default in Gateway…');
-        const model = await findGatewayDefault(lists, view.memory);
+        const model = await findGatewayDefault(lists, view.memory, line => { say(line); });
         if (model) {
           edits['memory-model'] = model;
           continue;
         }
-        say('Couldn’t confirm one suitable Gateway match. Choose a memory model.');
       }
       const canSave = !view.services.issue && !view.missing.length;
-      if (canSave && view.login.supported && view.login.selected === undefined && !view.previousLaunch) {
-        await loginChoice();
+      const askLogin = view.login.supported && view.login.selected === undefined && !view.previousLaunch;
+      if (canSave && (checklist || askLogin)) {
+        say('\nStartup preferences\n');
+        say(lastHeartbeat(view));
+        say('The heartbeat checks for useful work and can use your model even when there’s no update. Ask Jobber to change or pause it.');
+        if (askLogin) {
+          await loginChoice();
+          if (!checklist) continue;
+        } else if (!view.login.supported) say(view.login.reason + ' ' + view.login.next);
+      }
+      if (checklist && canSave) {
+        checklist = false;
+        edits.channel = ['terminal'];
+        await pickChannel(true);
         continue;
       }
       const old = saved.models?.main?.provider;
@@ -578,23 +677,16 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
           say('Listed output limit ' + capacity + ' may be below Hindsight’s ' + maxCompletion + ' token request. You can change the memory model.');
       }
       if ((view.missing.length || view.nextAction === 'review') && view.next !== view.services.issue) say(view.next);
-      const memoryStep = view.nextAction === 'memory-model';
-      // A post-install pause is read-only until an answer changes. Saving the
-      // draft also records the memory model shown on this screen.
-      const changed = Object.keys(edits).some(name => !['connectionSource', 'channel', 'deferredPhones'].includes(name))
-        || edits.channel.length || Object.values(view.credentials).includes('entered');
       const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
         save: 'Save settings', 'restart-jobber': 'Save and restart Jobber', 'restart-hindsight': 'Save and restart Hindsight',
-        start: 'Save and start Jobber', 'memory-model': 'Use this model and start Jobber' }[view.nextAction];
+        start: 'Save and start Jobber' }[view.nextAction];
       let action = await choose(heading, [
         ...(canSave && label ? [['apply', label]] : []),
         ...(share ? [['share', 'Use ' + providers[main.provider].name + ' for memory too' +
           (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
-        ...(memoryStep && !process.env.HINDSIGHT_API_LLM_MODEL ? [['memory-model', 'Change memory model']] : []),
-        ...(memoryStep ? [changed ? ['defer', 'Save and finish later'] : ['later', 'Finish later']] : []),
         ['change', 'Review or change settings'],
-        ...(canSave && label && !memoryStep && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
+        ...(canSave && label && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
       if (action === 'lookup') resolveGateway = true;
@@ -628,17 +720,7 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         ['notifications', 'Heartbeat and notification preferences'], ['back', 'Back to review'],
       ]);
       }
-      if (action === 'memory-model') {
-        const { hindsight } = previewSettings(saved).values;
-        const picked = await pickModelChoice(undefined, { lists, beforeList: key, memory: view.memory,
-          memoryList: signal => memoryPlanModels(hindsight.python, signal,
-            () => checkMemorySignIn(view, hindsight, { interactive: true, standalone: true, draft: true })) });
-        if (picked) {
-          suggested = false;
-          edits['memory-model'] = picked.choice.model;
-          if (!edits['memory-provider'] && !saved.hindsight?.provider) edits['memory-provider'] = view.memory.provider;
-        }
-      }
+      if (action === 'memory-model') await changeMemoryModel(view);
       if (action === 'terminal-updates') {
         const enabled = await ask(confirm({ output, initialValue: view.terminalUpdates,
           message: 'Allow updates in authenticated terminal chats? This affects all active sessions.' }));
@@ -681,18 +763,12 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         const name = await choose('Which value do you want to replace?', [...options.map(name => [name, name]), ['', 'Back to review']]);
         if (name) await key(name, true);
       }
-      if (action === 'later') return paused('Settings saved. Memory setup paused.', 'deferred');
       if (!['apply', 'defer'].includes(action)) continue;
       if (view.endpoints.length && !await confirmEndpoints(view)) continue;
       // A changed requirement is a new decision. Reuse the displayed approval
       // for any remaining subset. prepareEnvironment checks again after uv/Python.
       const allowed = current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current);
-      const result = await prepare({ ...edits, approved: view, restart: view.restart, defer: action === 'defer', 'accept-endpoints': true }, allowed, async (memory, credentials) => {
-        say('Hindsight needs a key for ' + memory.provider + ' / ' + memory.model + '.');
-        say(credentialHelp[memory.credential] ?? 'Use the API key for your memory provider.');
-        say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
-        return credentials.collect(memory.credential);
-      });
+      const result = await prepare({ ...edits, approved: view, restart: view.restart, defer: action === 'defer', 'accept-endpoints': true }, allowed, collectMemoryKey);
       if (view.runtime !== 'stopped' && !result.live) return result;
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
       if (result.live) return finishRunning(result, check);
@@ -739,11 +815,11 @@ export async function wizard({ inputs, runtime, check, review, prepare, start })
         .filter(item => !deferredPhones.has(item.id) &&
           (item.channel === 'mcp' || item.channel === 'a2a' || item.mode || item.listenerMode))
         .map(item => item.id));
-      return finishRunning(started, check, selected, fresh);
+      return finishRunning(started, check, selected, !result.previousLaunch);
     }
   } catch (error) {
     if (error !== cancel) throw error;
-    if (prepared) return paused('Setup cancelled.');
+    if (prepared) return paused('Setup cancelled. Earlier settings are saved.');
     return { status: 'cancelled', next: 'Setup cancelled. Changes not saved. Any sign-in or renewal is separate. Resume privately with\n' + ownerCommand(home) };
   }
 }

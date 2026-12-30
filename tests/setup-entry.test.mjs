@@ -40,6 +40,8 @@ function walkthrough(t, env, ...args) {
 
 test('the setup wizard handles provider choice, discovery, memory and connection edits', t => {
   const { home, env } = installation({ TERM: 'xterm-256color' });
+  walkthrough(t, env, 'provider');
+  walkthrough(t, env, 'models');
   walkthrough(t, env);
   assert.equal(existsSync(home), false);
 });
@@ -49,6 +51,7 @@ test('a separate memory account offers terminal key consent before and after ins
   if (!python) return t.skip('Requires Python with Hindsight installed');
   const { env } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python });
   walkthrough(t, env, 'memory-key');
+  walkthrough(t, { ...env, JOBBER_HOME: join(env.HOME, 'absent-grant') }, 'memory-plan');
 });
 
 test('saving a chat key cannot displace an independent memory account on return', t => {
@@ -453,7 +456,7 @@ test('the installed memory model can be deferred, changed and saved before launc
   const { env, home, setup } = installation({ TERM: 'xterm-256color' });
   walkthrough(t, env, 'first');
   const prepared = installation({ JOBBER_HOME: home, JOBBER_HINDSIGHT_PYTHON: python, TERM: env.TERM });
-  assert.equal(JSON.parse(prepared.setup('--json').stdout).nextAction, 'memory-model');
+  assert.deepEqual(JSON.parse(prepared.setup('--json').stdout).missing, ['AGENT_DATA_API_KEY']);
   walkthrough(t, prepared.env, 'memory');
   const resumed = JSON.parse(prepared.setup('--json').stdout);
   assert.equal(resumed.nextAction, 'start');

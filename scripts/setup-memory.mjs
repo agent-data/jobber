@@ -1,6 +1,6 @@
 import { command } from './setup-commands.mjs';
 import { isCancel } from '@clack/prompts';
-import { approve } from './setup-prompts.mjs';
+import { choiceList } from './choice-list.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
@@ -90,16 +90,22 @@ function status(python) {
   return { signedIn: null, planUsage: null };
 }
 
-export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false } = {}) {
+export async function checkMemorySignIn(review, hindsight, { interactive = false, standalone = false, draft = false, changeable = false } = {}) {
   if (!review.memory.chatgpt) return;
   let grant = status(hindsight.python);
   if (interactive && grant.signedIn !== null && !(grant.signedIn && grant.planUsage)) {
-    console.error(grant.signedIn ? 'Signed in. ChatGPT plan permission is missing.' : 'Hindsight needs a separate ChatGPT sign-in.');
+    console.error(grant.signedIn ? 'Signed in to Hindsight. ChatGPT plan permission is missing.'
+      : 'Hindsight needs separate permission to use your ChatGPT plan for memory.');
     console.error('Background memory generation can use your plan or credits. Manage usage at https://chatgpt.com/settings/usage');
-    const accepted = await approve('Continue with ChatGPT in your browser and allow Hindsight to use your plan?');
+    const accepted = await choiceList('Memory access', [
+      ['login', grant.signedIn ? 'Enable ChatGPT plan usage for Hindsight' : 'Sign in with ChatGPT'],
+      ...(changeable ? [['change', 'Change memory settings']] : []),
+      ['later', 'Finish later'],
+    ]);
+    if (accepted === 'change') return { status: 'change' };
     if (isCancel(accepted)) return { ...review, status: 'cancelled',
       next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
-    if (accepted) {
+    if (accepted === 'login') {
       console.error(draft ? 'This Hindsight sign-in survives cancellation. Your draft stays unsaved.'
         : 'Saved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
       // Send both native streams only to the owner's terminal, even with stdout redirected.
