@@ -88,7 +88,16 @@ remember_runtime() (
 
 # npm ci clears node_modules. Check the direct dependencies and maintained
 # Eve outputs before offering it. See docs/storage.md#installation.
-if [[ ! -d node_modules ]] || ! node scripts/setup-packages.mjs check; then
+packages=missing
+if [[ -d node_modules ]]; then
+  if node scripts/setup-packages.mjs check; then
+    packages=ready
+  elif [[ $? != 2 ]]; then
+    # Only an installed dependency failure can warrant replacement.
+    exit 1
+  fi
+fi
+if [[ $packages != ready ]]; then
   [[ -w . ]] || stop 'Use a writable Jobber checkout to install its packages.'
   [[ ! -L node_modules ]] || stop 'Check the linked node_modules. Setup leaves linked packages untouched.'
   if [[ -e node_modules ]]; then

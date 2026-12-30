@@ -36,7 +36,7 @@ bash setup.sh
 
 Check **Application**, **Personal data** and **Command**. You can change the download folder or skip adding the command. Type **1** and press Enter to install. Enter alone keeps the choices open. **Cancel** leaves your files unchanged.
 
-Setup asks separately before [installing missing tools or replacing packages](docs/storage.md#private-tools) and before [editing shell files](docs/terminal.md#return-from-any-folder). Keep the full command it prints if `jobber` is unavailable. Use it in place of `jobber` below. If setup verifies the base packages and Eve patch, an [npm install-script notice](https://docs.npmjs.com/cli/v11/commands/npm-ci/#strict-allow-scripts) for `@mongodb-js/zstd` needs no action.
+Setup asks separately before [installing missing tools or replacing packages](docs/storage.md#private-tools) and before [editing shell files](docs/terminal.md#return-from-any-folder). When **Jobber packages and Eve patch verified** appears, setup summarizes any [npm notices](docs/storage.md#private-tools) and opens the wizard. Keep the command beside **Resume setup**. If it starts with a full path, use that path in place of `jobber` below. If a check fails, follow the repair advice and run the printed retry command.
 
 **Protect your checkout and [private home](docs/storage.md#paths-and-access).** Jobber saves keys in plaintext by default. People and assistants you [connect](docs/channels.md#choose-connections) share memory and schedules and can run commands and access files under your account. Only connect those you trust.
 

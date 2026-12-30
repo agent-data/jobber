@@ -16,7 +16,16 @@ umask 077
 previous= saved= state= commit= download= acquisition=- launcher=-
 [[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
-section() { printf '\n── %s ──\n\n' "$1" >&2; }
+section() {
+  local width=55 columns=$COLUMNS rule=
+  if [[ -z $columns ]]; then
+    columns=$(stty size 2>/dev/null || true)
+    columns=${columns##* }
+  fi
+  if [[ $columns =~ ^[1-9][0-9]?$ && $columns -le 55 ]]; then width=$((columns - 1)); fi
+  if (( width > ${#1} + 4 )); then printf -v rule '%*s' "$((width - ${#1} - 4))" ''; fi
+  printf '\n── %s %s\n\n' "$1" "${rule// /─}" >&2
+}
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
   printf '%s [y/N] ' "$1" >&2
@@ -286,7 +295,7 @@ fi
 install_approved=
 if [[ $state == installed && $previous == "$app" && $saved == "$home" ]]; then
   section 'Jobber setup'
-  printf '  Application    %s\n  Personal data  %s\n' "$app" "$home" >&2
+  printf '  Application    %s\n  Personal data  %s\n\n' "$app" "$home" >&2
   [[ $offer != add ]] || offer=skip
 else
   review_install
