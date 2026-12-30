@@ -17,6 +17,12 @@ export function ownedListeners(receipt) {
   return [Object.assign(receipt.listener, { id: 'linq', line: receipt.notifications?.linq?.line })];
 }
 
+// An older stop could report removal for an HTTP 404 without an API
+// code. Require positive evidence before retiring the original key.
+export function needsRemovalCheck(item) {
+  return !item.removal || item.removal === 'removed' && !item.removalProof;
+}
+
 export function publicLinqStatus(receipt) {
   const listeners = ownedListeners(receipt);
   delete receipt.linqListeners;
