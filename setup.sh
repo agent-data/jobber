@@ -3,7 +3,10 @@
 set -e
 if [[ $1 == --help || $1 == -h ]]; then
   echo 'Run bash setup.sh in this checkout to review installation and open setup.'
-  echo 'After installation, use jobber setup, jobber start and jobber status.'
+  echo 'jobber setup    Review or finish setup.'
+  echo 'jobber start    Start Jobber and resume background work.'
+  echo 'jobber stop     Stop Jobber and its background work.'
+  echo 'jobber status   Check services and scheduled work.'
   echo 'If the command is unavailable, use the full path setup prints instead.'
   exit 0
 fi

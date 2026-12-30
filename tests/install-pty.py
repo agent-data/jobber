@@ -24,7 +24,7 @@ os.environ["PATH"] = os.pathsep.join(folder for folder in os.get_exec_path()
                                     if folder and not shutil.which("jobber", path=folder))
 candidate = Path(__file__).resolve().parents[1]
 cache = subprocess.check_output(["npm", "config", "get", "cache"], text=True).strip()
-wizard = ("Choose a model provider",)
+wizard = ("Model provider",)
 
 
 def terminal(home, command, steps, *, code=1, **options):
@@ -34,6 +34,12 @@ def terminal(home, command, steps, *, code=1, **options):
                EVE_TELEMETRY_DISABLED="1", GIT_ALLOW_PROTOCOL="file",
                GIT_CONFIG_NOSYSTEM="1", npm_config_offline="true",
                npm_config_cache=cache)
+    columns = int(os.environ.get("JOBBER_TEST_COLUMNS", "80"))
+    env.update(COLUMNS=str(columns), LINES="24")
+    if os.environ.get("NO_COLOR"):
+        env.update(NO_COLOR="1")
+    elif os.environ.get("FORCE_COLOR"):
+        env.update(FORCE_COLOR="1")
     env.update(options)
     # Refuse external provider connections. Preserve local HTTP and file mirrors.
     env.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
@@ -42,7 +48,7 @@ def terminal(home, command, steps, *, code=1, **options):
     if not pid:
         os.chdir(home)
         os.execvpe("bash", ["bash", "-o", "pipefail", "-c", command], env)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
     result = bytearray()
     responses = iter(steps)
     prompt = next(responses, None)
@@ -84,7 +90,7 @@ def terminal(home, command, steps, *, code=1, **options):
         os.close(fd)
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     output = result.decode().replace("\r", "")
-    if os.environ.get("JOBBER_TEST_MANAGED") and "Choose a model provider" in output:
+    if os.environ.get("JOBBER_TEST_MANAGED") and "Model provider" in output:
         with (home.parent / "wizard.log").open("x") as stream:
             stream.write(output)
     assert not prompt, (prompt[0], status)
@@ -198,7 +204,7 @@ def check_launcher(checkout):
         unusable.mkdir()
         help_text = shell(owner, "jobber --help", path=fresh_path).stdout
         unusable.rmdir()
-        for operation in ("setup", "start", "status"):
+        for operation in ("setup", "start", "stop", "status"):
             assert "jobber " + operation in help_text
             assert str(full) + "' " + operation in direct.stdout
         assert "jobber --session ID" in help_text and "jobber --print" in help_text
@@ -347,7 +353,14 @@ def key(prompt, keys="\r"):
 
 def check_first_chat(output):
     start, _, chat = output.partition("Jobber session ")
-    assert "Heartbeat  active · every four hours" in start
+    order = ["Model provider", "OpenAI API key", "Exact model ID", "Memory service", "Hindsight installed",
+             "Memory model", "agent-data API key", "Startup preferences", "Select channels to set up",
+             "Save and start Jobber", "Next   Open chat", "Building Jobber", "Local database ready",
+             "Starting Hindsight", "Hindsight ready", "Checking background work", "Heartbeat  active · every four hours"]
+    positions = [start.index(item) for item in order]
+    assert positions == sorted(positions) and start.count("Next   Open chat") == 1
+    assert re.search(r"(?:Building Jobber|Preparing local database|Starting Hindsight \(memory\)|Starting Jobber) +\[[1-9]\d*s\]", start)
+    assert "Hindsight needs separate permission" not in start
     assert re.search(r"Next run +.+ \d{2}:\d{2} UTC \(scheduled\)", start)
     assert "Stop background work" in start and "This conversation can receive updates." in start
     assert "Tell Jobber" in start and "/exit" in start and "Open a new" not in start
@@ -387,7 +400,7 @@ def managed_return(owner, app, command, steps, options):
     if 4 * 3600 - time.time() % (4 * 3600) < 15 * 60:
         raise RuntimeError("Repeat with a new workspace after the next four-hour boundary in UTC.")
     try:
-        output = terminal(owner, command, [*prepare, *steps, key("Memory service"),
+        output = terminal(owner, command, [*prepare, *steps,
                           key("Save and start Jobber", accept), key("end a message", "/exit\r")],
                           code=0, **options, **env)
         assert "local input" not in output and output.count("Checking agent-data access") == 1
@@ -414,7 +427,7 @@ def managed_return(owner, app, command, steps, options):
 
 
 def installed_commands(output, launcher):
-    before_wizard = output.split("Choose a model provider", 1)[0]
+    before_wizard = output.split("Model provider", 1)[0]
     commands = [line for line in before_wizard.splitlines() if line.endswith((" setup", " status"))]
     assert [shlex.split(line) for line in commands] == [[str(launcher), "setup"], [str(launcher), "status"]]
     return commands
@@ -423,17 +436,18 @@ def installed_commands(output, launcher):
 def review_and_return(owner, app, retry, **options):
     private = owner / ".jobber"
     down = "\x1b[B"
-    choose = [key("Choose a model provider"), key("Choose a number", "7\r"),
-              key("Provider for exact ID"), key("Exact model ID", "gpt-4.1\r"),
-              key("OpenAI API key", "local input\r"), key("Select channels to set up"),
-              key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r")]
+    mark = " \r"
+    chat = [key("Model provider"), key("Press Space", mark), key("OpenAI API key", "local input\r"),
+            key("Enter a model ID", down + mark), key("Exact model ID", "gpt-4.1\r")]
+    search = [key("agent-data API key", "local input\r"), key("Continue unchecked", down + "\r"),
+              key("Select channels to set up")]
     if "JOBBER_TEST_MANAGED" in os.environ:
-        return managed_return(owner, app, retry, choose, options)
+        return managed_return(owner, app, retry, [*chat, key("Memory service", mark), *search], options)
     intel = os.uname().sysname == "Darwin" and os.uname().machine == "x86_64"
-    memory = [key("Memory service")] + ([key("Hindsight API URL")] if intel else [])
     change = key("Review or change settings", down + "\r")
-    external = [key("Memory service", "\r" if intel else down + "\r"), key("Hindsight API URL")]
-    output = terminal(owner, retry, [*prepare, *choose, *memory,
+    external = [key("Memory service", mark if intel else down + mark), key("Hindsight API URL")]
+    choose = [*chat, *external, *search]
+    output = terminal(owner, retry, [*prepare, *choose,
                       change, key("Change connections", down * 2 + "\r"), key("Add another account", down * 2 + " \r"),
                       key("Review or change settings", "\x1b")], **options)
     # Clack colors the tick separately from the label in a controlling PTY.
@@ -441,9 +455,9 @@ def review_and_return(owner, app, retry, **options):
     visible = subprocess.check_output(["node", "-p",
         "require('node:util').stripVTControlCharacters(require('node:fs').readFileSync(0,'utf8'))"],
         input=output, text=True)
-    for label in ["Base packages and Eve patch verified", "Choose a model provider", "Select channels to set up",
+    for label in ["Base packages and Eve patch verified", "Model provider", "Select channels to set up",
                   "openai / gpt-4.1", "Setup cancelled", "Changes not saved",
-                  "External Hindsight" if intel else "Local Hindsight (CPU)"]:
+                  "External Hindsight"]:
         assert label in visible, label
     first, _, edited = visible.partition("Review or change settings")
     assert "Enter to continue or skip" in first and "Enter to continue or skip" in edited
@@ -478,11 +492,11 @@ def review_and_return(owner, app, retry, **options):
             key("Tab then Enter", "Use Terminal for brief updates.\t\r")]
     records = [private / name for name in ("installation", "installation-tools")]
     original = [record.stat().st_mtime_ns for record in records]
-    draft = terminal(owner, elsewhere + setup, [*choose, *external, *edit, key("Save edited instructions", "\x1b")])
+    draft = terminal(owner, elsewhere + setup, [*choose, *edit, key("Save edited instructions", "\x1b")])
     assert original == [record.stat().st_mtime_ns for record in records]
     assert "Install Jobber" not in draft and "Update these shell settings?" not in draft
     assert "local input" not in draft and not (private / "workspace/notification-preferences.md").exists()
-    saved = terminal(owner, elsewhere + resume, [*choose, *external, *edit,
+    saved = terminal(owner, elsewhere + resume, [*choose, *edit,
                      key("Save and finish later", down * 2 + "\r")], code=0)
     assert saved.strip().endswith(resume) and "local input" not in saved
     assert all(label in saved for label in ["Settings saved", "did not start", "External Hindsight"])
@@ -573,7 +587,7 @@ def exercise(root, entry):
     help_command = command + (" -s -- --help" if entry == "pipe" else " --help")
     help_text = subprocess.check_output(["bash", "-o", "pipefail", "-c", help_command], cwd=owner,
                                         env=local, text=True, stdin=subprocess.DEVNULL)
-    assert all("jobber " + operation in help_text for operation in ("setup", "start", "status"))
+    assert all("jobber " + operation in help_text for operation in ("setup", "start", "stop", "status"))
     assert set(owner.rglob("*")) == before
     output = terminal(owner, command, cancel_install, **rewrite)
     assert set(owner.rglob("*")) == before

@@ -805,7 +805,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         catch (error) { return paused(error.message); }
         say('✓ Signed in to ChatGPT for Jobber.');
       }
-      const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current), result);
+      const extra = result.connections.some(item => item.channel !== 'terminal');
+      const next = extra ? 'Check connections' : !result.previousLaunch && canOpenTerminal() ? 'Open chat' : 'Check status';
+      const started = await start(current => current.endpoints.every(name => view.endpoints.includes(name)) || confirmEndpoints(current),
+        result, { next });
       if (!started) return paused('Startup deferred.', 'prepared');
       if (['needs-memory-login', 'cancelled'].includes(started.status)) return paused(started.next, started.status);
       if (!started.live) return unfinished(started);

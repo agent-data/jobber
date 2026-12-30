@@ -73,6 +73,8 @@ The private [Node build](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.m
 
 Choose **Review or change settings** for the full review, including **Heartbeat and notification preferences**. Use **View technical details** for credential sources, model diagnostics and installation estimates. **Save and finish later** saves your answers and leaves software installation and startup for your return.
 
+During a guided start, keep the terminal open for the next action. A [Node child process](https://nodejs.org/download/release/v24.24.0/docs/api/child_process.html#child_processforkmodulepath-args-options) reports the runtime’s existing readiness checks separately from logs and JSON. The [elapsed time](https://nodejs.org/download/release/v24.24.0/docs/api/perf_hooks.html#performancenow) measures the current step. It cannot predict the time remaining. A login service can skip visible stages between checks. Confirm readiness with `jobber status` before retrying an interrupted start. The [installer terminal checks](../tests/install-pty.py) exercise local startup, idle chat, resume and shutdown.
+
 To resume, use the last command printed in your private terminal. It keeps your checkout and private home even from another folder. If you closed the terminal, run `bash setup.sh` in the same checkout. Restore any shell overrides needed for that installation. Keep settings, account links and logs private.
 
 | Where setup stopped | What to do |

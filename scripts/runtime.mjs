@@ -27,6 +27,17 @@ import { prepareScheduler, schedulerDatabaseUri } from '../scheduling/runtime.mj
 const credentialPath = join(home, 'connection.json');
 const lockPath = join(home, 'runtime-operation.json');
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+// Only a forked setup command has this advisory IPC channel. Readiness
+// remains owned by the runtime even if its terminal goes away.
+// https://nodejs.org/api/process.html#processsendmessage-sendhandle-options-callback
+let lastStage;
+function stage(id) {
+  if (process.connected && id !== lastStage) {
+    lastStage = id;
+    process.send(id, () => {});
+  }
+}
+
 function saveReceipt(receipt) {
   replacePrivate(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
 }
@@ -367,6 +378,7 @@ async function start(appRoot, previous, foreground) {
     if (!existsSync(config.hindsight.python)) throw new Error(`Hindsight's existing Python environment is missing at ${config.hindsight.python}. Configure hindsight.python or select external mode; start does not install services.`);
     await availablePort(managedPort(new URL(config.hindsight.url)), 'Managed Hindsight');
   } else {
+    stage('external');
     await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Connecting to memory...');
   }
   const storage = storageSettings(config);
@@ -374,6 +386,7 @@ async function start(appRoot, previous, foreground) {
   receipt.inputs = launchInputs(config, eveEnv, password);
   receipt.chatgptSelected = Object.values(models).some(model => model?.provider === 'chatgpt');
   const auth = authorization(password);
+  stage('storage');
   console.error('Starting managed PostgreSQL...');
   let uri;
   const started = databaseOperation(storage, 'start', {
@@ -390,7 +403,11 @@ async function start(appRoot, previous, foreground) {
   const scheduler = await prepareScheduler(schedulerUri);
   if (managedMemory) receipt.hindsight.database = { ...receipt.postgres, name: 'hindsight' };
   saveReceipt(receipt);
-  if (managedMemory) await startManagedMemory(appRoot, receipt, uri);
+  if (managedMemory) {
+    stage('memory');
+    await startManagedMemory(appRoot, receipt, uri);
+  }
+  stage('eve');
   const url = `http://127.0.0.1:${port}`;
   await startLinqConnections(appRoot, url, schedulerUri, receipt, eveEnv, saveReceipt);
   saveReceipt(receipt);
@@ -412,6 +429,7 @@ async function start(appRoot, previous, foreground) {
   saveReceipt(receipt);
   const admitted = await health(receipt.eve, '/eve/v1/info', { Authorization: auth });
   if (!admitted.healthy) throw new Error(`Eve is live but native authenticated info failed (${admitted.httpStatus}). Inspect ${receipt.eve.log}.`);
+  stage('schedules');
   const schedulesReady = await health(receipt.eve, '/eve/v1/schedules/health', { Authorization: auth });
   if (!schedulesReady.healthy) throw new Error(`Schedule delivery route is not ready (${schedulesReady.httpStatus}). Inspect ${receipt.eve.log}.`);
   receipt.dailyWakeUp = await dailyWakeUp(receipt.eve.url, 'POST', auth);
@@ -802,6 +820,7 @@ async function registrationReady(appRoot) {
 async function managedOperation(operation, appRoot, current, manager) {
   if (operation === 'start') {
     if (!manager.installed || !manager.loaded) await registrationReady(appRoot);
+    stage('login');
     manager.start();
     const checkAfter = performance.now() + 5_000;
     let checkedOwner = false;
@@ -816,6 +835,14 @@ async function managedOperation(operation, appRoot, current, manager) {
             throw new Error('Login service exited before startup. Check the drive, selected installation and private settings.');
         }
         return false;
+      }
+      // Use the fresh record already read by waitForService. Process
+      // presence identifies the current stage only, never health.
+      if (record.state === 'starting') {
+        if (record.scheduler) stage('schedules');
+        else if (record.eve) stage('eve');
+        else if (record.hindsight?.process) stage('memory');
+        else stage('storage');
       }
       if (record.startupIssue) throw new Error('Login service launched. ' + record.startupIssue);
       if (record.state === 'stopped') throw new Error('Login service launched but Jobber stopped. Check status.');

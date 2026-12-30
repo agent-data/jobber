@@ -223,10 +223,10 @@ offer = [(b"Choose a number:", b"1\r")]
 
 if sys.argv[1:] == ["startup-unavailable"]:
     # Refusal from a real closed loopback port before launch creates no service.
-    env = dict(os.environ, HINDSIGHT_API_URL="http://127.0.0.1:1", JOBBER_HINDSIGHT_MODE="external")
+    env = dict(os.environ, HINDSIGHT_API_URL="http://127.0.0.1:61999", JOBBER_HINDSIGHT_MODE="external")
     _, shown = wizard(direct + [*search_key, skip, (b"Save and start Jobber", b"\r"),
-                                (b"Approve these destinations", b"y")], env=env, step_timeout=120)
-    assert b"Next   Open chat" in shown and b"Building Jobber   [1s]" in shown
+                                (b"Approve these destinations", b"y")], env=env, step_timeout=120, chat=True)
+    assert b"Next   Open chat" in shown and b"Building Jobber   [0s]" in shown
     assert b"Checking Hindsight" in shown and b"External Hindsight is not ready" in shown
     assert b"Jobber session " not in shown
     sys.exit(0)

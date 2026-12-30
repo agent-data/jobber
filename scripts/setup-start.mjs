@@ -3,7 +3,8 @@ import { lockActivation } from './activation.mjs';
 import { command } from './setup-commands.mjs';
 import { modelSettingsReport } from '../models/settings.mjs';
 import { conversationNext, modelReadiness } from './model-readiness.mjs';
-import { spawnSync } from 'node:child_process';
+import { startupProgress } from './setup-progress.mjs';
+import { fork, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { softwareAdvice } from './optional-software.mjs';
@@ -29,7 +30,10 @@ export function openTerminal() {
 }
 
 export function run(operation, coordinated = false, target) {
-  const result = launch(operation, 'pipe', coordinated, target);
+  return checkedResult(operation, launch(operation, 'pipe', coordinated, target));
+}
+
+function checkedResult(operation, result) {
   if (result.status !== 0) {
     // A failed external health check happens before there's a local service
     // log. Return its public category without forwarding native diagnostics.
@@ -62,7 +66,42 @@ export function run(operation, coordinated = false, target) {
   return result.stdout;
 }
 
-export async function startPrepared(review, completed, inputs, { interactive = false } = {}) {
+// Node's child IPC keeps the small fixed stage vocabulary separate from
+// native diagnostics and the JSON result. Wait for stream close on failures.
+// https://nodejs.org/api/child_process.html#child_processforkmodulepath-args-options
+export async function runStage(operation, progress, target) {
+  if (!progress) return run(operation, true, target);
+  progress.update(operation);
+  const entry = operation === 'build' ? 'scripts/build.mjs' : 'scripts/runtime.mjs';
+  const args = operation === 'start' ? [operation, '--json'] : [operation];
+  const child = fork(entry, args, { cwd: app, env: launchShell, silent: true, execArgv: [] });
+  const result = { stdout: '', stderr: '' };
+  child.on('message', progress.update);
+  child.on('error', error => { result.error = error; });
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    if (operation !== 'build') result.stdout += chunk;
+  });
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    result.stderr = (result.stderr + chunk).slice(-65536);
+  });
+  child.stdin.on('error', error => { result.error = error; });
+  child.stdin.end(target && JSON.stringify(target));
+  const interrupt = () => {
+    result.interrupted = true;
+    child.kill('SIGINT');
+  };
+  process.once('SIGINT', interrupt);
+  try {
+    await new Promise(resolve => child.once('close', (status, signal) => {
+      Object.assign(result, { status, signal });
+      resolve();
+    }));
+  } finally { process.off('SIGINT', interrupt); }
+  if (result.interrupted) throw new Error('Startup interrupted. Check ' + command('status') + ' before retrying.');
+  return checkedResult(operation, result);
+}
+
+export async function startPrepared(review, completed, inputs, { interactive = false, next } = {}) {
   if (review.missing.length || review.services.issue) return review;
   const values = inputs.committed();
   if (review.services.install.length || (review.services.managed && !values.hindsight.model))
@@ -76,20 +115,22 @@ export async function startPrepared(review, completed, inputs, { interactive = f
     if (pending) return pending;
   }
   const release = lockActivation();
+  let progress;
   try {
     inputs.verify();
     const native = join(app, '.eve', '.workflow-data');
     const entry = lstatSync(native, { throwIfNoEntry: false });
     if (entry && native !== values.runtime.workflowData && (!entry.isSymbolicLink() || resolve(dirname(native), readlinkSync(native)) !== values.runtime.workflowData))
       throw new Error('This checkout is bound to different Workflow data. Check JOBBER_HOME and the selected checkout before building.');
-    console.error('Building Jobber…');
-    run('build', true);
+    if (interactive) progress = startupProgress(next ?? 'Check connections');
+    else console.error('Building Jobber…');
+    await runStage('build', progress);
     completed.push('build');
     // A model-only writer can publish during the build without activation.
     inputs.verify();
-    console.error('Starting Jobber and checking the services…');
+    if (!interactive) console.error('Starting Jobber and checking the services…');
     let current;
-    try { current = JSON.parse(run('start', true)); }
+    try { current = JSON.parse(await runStage('start', progress)); }
     catch (error) {
       // The new build may resolve a different model. Only report that
       // advisory following a successful build and approval check.
@@ -98,7 +139,7 @@ export async function startPrepared(review, completed, inputs, { interactive = f
     }
     completed.push('start');
     return runningSetup(review, { interactive, current });
-  } finally { release(); }
+  } finally { progress?.finish(completed.includes('start')); release(); }
 }
 
 // Only an approved live check or startup reaches this path. Keep the raw
