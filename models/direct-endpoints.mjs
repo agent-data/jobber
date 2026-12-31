@@ -14,7 +14,8 @@ export function publicBase(provider, base) {
 // Empty inherited fields shield absent AWS redirects from Eve's project
 // files. The Bedrock SDK treats an empty endpoint as an actual URL, so
 // restore absence at startup before any client reads it. See provider-connections.md.
-for (const field of ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL']) {
+for (const field of ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL', 'AWS_LOGIN_CACHE_DIRECTORY',
+  'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']) {
   if (process.env[field] === '') delete process.env[field];
 }
 

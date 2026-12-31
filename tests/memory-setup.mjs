@@ -954,6 +954,87 @@ test('scoped command credentials outrank a shell substitution and stay out of Ev
   assert.equal(child.status, 0, child.stderr);
 });
 
+test('Bedrock memory approval names the effective private AWS endpoint with unrelated chat', () => {
+  const { run } = installation();
+  const args = ['setup', '--json', '--provider', 'openai', '--model', 'gpt-5', '--memory', 'managed',
+    '--memory-provider', 'bedrock', '--memory-model', 'us.amazon.nova-2-lite-v1:0', '--timezone', 'America/New_York', '--channel', 'terminal'];
+  const env = { AWS_PROFILE: 'default', AWS_REGION: 'us-west-2', AWS_ENDPOINT_URL: 'http://localhost:8889' };
+  for (const name of ['AWS_ENDPOINT_URL', 'AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'JOBBER_MEMORY_AWS_ENDPOINT_URL_BEDROCK_RUNTIME']) {
+    if (name.startsWith('JOBBER_MEMORY_')) Object.assign(env, { JOBBER_MEMORY_AWS_PROFILE: 'default',
+      JOBBER_MEMORY_AWS_REGION: 'us-west-2', JOBBER_MEMORY_AWS_ENDPOINT_URL: 'http://localhost:8891' });
+    if (name.endsWith('RUNTIME')) env[name] = 'http://localhost:8890';
+    const result = run(args, env);
+    assert.equal(result.status, 0, result.stderr);
+    const { memory, endpoints } = JSON.parse(result.stdout);
+    assert.deepEqual(memory.missing, []);
+    assert.deepEqual(endpoints, [name]);
+    assert.doesNotMatch(result.stdout, /localhost/);
+  }
+});
+
+test('installed cloud clients resolve the selected profile, ADC project, key and actual deployment', () => {
+  const { home, run } = installation();
+  const env = { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python };
+  const key = randomBytes(32).toString('hex');
+  writeFileSync(join(home, '.env'), [
+    'AWS_PROFILE=default', 'AWS_REGION=us-west-2', 'AWS_BEARER_TOKEN_BEDROCK=' + key,
+    'GOOGLE_VERTEX_PROJECT=my-project', 'GOOGLE_VERTEX_LOCATION=global', 'CLOUDSDK_CONFIG=' + home,
+    'AZURE_RESOURCE_NAME=your-resource-name', 'AZURE_API_KEY=' + key,
+  ].join('\n'), { mode: 0o600 });
+  const selected = run(['setup', '--provider', 'bedrock', '--model', 'openai.gpt-oss-120b-1:0']);
+  assert.equal(selected.status, 0, selected.stderr);
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { randomBytes } from 'node:crypto';
+    import { settings, eveEnvironment } from './scripts/settings.mjs';
+    import { launchInputs } from './scripts/activation.mjs';
+    import { memorySetup, generationEnvironment } from './scripts/managed-memory.mjs';
+    const { values } = settings();
+    const hindsight = { mode: 'managed', provider: 'bedrock', python: process.env.JOBBER_HINDSIGHT_PYTHON };
+    const profile = memorySetup(hindsight, {});
+    assert.equal(profile.client, 'bedrock');
+    assert.equal(profile.credential, undefined);
+    assert.deepEqual(profile.missing, []);
+    const bearer = memorySetup({ ...hindsight, provider: 'bedrock-key' }, {});
+    assert.equal(bearer.client, 'bedrock');
+    assert.equal(bearer.credential, 'AWS_BEARER_TOKEN_BEDROCK');
+    const vertex = memorySetup({ ...hindsight, provider: 'vertexai' }, {});
+    assert.deepEqual(vertex.missing, []);
+    assert.equal(vertex.client, 'vertexai');
+    const azure = memorySetup({ ...hindsight, provider: 'azure' }, {});
+    assert.equal(azure.requiresModel, true);
+    assert.equal(azure.credential, 'AZURE_API_KEY');
+    const secret = randomBytes(24);
+    const snapshot = salt => launchInputs(values, eveEnvironment(values.hindsight), secret, salt);
+    const first = snapshot();
+    const again = snapshot(first.salt);
+    assert.equal(first.generation, again.generation);
+    process.env.JOBBER_MEMORY_AWS_PROFILE = 'work';
+    process.env.JOBBER_MEMORY_AWS_REGION = 'us-east-1';
+    const changed = snapshot(first.salt);
+    assert.deepEqual(changed.chat, first.chat);
+    assert.notEqual(first.generation, changed.generation);
+    assert.equal(generationEnvironment(hindsight).AWS_PROFILE, 'work');
+    assert.equal(eveEnvironment(values.hindsight).JOBBER_MEMORY_AWS_PROFILE, undefined);
+    assert.ok(!JSON.stringify(changed).includes('work'));
+    values.hindsight.provider = 'vertexai';
+    const shared = snapshot(first.salt);
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, process.env.HOME);
+    process.env.CLOUDSDK_CONFIG = process.env.HOME + '/other';
+    const moved = snapshot(first.salt);
+    assert.notEqual(shared.chat.vertexai, moved.chat.vertexai);
+    assert.notEqual(shared.generation, moved.generation);
+    process.env.HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID = 'my-project';
+    process.env.HINDSIGHT_API_LLM_VERTEXAI_REGION = 'global';
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, undefined);
+    process.env.JOBBER_MEMORY_CLOUDSDK_CONFIG = process.env.HOME;
+    const retained = snapshot(first.salt);
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, process.env.HOME);
+    assert.equal(retained.generation, shared.generation);
+    assert.deepEqual(retained.chat, moved.chat);
+  `], { env });
+});
+
 test('built-in generation uses the installed Hindsight default, CPU settings and explicit download choice', async () => {
   const { home, run } = installation();
   const args = ['setup', '--json', '--provider', main.provider, '--model', main.model, '--memory-provider', 'llamacpp'];

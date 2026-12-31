@@ -6,69 +6,8 @@ import { privateInput, publicBase } from './direct-endpoints.mjs';
 import { connections, serverURL, ollamaCloud, providers } from './connections.mjs';
 import { chatGptRecovery } from './chatgpt.mjs';
 
-// Only temporary unavailability permits an explicitly selected public backup.
-// Never surface response bodies, request headers or error causes in an Eve tool.
-export class ModelDiscoveryError extends Error {
-  constructor(message, temporary = false) {
-    super(message);
-    this.temporary = temporary;
-  }
-}
-
-// Whitelist only provider-documented codes. In particular, Anthropic advises
-// against matching human-readable messages. See docs/model-controls.md.
-function listingFailure(provider, status, error, retry) {
-  const wait = /^\d{1,9}$/.test(retry) ? ' Retry after ' + Number(retry) + ' seconds.' : '';
-  if (status === 429 && provider === 'openai') {
-    switch (error?.code) {
-      case 'credit_balance_exhausted': return 'Credit balance exhausted. Check the billing account.';
-      case 'organization_spend_limit_exceeded': return 'Organization spend limit reached.';
-      case 'project_spend_limit_exceeded': return 'Project spend limit reached.';
-      case 'api_key_spend_limit_exceeded': return 'API key spend limit reached.';
-      case 'organization_usage_limit_exceeded': return 'Organization usage limit reached.';
-      case 'insufficient_quota': return 'Quota exhausted. Check the billing account and limits.';
-    }
-    if (error?.type === 'insufficient_quota') return 'Quota exhausted. Check the billing account and limits.';
-    if (error?.type === 'rate_limit_error' || error?.code === 'rate_limit_exceeded' || wait)
-      return 'Rate limit reached.' + wait;
-  }
-  if (status === 429 && provider === 'anthropic') {
-    if (error?.details?.error_code === 'enforced_spend_limit_reached') return 'Spend limit reached. Check workspace limits.';
-    return wait ? 'Rate limit reached.' + wait : 'Check rate and workspace spending limits.';
-  }
-  if (provider === 'openrouter') {
-    if (status === 402) return error?.metadata?.limit_source === 'openrouter_in_flight_budget'
-      ? 'In-flight spending limit reached. Check pending requests.' + wait
-      : 'Insufficient credits. Check the account or API key balance.';
-    if (status === 403) return 'Access restricted. Check permissions, privacy settings and guardrails.';
-  }
-  return status === 401 ? 'Credentials rejected.'
-    : status === 403 ? 'Access denied. Check account permissions.'
-    : status === 402 ? 'Check account credit or spending limits.'
-    : status === 429 ? 'Rate or usage limit reached.' + wait
-    : status === 400 ? 'Request rejected. Check the key and account, or restart the listing.'
-    : status >= 300 && status < 400 ? 'Refused a redirect.'
-    : 'Model listing unavailable.' + wait;
-}
-
-async function page(url, headers, signal, provider) {
-  let response;
-  try {
-    response = await fetch(url, { headers, signal, redirect: 'manual' });
-    if (response.ok) return await response.json();
-  } catch (error) {
-    signal.throwIfAborted();
-    if (error instanceof SyntaxError) throw new ModelDiscoveryError('Invalid model list. Retry the lookup.');
-    throw new ModelDiscoveryError('Could not reach ' + url.origin + '. Check the connection and retry.', true);
-  }
-  const status = response.status;
-  const error = status === 429 || status === 402 ? (await response.json().catch(() => null))?.error : undefined;
-  if (!response.bodyUsed) await response.body?.cancel();
-  const reason = listingFailure(provider, status, error, response.headers.get('retry-after'));
-  const id = response.headers.get('request-id') ?? response.headers.get('x-request-id');
-  const request = id && /^[\w.-]{1,128}$/.test(id) ? ', request ' + id : '';
-  throw new ModelDiscoveryError(reason + ' (HTTP ' + status + request + ')', status >= 500 || status === 408);
-}
+import { ModelDiscoveryError, page, safe, malformed } from './discovery-request.mjs';
+export { ModelDiscoveryError } from './discovery-request.mjs';
 
 function rate(value) {
   if (value == null || value === '' || !Number.isFinite(Number(value)) || Number(value) < 0) return;
@@ -90,9 +29,6 @@ export function describe(row) {
   if (row.unavailable) details.push('unavailable to this account');
   return { ...row, details: details.join(' · ') };
 }
-
-const safe = value => typeof value === 'string' && value.trim() && !/[\p{Cc}\p{Cf}]/u.test(value);
-const malformed = () => new ModelDiscoveryError('Incomplete model list. Retry the lookup.');
 
 // Fill capability gaps on the same public service and exact ID only.
 // A release snapshot never determines membership in a live list.
@@ -259,8 +195,21 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
     throw new ModelDiscoveryError('No model list is available for this connection. Enter an exact model ID.');
   if (scope === 'public' && !route.publicList)
     throw new ModelDiscoveryError('This provider requires account access.');
-  if (['bedrock', 'vertexai', 'azure'].includes(route.catalog))
-    throw new ModelDiscoveryError('Check the selected cloud account and location in setup. Enter an exact deployment or model ID.');
+  const timeout = AbortSignal.timeout(20000);
+  const request = signal ? AbortSignal.any([timeout, signal]) : timeout;
+  if (route.cloud) {
+    if (credential && credential !== route.key || route.fields.some(name => name.includes('ENDPOINT_URL') && privateInput(name)))
+      throw new ModelDiscoveryError('Use an exact model ID for a separate cloud endpoint or credential.');
+    const { cloudInventory } = await import('./cloud-discovery.mjs');
+    try {
+      const { source, models } = await cloudInventory(route, request);
+      return { provider, scope, source, observedAt: new Date().toISOString(), models: models.map(describe) };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (timeout.aborted) throw new ModelDiscoveryError('The model lookup timed out.', true);
+      throw error;
+    }
+  }
   const url = catalogURL(route, credential);
   const headers = {};
   if (scope === 'account') {
@@ -277,8 +226,6 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
   if (route.catalog === 'openrouter') url.searchParams.set('output_modalities', 'all');
   const models = [];
   const cursors = new Set();
-  const timeout = AbortSignal.timeout(20000);
-  const request = signal ? AbortSignal.any([timeout, signal]) : timeout;
   try {
     for (;;) {
       const result = await page(url, headers, request, provider);

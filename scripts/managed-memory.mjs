@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { connectionURL, memoryProviders, providers } from '../models/connections.mjs';
+import { connectionURL, memoryProviders, providers, memoryField, vertexAccount } from '../models/connections.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { builtInModel } from './llamacpp.mjs';
 import { platformEnvironment } from './service-environment.mjs';
@@ -80,6 +80,13 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   const route = new Set();
   const endpoints = new Set();
   const shellInputs = new Set();
+  // The managed child maps the selected runtime override to api_base.
+  // Include its actual source in approval even when chat uses another API.
+  const runtime = bedrockEndpoint(memoryProviders[provider], privateInput);
+  if (runtime) {
+    route.add(runtime);
+    endpoints.add(runtime);
+  }
   generationSlots(provider, process.env, ({ prefix, target, base, key, connection, endpoint }) => {
     const modelName = prefix + 'MODEL';
     const model = modelName === 'HINDSIGHT_API_LLM_MODEL' ? hindsight.model ?? privateInput(modelName) : privateInput(modelName);
@@ -143,6 +150,18 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   return { digest, endpoints: [...endpoints], shellInputs };
 }
 
+export function separateCloud(target, input = privateInput) {
+  return target?.cloud && target.memoryFields.some(field => input(field)?.trim());
+}
+
+function bedrockEndpoint(target, input, scoped = separateCloud(target, input)) {
+  if (target?.cloud !== 'aws' || input(dedicated) !== undefined) return;
+  for (const name of ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL']) {
+    const field = scoped ? memoryField(name) : name;
+    if (input(field)) return field;
+  }
+}
+
 // A Jobber connection identifies the account. Only the managed child uses
 // the underlying protocol. Keep a native provider without a pairing (e.g.
 // a saved "zai", whose default is the coding endpoint) on its own settings.
@@ -169,11 +188,15 @@ export function memoryConnection(provider, input = privateInput) {
     throw new Error('Check HINDSIGHT_API_LLM_BASE_URL and HINDSIGHT_API_LLM_API_KEY before sharing Gateway. Keep a dedicated compatible connection with --memory-provider openai or clear its overrides.');
   // Preserve explicit native server pairs. An independently configured
   // Hindsight address must not redirect a provider's shared key or listing.
+  const scoped = separateCloud(target, input);
+  const selected = name => input(scoped ? memoryField(name) : name);
   const server = target.auth === 'compatible' && target.base;
   const named = target.memoryURL ?? (target.prefix || server ? connectionURL(route, input) : undefined);
   let endpoint = server && (base || separate) || provider === 'minimax' && separate && base ? undefined : named;
+  const runtime = bedrockEndpoint(target, input, scoped);
+  if (runtime) endpoint = input(runtime);
   if (provider === 'azure') {
-    const resource = input('AZURE_RESOURCE_NAME');
+    const resource = selected('AZURE_RESOURCE_NAME');
     if (resource && !createRequire(import.meta.url)('@ai-sdk/provider-utils').isValidHostnamePart(resource))
       throw new Error('AZURE_RESOURCE_NAME must be one resource name without a domain or path.');
     if (resource) endpoint = 'https://' + resource + '.openai.azure.com/openai/v1';
@@ -187,11 +210,13 @@ export function memoryConnection(provider, input = privateInput) {
   const custom = Boolean(base && !endpoint && base.replace(/\/$/, '') !== target.url && !publicBase(route, base));
   const chatOnly = provider === 'openai-responses' ? !publicBase('openai', input('OPENAI_BASE_URL')) :
     !endpoint && target.base && !publicBase(route, input(target.base));
-  const credential = separate || custom || chatOnly || (target.optionalKey && base) ? dedicated : target.key;
+  const credential = separate || custom || chatOnly || (target.optionalKey && base) ? dedicated :
+    scoped && target.key ? memoryField(target.key) : target.key;
   // Hindsight's documented compatible clients differ for a keyed and
   // a keyless server. Both require the selected custom address.
   const keyedServer = provider === 'custom' && input(credential)?.trim();
-  return { route, client: keyedServer ? 'openai' : client, custom, credential, endpoint, prefix: target.prefix };
+  return { route, client: keyedServer ? 'openai' : client, custom: custom || scoped || Boolean(target.cloud && (separate || base || endpoint)),
+    credential, endpoint, prefix: target.prefix };
 }
 
 export function generationEnvironment(hindsight, resolved) {
@@ -228,6 +253,28 @@ function childEnvironment({ provider, model, reasoning, embeddingsProvider, rera
   if (target?.nativeAuth) {
     for (const field of target.fields) if (process.env[field]) memory[field] = process.env[field];
     if (target.key) memory[target.key] = privateInput(target.key);
+  }
+  // Keep the runtime address out of STS and role resolution. LiteLLM
+  // accepts a direct api_base and sends an explicit key as bearer auth.
+  if (target?.cloud) {
+    const scoped = separateCloud(target);
+    const read = name => privateInput(scoped ? memoryField(name) : name);
+    if (target.cloud === 'aws') {
+      memory.AWS_REGION = memory.AWS_DEFAULT_REGION = read('AWS_REGION');
+      if (target.auth === 'profile' && !credential) {
+        for (const field of target.fields) if (!field.includes('URL') && read(field)) memory[field] = read(field);
+        memory.AWS_PROFILE_NAME = memory.AWS_PROFILE;
+        memory.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'true';
+      }
+    }
+    if (target.cloud === 'google') {
+      for (const field of target.fields) {
+        const value = read(field);
+        if (!value) continue;
+        if (target.required.includes(field)) memory[memoryField(field)] = value;
+        else if (!memory[vertexAccount]) memory[field] = value;
+      }
+    }
   }
   if (provider === 'azure' && !endpoint)
     throw new Error('Set AZURE_RESOURCE_NAME alongside AZURE_API_KEY for the selected Azure deployment.');
@@ -289,6 +336,17 @@ export function readManagedGeneration(hindsight, previous) {
   if (info?.provider !== connection.client || typeof info.model !== 'string' || !info.model.trim()) throw failure;
   if (!info.hasDefault && !info.explicitOnly) throw new Error(`No supported Hindsight selection for ${provider}. Set HINDSIGHT_API_LLM_PROVIDER to a supported memory provider and supply its credentials or use JOBBER_HINDSIGHT_MODE=external.`);
   const target = memoryProviders[connection.route] ?? memoryProviders[provider];
+  if (target?.cloud) {
+    const scoped = separateCloud(target);
+    for (const field of target.required) {
+      if (field === 'AWS_PROFILE' && connection.credential) continue;
+      // Hindsight defaults an independently configured Vertex project
+      // to us-central1. A newly shared selection needs an explicit location.
+      if (field === 'GOOGLE_VERTEX_LOCATION' && scoped) continue;
+      const source = scoped ? memoryField(field) : field;
+      if (!privateInput(source)?.trim()) info.missing.push(source);
+    }
+  }
   if (target?.nativeAuth) {
     for (const field of target.required) if (!privateInput(field)?.trim()) info.missing.push(field);
     if (target.key) info.hasKey = Boolean(privateInput(target.key)?.trim());
@@ -296,7 +354,7 @@ export function readManagedGeneration(hindsight, previous) {
       info.missing.push('ANTHROPIC_IDENTITY_TOKEN_FILE');
   }
   return { ...info, ...connection, provider, model: connection.client.toLowerCase() === 'litellmrouter' ? 'default' : hindsight.model ?? info.model,
-    needsKey: target?.nativeAuth ? Boolean(target.key) : info.needsKey || Boolean(target?.key && !target.optionalKey) };
+    needsKey: target?.nativeAuth ? Boolean(target.key) : info.needsKey || Boolean(connection.credential && target?.cloud || target?.key && !target.optionalKey) };
 }
 
 export function checkManagedLaunch(hindsight) {
@@ -341,7 +399,7 @@ export function memorySetup(hindsight, main, previous) {
   // Some supported Hindsight routes inherit a generic model string even
   // though the provider has no default. Require the owner's actual ID.
   const router = client === 'litellmrouter';
-  const requiresModel = !hindsight.model && !router && (provider === 'custom' || client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
+  const requiresModel = !hindsight.model && !router && (provider === 'azure' || provider === 'custom' || client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
     info.custom && Boolean(privateInput('HINDSIGHT_API_LLM_BASE_URL')) && ['openai', 'openai-responses', 'lmstudio', 'minimax'].includes(client));
   const message = [
     client === 'llamacpp' ? 'The GGUF file determines which model runs. ' + memoryModelLabel(info.model) + ' is a server alias.' :

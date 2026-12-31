@@ -144,6 +144,75 @@ if sys.argv[1:] == ["provider"]:
     assert b"Anthropic" in accessible and b"\x1b[" not in accessible
     sys.exit(0)
 
+if sys.argv[1:] == ["cloud"]:
+    # Empty HOME, no cloud account or fabricated list. Ask the SDK for a
+    # missing profile twice, then save only an explicit offline selection.
+    root = Path(os.environ["JOBBER_HOME"])
+    profile = [(b"Model provider", find_provider(b"Amazon Bedrock (AWS profile)")),
+               (b"Which AWS profile", b"\r"), (b"AWS region", b"\r")]
+    env = dict(os.environ, AWS_PROFILE="default", AWS_DEFAULT_REGION="us-west-2", AWS_EC2_METADATA_DISABLED="true",
+               AWS_SESSION_TOKEN="local input", AWS_BEARER_TOKEN_BEDROCK="local input", GOOGLE_APPLICATION_CREDENTIALS="/private-path")
+    _, shown = wizard(profile + [(b"Retry models with AWS profile", mark),
+                                 (b"Retry models with AWS profile", up + mark),
+                                 (b"Model provider", b"\x1b")], env=env)
+    assert b"aws sso login" not in shown and shown.count(b"Reading Amazon Bedrock") == 2
+    assert b"AWS profile missing" in shown and b"us-west-2" in shown and not root.exists()
+    vertex = [(b"Model provider", find_provider(b"Google Vertex AI (Google Cloud credentials)")),
+              (b"Google Cloud project", b"my-project\r"), (b"Vertex location", b"global\r")]
+    _, shown = wizard(vertex + [(b"Check the file selected by GOOGLE_APPLICATION_CREDENTIALS", b"\x1b")], env=env)
+    assert b"gcloud auth" not in shown and not root.exists()
+    # Use a relative gcloud directory and a missing explicit ADC file.
+    # The latter stops resolution locally before any account request.
+    directory = Path(env["HOME"]) / "gcloud"
+    directory.mkdir()
+    vertex_root = Path(env["HOME"]) / "vertex"
+    _, shown = wizard(vertex + [(b"Retry models with Google Cloud credentials", down + mark),
+                                (b"Exact model ID", b"gemini-2.5-flash\r"),
+                                (b"Save and finish later", up + mark)],
+                      env=dict(env, JOBBER_HOME=str(vertex_root), CLOUDSDK_CONFIG=os.path.relpath(directory)), exit_code=0)
+    assert b"gcloud auth" not in shown
+    saved = (vertex_root / ".env").read_text()
+    assert "CLOUDSDK_CONFIG=" in saved and str(directory) in saved
+    _, shown = wizard([(b"Model provider", find_provider(b"Azure OpenAI (Deployment API key)")),
+                       (b"Azure OpenAI resource name", b"\r"), (b"Azure OpenAI API key", b"local input\r"),
+                       (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"), (b"Memory service", b"\x1b")],
+                      env=dict(env, AZURE_RESOURCE_NAME="your-resource-name"))
+    assert b"Reading Azure" not in shown and not root.exists()
+    # Selecting a memory-only cloud key must leave the terminal grant alone.
+    memory_root = Path(env["HOME"]) / "memory"
+    chat = [(b"Model provider", find_provider(b"Azure OpenAI (Deployment API key)")),
+            (b"Azure OpenAI resource name", b"your-resource-name\r"),
+            (b"Azure OpenAI API key", b"chat entry\r"),
+            (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"),
+            (b"Memory service", down * 2 + mark)]
+    _, shown = wizard(chat + [(b"Provider for memory generation", find_provider(b"Amazon Bedrock (API key)")),
+                              (b"Save and finish later", up + mark), (b"AWS region", b"\r"),
+                              (b"  Amazon Bedrock API key", b"memory entry\r")],
+                      env=dict(env, JOBBER_HOME=str(memory_root)), exit_code=0, step_timeout=4)
+    assert shown.count(b"Enter a long-term Bedrock API key") == 1
+    saved = (memory_root / ".env").read_text()
+    assert "JOBBER_MEMORY_AWS_BEARER_TOKEN_BEDROCK=" in saved and "memory entry" in saved
+    assert "\nAWS_BEARER_TOKEN_BEDROCK=" not in saved and "local input" not in saved
+    cloud_root = Path(env["HOME"]) / "cloud"
+    _, shown = wizard(chat + [(b"Provider for memory generation", find_provider(b"Amazon Bedrock (AWS profile)")),
+                              (b"Save and finish later", up + mark), (b"Which AWS profile", b"\r"), (b"AWS region", b"\r"),
+                              (b"Approve these destinations", b"y")],
+                      env=dict(env, JOBBER_HOME=str(cloud_root), AWS_ENDPOINT_URL="http://localhost:8889",
+                               AWS_ENDPOINT_URL_BEDROCK_RUNTIME="http://localhost:8890"), exit_code=0, step_timeout=4)
+    assert b"JOBBER_MEMORY_AWS_ENDPOINT_URL_BEDROCK_RUNTIME" in shown and b"localhost:" not in shown
+    saved = (cloud_root / ".env").read_text()
+    for field in ["AWS_PROFILE", "AWS_REGION", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME"]:
+        assert f"JOBBER_MEMORY_{field}=" in saved
+    assert "AWS_BEARER_TOKEN_BEDROCK" not in saved and "local input" not in saved
+    _, shown = wizard(profile + [(b"Retry models with AWS profile", down + mark),
+                                 (b"Exact model ID", b"openai.gpt-oss-120b-1:0\r"),
+                                 (b"Save and finish later", up + mark)], env=env, exit_code=0)
+    saved = (root / ".env").read_text()
+    assert "AWS_PROFILE=" in saved and "AWS_REGION=" in saved and "local input" not in saved
+    assert "AWS_SESSION_TOKEN" not in saved and "GOOGLE_APPLICATION_CREDENTIALS" not in saved
+    assert json.loads((root / "config.json").read_text())["models"]["main"]["provider"] == "bedrock"
+    sys.exit(0)
+
 if sys.argv[1:] == ["models"]:
     for columns in ("60", "80"):
         _, shown = wizard([(b"Model provider", find_provider(b"Anthropic")), (b"Anthropic API key", b"local input\r"),

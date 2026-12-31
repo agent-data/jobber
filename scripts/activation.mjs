@@ -54,6 +54,7 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
   }
   const memory = memoryProviders[hindsight.provider];
   const usesGeneration = name => name.startsWith('HINDSIGHT_API_') ||
+    memory?.cloud && memory.fields.includes(name) ||
     memory?.nativeAuth && (memory.key === name || memory.fields.includes(name));
   const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
     Object.entries(generationEnvironment(hindsight, resolved)).filter(([name]) => usesGeneration(name)).sort()) : undefined;
@@ -90,6 +91,7 @@ export function activation(record, values, models, credentials = {}, resolved) {
     if (['AGENT_DATA_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL',
       'HINDSIGHT_API_LLAMACPP_MODEL_PATH'].includes(name)) return false;
     if ((memory?.nativeAuth || memory?.generationOnly) && memory.key === name) return false;
+    if (memory?.memoryFields.includes(name)) return false;
     const uses = Object.values(providers).filter(route => route.key === name || route.fields.includes(name));
     return !uses.length || uses.some(({ id }) => requested.chat[id] !== active.chat[id]);
   });
