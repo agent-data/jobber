@@ -2,17 +2,20 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { configPath, savedGenerationKey, environmentSource, memoryBinding, settings, connectionFields, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { inputSource, configPath, savedGenerationKey, environmentSource, memoryBinding, settings, connectionFields, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
 import { linqCredential } from './linq-settings.mjs';
 
 import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
-import { providerKeys, memoryProviders } from '../models/connections.mjs';
+import { connections, providerKeys, memoryProviders } from '../models/connections.mjs';
 export { providerKeys };
 const fields = new Set([...Object.values(providerKeys), ...Object.values(memoryProviders).map(route => route.key).filter(Boolean), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
   'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']);
+
+const connectionInputs = new Set(['HINDSIGHT_API_LLM_BASE_URL', 'HINDSIGHT_API_LLM_API_KEY',
+  ...Object.values(connections).flatMap(route => [route.key, ...route.fields, ...(route.memoryFields ?? [])].filter(Boolean))]);
 
 // Prompt, path and replacement guarantees and limits: ../docs/storage.md#private-input
 export function checkHome() {
@@ -79,6 +82,11 @@ export function privateInputs() {
   // The wizard makes drafts visible to local configuration checks. Dropping
   // a draft must also restore the value those checks used before editing.
   const pending = new Map();
+  function stageValue(name, value, binding) {
+    const prior = pending.get(name) ?? { previous: privateInput(name), shell: fromShell(name), binding };
+    pending.set(name, { ...prior, value });
+    setPrivateInput(name, value);
+  }
   function edits(names, hindsight = baseline.hindsight) {
     const changed = names.filter(name => pending.has(name));
     const fields = Object.create(null);
@@ -135,6 +143,20 @@ export function privateInputs() {
       });
     },
     source: name => pending.has(name) ? 'entered' : credentialSource(name),
+    // Only trusted connection editors can stage reviewed references and
+    // an explicit empty key. The standalone credential command stays narrow.
+    stage(values) {
+      const entries = Object.entries(values);
+      for (const [name, value] of entries) {
+        if (!connectionInputs.has(name) || typeof value !== 'string' || /[\r\n\0]/.test(value))
+          throw new Error('Choose a supported connection and single-line settings.');
+      }
+      for (const [name, value] of entries) {
+        stageValue(name, value);
+        inputSource(name, false);
+      }
+    },
+    entered: names => names.filter(name => pending.has(name)),
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
       if (issue) throw new Error(issue);
@@ -153,17 +175,15 @@ export function privateInputs() {
       if (isCancel(value)) return false;
       if (optional && !value.trim()) return;
       if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error(`Enter a single nonempty line for ${name}.`);
-      const previous = pending.has(name) ? pending.get(name).previous : privateInput(name);
-      const binding = pending.get(name)?.binding ?? memoryBinding.address;
+      stageValue(name, value, memoryBinding.address);
       if (name === 'HINDSIGHT_API_KEY') memoryBinding.address = address ?? settings(baseline).values.hindsight.url;
-      pending.set(name, { previous, value, binding });
-      setPrivateInput(name, value);
       return true;
     },
     discard(names) {
       for (const name of names) {
         if (!pending.has(name)) continue;
-        const { previous, binding } = pending.get(name);
+        const { previous, binding, shell } = pending.get(name);
+        inputSource(name, shell);
         if (name === 'HINDSIGHT_API_KEY') memoryBinding.address = binding;
         setPrivateInput(name, previous);
         pending.delete(name);

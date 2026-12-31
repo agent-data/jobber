@@ -9,7 +9,7 @@ import { telegramKeys } from './telegram-account.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
-import { providers } from '../models/connections.mjs';
+import { providers, memoryProviders } from '../models/connections.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { chatGptSetup } from './chatgpt-login.mjs';
 import { command, featureFlags, reviewCommand } from './setup-commands.mjs';
@@ -188,6 +188,15 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   for (const key of required) if (!(key === 'HINDSIGHT_API_KEY' ? accessKey : privateInput(key))?.trim()) missing.push(key);
   for (const destination of overview.destinations)
     for (const name of destination.credentials) keys.add(name);
+  // Only save the selected connections’ drafts. Include keyless choices
+  // after the required-key check. Review and logs expose names only.
+  const staged = [...chat].flatMap(id => [providers[id].key, ...providers[id].fields]);
+  if (services.managed && provider) {
+    const target = memoryProviders[provider];
+    staged.push('HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL',
+      ...(target?.fields ?? []), ...(target?.memoryFields ?? []), target?.key);
+  }
+  for (const name of privateInputs.entered(staged)) keys.add(name);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
   if (!options.memoryOnly) {

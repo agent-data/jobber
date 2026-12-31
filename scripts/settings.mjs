@@ -18,6 +18,12 @@ export const envPath = join(home, '.env');
 export const launchShell = { ...process.env };
 const processKeys = new Set(Object.keys(launchShell));
 export const fromShell = key => processKeys.has(key);
+// A wizard draft replaces the effective source as well as the value.
+// Discard restores both. Keep launchShell intact for child processes.
+export function inputSource(name, shell) {
+  if (shell) processKeys.add(name);
+  else processKeys.delete(name);
+}
 // Resolve each selected account with its own endpoint before creating any
 // adapters. A saved standard key has an implicit standard URL. A later shell
 // must not redirect it. See docs/storage.md#private-input and node:util.parseEnv.
@@ -51,7 +57,9 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
       readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
   }
   for (const [key, fields] of Object.entries(connectionFields)) {
-    if (!saved[key]?.trim()) continue;
+    // An explicit empty server key belongs to its saved address too.
+    if (!saved[key]?.trim() && !(saved[key] === '' && fields.some(field => saved[field]) &&
+        Object.values(providers).some(route => route.optionalKey && route.key === key))) continue;
     processKeys.delete(key);
     for (const base of fields) {
       processKeys.delete(base);
