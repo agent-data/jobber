@@ -3,7 +3,7 @@ import { withListedCapacity } from './model-readiness.mjs';
 import { connectionIdentity, connections, providers, memoryProviders, eveDefault } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { accountProgress, login } from './chatgpt-login.mjs';
-import { ModelDiscoveryError, datedCatalog, discoverModels, gatewayDefault, languageModels, privateEndpoint } from '../models/discovery.mjs';
+import { ModelDiscoveryError, datedCatalog, discoverModels, gatewayDefault, languageModels, modelLimit, privateEndpoint } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
 
 // Clack owns rendering, search and cancellation. Load inventory once per refresh,
@@ -97,23 +97,22 @@ export async function memoryInventory(lists, memory, signal) {
   return entry ?? {};
 }
 
-// One public inventory and one provider-ID map. A successful empty list,
-// denied account or stale list cannot supply an automatic default.
+// Gateway annotates the same catalog for authenticated requests. Reuse the
+// selected complete list, then resolve Hindsight's ID in the provider map.
 export async function findGatewayDefault(lists, memory, report = () => {}) {
-  const target = { provider: 'gateway', credential: providers.gateway.key, scope: 'public' };
-  const account = lists.get({ ...target, scope: 'account' });
-  if (account?.error) return void report('Gateway could not check your account. Try again or choose a model.');
-  if (account && !account.inventory.models.length) return void report('Your Gateway account listed no models.');
+  if (memory.custom) return void report('Use an exact memory model for a custom connection.');
+  const target = listTarget(lists, providers.gateway, memory);
+  const account = target.scope === 'account';
   let entry = lists.get(target);
-  if (!entry || entry.error?.temporary) entry = await lists.refresh(target, () => discoverModels('gateway'));
-  if (entry.error) return void report('The public Gateway catalog is unavailable. Try again or choose a model.');
-  if (!entry.inventory.models.length) return void report('The public Gateway catalog returned no models.');
+  if (!entry || (!account && entry.error?.temporary))
+    entry = await lists.refresh(target, () => discoverModels('gateway', target));
+  if (entry.error) return void report(account ? 'Gateway could not check your account. Try again or choose a model.'
+    : 'The public Gateway catalog is unavailable. Try again or choose a model.');
+  if (!entry.inventory.models.length) return void report(account ? 'Your Gateway account listed no models.'
+    : 'The public Gateway catalog returned no models.');
   try {
-    const match = await gatewayDefault(memory.defaultModel, entry.inventory);
-    if (!match || (match.maxOutput && match.maxOutput < memory.maxCompletion))
-      return void report('No unique, compatible Gateway model matched the Hindsight default.');
-    if (account && !languageModels(account.inventory, 'memory').some(row => row.id === match.id))
-      return void report('Your Gateway account did not list the Hindsight default.');
+    const match = await gatewayDefault(memory.defaultModel, entry.inventory, undefined, memory);
+    if (!match) return void report('No unique, compatible Gateway model matched the Hindsight default.');
     return match.id;
   } catch {
     report('The Gateway model mapping is unavailable. Try again or choose a model.');
@@ -165,7 +164,7 @@ async function exactModel(io) {
   return isCancel(value) ? null : { id: value.trim() };
 }
 
-async function search(io, inventory, memory, broader, current, suggested, role) {
+async function search(io, inventory, { memory, suggested, role }, broader, current) {
   const rows = broader ? inventory.models : languageModels(inventory, role, memory);
   if (memory && suggested && !broader) {
     const index = rows.findIndex(row => row.id === suggested);
@@ -186,8 +185,12 @@ async function search(io, inventory, memory, broader, current, suggested, role) 
   const retained = rows.find(row => row.id === saved);
   const preferred = !memory && !retained ? eveDefault(provider) : undefined;
   const start = retained ?? rows.find(row => row.id === preferred);
-  const options = rows.map(row => [row, row.name + (row.id === preferred ? ' (Eve default)' : memory && row.id === suggested ? ' (chat model)' : ''),
-    [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ')]);
+  const options = rows.map(row => {
+    const suffix = row.id === preferred ? ' (Eve default)' : memory && row.id === suggested ? ' (chat model)' : '';
+    const limit = broader && modelLimit(provider, row, role, memory);
+    const label = row.name + suffix + (limit ? ' · ' + limit : '');
+    return [row, label, [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ')];
+  });
   const result = await choiceList(memory ? 'Memory model' : 'Chat model', options, {
     ...io, focus: start, filter: ([row], query) => (row.name + ' ' + row.id).toLowerCase().includes(query),
     actions: [['exact', 'Enter a model ID'], ...(!broader ? [['all', 'Browse all models']] : []), ['more', 'More options'], ['back', memory ? 'Back to memory' : 'Back to providers']],
@@ -257,7 +260,7 @@ async function browse(io, provider, options, current) {
     if (action === 'search' || action === 'all') {
       const dated = entry?.error || manual ? ' · dated ' + inventory.observedAt.slice(0, 10) : '';
       say((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
-      const row = await search(io, inventory, memory, action === 'all', current, options.suggested, options.role);
+      const row = await search(io, inventory, options, action === 'all', current);
       if (row === 'all') { action = row; continue; }
       if (row !== 'more') return row;
     }
@@ -271,7 +274,7 @@ async function browse(io, provider, options, current) {
         ['all', 'Browse all models · some may be incompatible']] : []),
       ...(!manual ? [['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list]] : []),
       ...(plan && !memory && !lists.signedIn ? [] : [['exact', 'Enter a model ID']]),
-      ...(error?.temporary && !inventory && route.snapshot ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
+      ...(error?.temporary && !inventory && route.snapshot && (provider !== 'gateway' || target.scope === 'public') ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
       ...(route.publicList && target.scope === 'public' ? [['account', 'List account models with ' + credential]] : []),
       ...(beforeList && credential && !route.optionalKey && !manual && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
       ['back', memory ? 'Back to memory' : 'Back to providers'],
@@ -321,7 +324,7 @@ export async function tuneSelection(current, metadata, { input = process.stdin, 
   if (metadata?.contextWindow) output.write(`Provider-listed context window: ${metadata.contextWindow} tokens.\n`);
   if (metadata?.effort) output.write(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.\n`);
   else output.write('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.\n');
-  output.write('Choose a model that supports this API, tools and structured output for quick review. Listing alone cannot verify support.\n');
+  output.write('A model listing cannot verify compatibility.\n');
   let speed;
   if (provider === 'gateway' && (metadata?.priority || current.speed)) {
     speed = await select({ ...io, message: 'Gateway speed', initialValue: current.speed ?? 'standard',

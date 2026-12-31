@@ -80,17 +80,60 @@ async function pickerInputs(t, entries) {
   return { input, output, signal: AbortSignal.timeout(5000), transcript: () => transcript };
 }
 
+test('release types override text-shaped output on embeddings, transcription and reranking', async () => {
+  const { datedCatalog } = await import('../models/discovery.mjs');
+  for (const [provider, id] of [['openai', 'text-embedding-3-large'], ['groq', 'whisper-large-v3'],
+    ['gateway', 'cohere/rerank-v4-pro']]) {
+    const inventory = datedCatalog(provider);
+    const row = inventory.models.find(item => item.id === id);
+    assert.ok(row);
+    assert.equal(withCapabilities(provider, { id }).text, false);
+    for (const role of ['main', 'chat', 'quick', 'deep', 'memory'])
+      assert.ok(!languageModels(inventory, role).includes(row));
+  }
+});
+
+test('Perplexity requests the Agent API key without showing the old Sonar catalog', async t => {
+  const { datedCatalog, listModels } = await import('../models/discovery.mjs');
+  const name = 'PERPLEXITY_API_KEY';
+  const key = process.env[name];
+  delete process.env[name];
+  t.after(() => { if (key !== undefined) process.env[name] = key; });
+  const result = await listModels('perplexity');
+  assert.match(result.next, /PERPLEXITY_API_KEY.*exact model ID/);
+  assert.equal(datedCatalog('perplexity'), undefined);
+});
+
+test('command and conversational lists expose the same dated full catalog on a manual connection', async t => {
+  const { default: tool } = await import('../agent/tools/model_settings.ts');
+  const { modelCommand } = await import('../scripts/models.mjs');
+  const provider = 'minimax';
+  const run = async role => {
+    const command = await modelCommand(['list', '--provider', provider, ...(role ? ['--role', role] : [])]);
+    const reply = await tool.execute(tool.inputSchema.parse({ operation: 'list', provider, role }));
+    assert.deepEqual(reply, command);
+    assert.equal(reply.source, 'Models.dev');
+    assert.equal(reply.observedAt, catalog.observedAt);
+    assert.match(reply.access, /unverified/);
+    return reply.models.map(row => row.id);
+  };
+  const ids = catalog.providers.minimax.map(row => row.id);
+  assert.deepEqual(await run('all'), ids);
+  assert.deepEqual(await run(), ids);
+  await assert.rejects(modelCommand(['list', '--provider', provider, '--role', 'other']), /main.*deep.*all/);
+});
+
 test('a service without a verified list offers its own dated public names, even without a key', async t => {
   const { pickModelChoice } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [
-    ['Model provider', 'Perplexity\x1b[B \r'], ['Browse all models', '\x1b[B \r'], ['Sonar', '\x1b'],
+    ['Model provider', 'MiniMax\x1b[B \r'], ['MiniMax-M2', '\x1b'],
   ]);
   assert.equal(await pickModelChoice(undefined, ui), null);
   assert.match(ui.transcript(), /Models.dev.*dated \d{4}-\d{2}-\d{2}.*unverified/);
-  assert.match(ui.transcript(), /Sonar/);
+  assert.match(ui.transcript(), /MiniMax-M2/);
   assert.match(ui.transcript(), /Browse all models/);
   assert.match(ui.transcript(), /Enter a model ID/);
-  assert.doesNotMatch(ui.transcript(), /Reading Perplexity|with undefined/);
+  assert.doesNotMatch(ui.transcript(), /Reading MiniMax|with undefined/);
 });
 
 test('the model picker accepts an exact ID without credentials', async t => {
