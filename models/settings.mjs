@@ -64,8 +64,17 @@ export function readRoleSelection(role) {
   if (!['main', 'deep'].includes(role)) throw new Error('Model role must be main or deep.');
   return modelSettingsReport(readModelSettings()).effective[role];
 }
+function quickOverride() {
+  return process.env.JOBBER_QUICK_MODEL_SET === 'false' ? undefined : process.env.JOBBER_QUICK_MODEL;
+}
+
+// Setup needs the same decision before a first main model has been chosen.
+export function quickSource(models, override = quickOverride()) {
+  return override !== undefined ? 'JOBBER_QUICK_MODEL' : models?.quick ? 'models.quick' : 'main';
+}
+
 export function modelSettingsReport(models) {
-  const override = process.env.JOBBER_QUICK_MODEL_SET === 'false' ? undefined : process.env.JOBBER_QUICK_MODEL;
+  const override = quickOverride();
   let quick = !models.quick ? models.main : models.quick.provider ? models.quick : null;
   if (override !== undefined)
     quick = override.trim() ? { provider: 'openai', model: override, reasoning: 'provider-default' } : null;
@@ -73,7 +82,7 @@ export function modelSettingsReport(models) {
     ? 'JOBBER_QUICK_MODEL is blank. Remove the assignment or supply a direct OpenAI model ID and restart.'
     : 'Confirm the previous models.quick.model choice. Remove models.quick to follow main or specify its provider, model and reasoning.';
   return { saved: models, effective: { main: models.main, deep: models.deep.followMain === true ? models.main : models.deep, quick },
-    quickSource: override !== undefined ? 'JOBBER_QUICK_MODEL' : models.quick ? 'models.quick' : 'main',
+    quickSource: quickSource(models, override),
     ...(quick === null ? { quickIssue } : {}),
     legacyEnvironmentIgnored: ['JOBBER_MODEL_PROVIDER', 'JOBBER_MODEL', 'JOBBER_MODEL_REASONING', 'JOBBER_REVIEW_PROVIDER', 'JOBBER_REVIEW_MODEL', 'JOBBER_REVIEW_REASONING'].filter(name => process.env[name] !== undefined),
     scope: 'shared', applies: 'subsequent-turns', currentTurn: 'Keeps its selected model.',

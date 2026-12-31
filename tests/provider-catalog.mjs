@@ -33,7 +33,7 @@ test('a newly listed Gateway model retains verified capacity in setup and models
     env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' }, encoding: 'utf8',
   }));
   const selected = await pickModelChoice(undefined, { ...picker([
-    ['Model provider', '\x1b[B'.repeat(2) + ' \r'], ['Type to search', 'vercel/auto\x1b[B \r'],
+    ['Model provider', 'gateway\x1b[B \r'], ['Chat model', 'vercel/auto\x1b[B \r'],
   ]), beforeList: () => assert.fail('Gateway public browsing must not request credentials') });
   assert.equal(selected.choice.model, 'vercel/auto');
   const baseline = config('setup', '--json', '--provider', 'gateway', '--model', selected.choice.model);
@@ -45,8 +45,8 @@ test('a newly listed Gateway model retains verified capacity in setup and models
   execFileSync(process.execPath, ['scripts/jobber.mjs', 'setup', '--provider', 'google', '--model', 'gemini-2.5-flash-lite'],
     { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_MODE: 'external' } });
   const result = await modelPicker(picker([
-    ['Model role', '\r'], ['Model provider', '\x1b[B'.repeat(3) + ' \r'],
-    ['Type to search', 'vercel/auto\x1b[B \r'], ['Reasoning (Eve setting)', '\r'],
+    ['Model role', '\r'], ['Model provider', 'gateway\x1b[B \r'],
+    ['Chat model', 'vercel/auto\x1b[B \r'], ['Reasoning (Eve setting)', '\r'],
   ]));
   assert.equal(result.status, 'saved');
   assert.deepEqual(result.saved.main, selected.choice);
@@ -56,6 +56,29 @@ test('a newly listed Gateway model retains verified capacity in setup and models
     assert.equal(report.contextWindowTokens, selected.metadata.contextWindow);
   }
 });
+
+test('memory reuses the matching live list but not a changed credential or a failed refresh',
+  { skip: !http.setGlobalProxyFromEnv }, async () => {
+    const { memoryInventory } = await import('../scripts/model-picker.mjs');
+    const lists = modelLists();
+    const target = { provider: 'gateway', credential: 'AI_GATEWAY_API_KEY', scope: 'public' };
+    const memory = { route: target.provider, credential: target.credential, cachedOnly: true };
+    const read = () => discoverModels('gateway', { scope: 'public' });
+    const { inventory } = await lists.refresh(target, read);
+    assert.ok(inventory?.models.length);
+    assert.equal((await memoryInventory(lists, memory)).inventory, inventory);
+    assert.equal((await memoryInventory(lists, { ...memory, credential: 'HINDSIGHT_API_LLM_API_KEY' })).inventory, undefined);
+    const restore = http.setGlobalProxyFromEnv({ HTTPS_PROXY: 'http://127.0.0.1:1' });
+    try {
+      const failed = await lists.refresh(target, read);
+      assert.equal(failed.error.temporary, true);
+      assert.equal(failed.inventory, inventory); // Explicit stale browsing only.
+      assert.equal((await memoryInventory(lists, memory)).inventory, undefined);
+      assert.equal(lists.matching(target.provider, target.credential), undefined);
+    } finally { restore(); }
+    lists.invalidate(target.credential);
+    assert.equal(lists.get(target), undefined);
+  });
 
 test('an explicit Gateway default retry can recover after a refused connection',
   { skip: !http.setGlobalProxyFromEnv || !process.env.JOBBER_HINDSIGHT_PYTHON }, async () => {

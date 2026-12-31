@@ -15,6 +15,13 @@ import time
 mark = b" \r"
 
 
+def find_provider(name):
+    return name + down + mark
+
+
+openai = b"OpenAI (API key)"
+
+
 def wizard(steps, *args, env=None, command=None, cwd=None, exit_code=1, chat=False, step_timeout=10):
     # Clack uses the terminal on stdin and stderr. A pipe alone bypasses setup.
     # https://docs.python.org/3/library/pty.html#pty.openpty
@@ -84,19 +91,23 @@ up = b"\x1b[A"
 checked = "◼ ".encode()
 if sys.argv[1:] == ["provider"]:
     for columns in ("60", "80"):
-        _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"2\r" + down + b" \r"),
-                           (b"Anthropic API key", b"\x1b")], env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
+        _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"gro"),
+                           ((b"Groq", b"xAI Grok"), b"kz"), (b"No matching providers.", down + b"\r"),
+                           (b"Press Space", b"\x7f" + down + mark),
+                           (b"xAI Grok API key", b"\x1b")], env=dict(os.environ, COLUMNS=columns, NO_COLOR="1"))
         assert "── Model provider ".ljust(55, "─").encode() in shown and b"Enter Continue to API access" in shown
-        assert "› ○ OpenAI (API key)".encode() in shown and "● Anthropic".encode() in shown
+        assert "› ○ Alibaba".encode() in shown and "● xAI Grok".encode() in shown
         assert b"Enter a model ID" not in shown and b"Reading" not in shown
-    _, accessible = wizard([(b"Model provider", down + b" "), (b"Selected", b"\x1b")],
+        assert b"Groq API key" not in shown and b"Checking ChatGPT sign-in" not in shown
+    _, accessible = wizard([(b"Model provider", b"gemiz"), (b"No matching providers.", b"\x15anthropic"),
+                            (b"results", down + b" "), (b"Selected", b"\x1b")],
                            env=dict(os.environ, COLUMNS="60", NO_COLOR="1", ACCESSIBLE="1"))
     assert b"Anthropic" in accessible and b"\x1b[" not in accessible
     sys.exit(0)
 
 if sys.argv[1:] == ["models"]:
     for columns in ("60", "80"):
-        _, shown = wizard([(b"Model provider", down + b" \r"), (b"Anthropic API key", b"local input\r"),
+        _, shown = wizard([(b"Model provider", find_provider(b"Anthropic")), (b"Anthropic API key", b"local input\r"),
                            (b"Browse dated", down * 2 + b" \r"), (b"Type to search", b"\r"),
                            (b"Press Space", b"Claude Sonnet 5"), (b"Space types", down + b" "),
                            ("● Claude Sonnet 5".encode(), b"z\r"), (b"Press Space", b"\x1b")],
@@ -108,7 +119,7 @@ if sys.argv[1:] == ["models"]:
 
 if sys.argv[1:] == ["first"]:
     root = Path(os.environ["JOBBER_HOME"])
-    opened = [(b"Model provider", b" \r"), (b"OpenAI API key", b"local input\r"),
+    opened = [(b"Model provider", find_provider(openai)), (b"OpenAI API key", b"local input\r"),
               (b"Enter a model ID", down + b" \r"), (b"Exact model ID", b"gpt-4.1\r")]
     _, result = wizard(opened + [(b"Save and finish later", up + b" \r")], exit_code=0)
     assert b"Checking agent-data access" not in result and b"Start Jobber when" not in result
@@ -233,11 +244,11 @@ channels = [change, (b"Change connections", down * 2 + b"\r")]
 later = (b"Save and finish later", down * 2 + b"\r")
 typed = b"local input\r"
 enter_id = [(b"Enter a model ID", down + mark), (b"Exact model ID", b"gpt-4.1\r")]
-direct = [(provider, mark), (b"OpenAI API key", typed), *enter_id]
+direct = [(provider, find_provider(openai)), (b"OpenAI API key", typed), *enter_id]
 skip = (optional, b"\r")
 offline = (b"Continue unchecked", down + mark)
 search_key = [(b"agent-data API key", typed), offline]
-existing = [(provider, mark), (b"Use your existing OpenAI API key?", b"\r"), *enter_id]
+existing = [(provider, find_provider(openai)), (b"Use your existing OpenAI API key?", b"\r"), *enter_id]
 reuse = [(b"Use your existing agent-data API key?", b"\r"), offline]
 offer = [(b"Choose a number:", b"1\r")]
 
@@ -728,7 +739,7 @@ if sys.argv[1:] == ["memory-back"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()
     env = dict(os.environ, HINDSIGHT_API_LLM_API_KEY="local input")
-    gateway = [(provider, down * 2 + mark), enter_id[0], (b"Exact model ID", b"openai/gpt-4.1\r"),
+    gateway = [(provider, find_provider(b"Gateway")), enter_id[0], (b"Exact model ID", b"openai/gpt-4.1\r"),
                (b"Vercel AI Gateway API key", typed)]
     prior = b"http://127.0.0.1:8889"
     _, result = wizard(gateway + [(b"Memory service", down + mark),
@@ -743,13 +754,13 @@ if sys.argv[1:] == ["memory-draft"]:
     assert not root.exists()
     env = dict(os.environ, OPENAI_API_KEY="local input", OPENAI_BASE_URL="http://127.0.0.1:1/v1",
                AGENT_DATA_BASE_URL="http://127.0.0.1:1")
-    setup = [(provider, mark), enter_id[1], (b"Use your existing OpenAI API key?", b"\r"),
+    setup = [(provider, find_provider(openai)), enter_id[1], (b"Use your existing OpenAI API key?", b"\r"),
              (b"Memory service", mark), (b"HINDSIGHT_API_LLM_API_KEY", typed),
              (b"agent-data API key", typed), skip, change]
     for route, steps in [
         ("memory", [(b"Change memory service", down * 4 + b"\r"), (b"Memory service", down * 2 + mark),
                     (b"Provider for memory generation", down + mark), (b"Anthropic API key", typed)]),
-        ("chat", [(b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+        ("chat", [(b"Change provider or model", b"\r"), (provider, find_provider(b"Anthropic")),
                   (b"Anthropic API key", typed), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r")])]:
         private = root / route
         check = [(b"Approve these destinations", b"y")]
@@ -812,7 +823,7 @@ if sys.argv[1:] == ["memory-conflict"]:
     def selected():
         return json.loads(subprocess.check_output(command + ["--json"], env=env))["memory"]["credential"]
     assert selected() == "HINDSIGHT_API_LLM_API_KEY"
-    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, find_provider(b"Anthropic")),
              (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r"), later]
     _, transcript = wizard(edits, env=env, exit_code=1, step_timeout=30)
     assert selected() == "HINDSIGHT_API_LLM_API_KEY"
@@ -865,7 +876,7 @@ if sys.argv[1:] == ["memory-consent"]:
     assert not root.exists()
     env = dict(os.environ, OPENAI_BASE_URL="http://127.0.0.1:1/v1", OPENAI_API_KEY="local input")
     env.pop("JOBBER_HINDSIGHT_PYTHON", None)
-    choose = [(provider, mark), (b"Exact model ID", b"gpt-4.1\r"),
+    choose = [(provider, find_provider(openai)), (b"Exact model ID", b"gpt-4.1\r"),
               (b"Use your existing OpenAI API key?", b"\r"), (b"Memory service", up + mark)]
     _, result = wizard(choose + [(b"Approve these destinations", b"n")], env=env)
     assert b"OPENAI_BASE_URL" in result and not root.exists()
@@ -912,7 +923,7 @@ if sys.argv[1:] == ["running-account"]:
     current = json.loads(subprocess.check_output(["node", "scripts/jobber.mjs", "status"]))
     assert current["state"] == "ready" and [c["id"] for c in current["connections"]] == ["terminal"]
     switch = [(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-              (provider, down * 2 + mark),
+              (provider, find_provider(b"Anthropic")),
              (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r")]
     preview = [*switch, (b"Use Anthropic for memory too", b"\x1b")]
     _, changed = wizard(preview, env=dict(os.environ, ANTHROPIC_API_KEY="local input replacement"))
@@ -950,7 +961,7 @@ if sys.argv[1:] in (["running-conflict"], ["running-preferences"]):
         return b"\r"
 
     _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-                        (provider, down + mark),
+                        (provider, find_provider(openai)),
                         (b"Use your existing OpenAI API key?", b"\r"), *enter_id,
                         *edit, (b"Save and restart Jobber", concurrent_edit)],
                        env=dict(os.environ, OPENAI_API_KEY="local input replacement"), step_timeout=130)
@@ -968,7 +979,7 @@ if sys.argv[1:] in (["running-conflict"], ["running-preferences"]):
 if sys.argv[1:] == ["running-previous-key"]:
     assert all(os.environ[key] == "local input" for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AGENT_DATA_API_KEY"))
     _, result = wizard([(b"Check live services", b"n"), change, (b"Change provider or model", b"\r"),
-                        (provider, down + mark),
+                        (provider, find_provider(openai)),
                         (b"Use your existing OpenAI API key?", b"\r"), *enter_id,
                         (b"Use OpenAI for memory too", down * 2 + b"\r"),
                         (b"Change a private credential", down * 3 + b"\r"),
@@ -986,7 +997,7 @@ if sys.argv[1:] == ["provider-change"]:
     subprocess.run(command + ["--provider", "openai", "--model", "gpt-4.1"], check=True, stdout=subprocess.PIPE)
     (root / ".env").write_text("OPENAI_API_KEY=local entry\nAGENT_DATA_API_KEY=local entry\n")
     (root / ".env").chmod(0o600)
-    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, down * 2 + mark),
+    edits = [skip, change, (b"Change provider or model", b"\r"), (provider, find_provider(b"Anthropic")),
              (b"Use your existing Anthropic API key?", b"\r"), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r"),
              (b"Use Anthropic for memory too", down + b"\r"), later]
     _, transcript = wizard(edits, env=dict(os.environ, ANTHROPIC_API_KEY="local input"), exit_code=0)
@@ -1150,7 +1161,7 @@ if sys.argv[1:] == ["memory"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["custom"]:
-    _, result = wizard([(provider, mark), enter_id[1],
+    _, result = wizard([(provider, find_provider(openai)), enter_id[1],
         (b"Use your existing OpenAI API key?", b"\r"),
         (b"agent-data API key", typed), skip, cancel])
     assert b"OPENAI_BASE_URL" in result and b"AGENT_DATA_BASE_URL" in result
@@ -1161,12 +1172,13 @@ if sys.argv[1:] == ["custom"]:
 # Enter alone never chooses a vendor. Search only after the owner asks for models.
 first = cancel_at([(provider, b"\x1b")])
 assert b"Linq" not in first and b"PostgreSQL" not in first
-cancel_at([(provider, mark), (b"OpenAI API key", typed), (b"Back to providers", up + mark), (provider, b"\x1b")])
+cancel_at([(provider, find_provider(openai)), (b"OpenAI API key", typed), (b"Back to providers", up + mark), (provider, b"\x1b")])
 cancel_at([(b"Which features", b"\x1b")], "--", "--software-only")
-for number, label in [(1, b"OpenAI"), (2, b"Anthropic"), (5, b"Google Gemini"), (6, b"OpenRouter")]:
-    model = cancel_at([(provider, down * (number - 1) + mark), (label + b" API key", b"\x1b")])
+for label in [b"OpenAI", b"Anthropic", b"Google Gemini", b"OpenRouter"]:
+    model = cancel_at([(provider, find_provider(label + b" (API key)")), (label + b" API key", b"\x1b")])
     assert b"Back to providers" not in model
-assert b"ChatGPT" in first and b"sign in" in first and b"Enter a model ID" not in first
+plan = cancel_at([(provider, b"chatgpt"), (b"ChatGPT (sign in)", b"\x1b")])
+assert b"ChatGPT" in plan and b"sign in" in plan and b"Enter a model ID" not in plan + first
 if not intel:
     local = cancel_at(direct + [(b"Save and finish later", b"\x1b")])
     assert b"Hindsight" in local and b"CPU" in local and b"hindsight-api==" in local
@@ -1213,13 +1225,13 @@ cancel_at(direct + [(b"Memory service", mark), (b"HINDSIGHT_API_KEY", b"\x1b")],
 blocked = dict(os.environ, JOBBER_HINDSIGHT_PYTHON=os.path.join(os.environ["HOME"], "missing", "python"))
 _, review = wizard(direct + [external[0], external[1]], env=blocked)
 assert b"JOBBER_HINDSIGHT_PYTHON" in review and b"Checking agent-data access" not in review
-gateway = [(provider, down * 2 + mark), (b"Enter a model ID", down + mark), (b"Exact model ID", b"openai/gpt-4.1\r"),
+gateway = [(provider, find_provider(b"Gateway")), (b"Enter a model ID", down + mark), (b"Exact model ID", b"openai/gpt-4.1\r"),
            (b"Vercel AI Gateway API key", typed), (b"Memory service", b"\x1b")]
 review = cancel_at(gateway)
 if not intel:
     assert b"public Gateway catalog" in review
 custom = dict(os.environ, OPENAI_BASE_URL="http://localhost:11434/v1")
-_, review = wizard([(provider, mark), enter_id[1], (b"Memory service", b"\x1b")], env=custom)
+_, review = wizard([(provider, find_provider(openai)), enter_id[1], (b"Memory service", b"\x1b")], env=custom)
 assert b"localhost:11434" not in review and b"Public discovery is disabled" in review
 pinned = dict(os.environ, JOBBER_TIMEZONE="America/Chicago", JOBBER_HINDSIGHT_MODE="external")
 review = cancel_at(direct + [*search_key, skip, change, (b"Change connections", b"\x1b")], env=pinned)

@@ -7,6 +7,8 @@ import { MultiLinePrompt } from '@clack/core';
 import { confirm, password, text } from '@clack/prompts';
 import { approve, approveDownloads, ask, cancel, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, section, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
+import { privateEndpoint } from '../models/discovery.mjs';
+import { quickSource } from '../models/settings.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { chatGptSetup, login } from './chatgpt-login.mjs';
 import { checkMemorySignIn, memoryPlanModels, usesEvePlan } from './setup-memory.mjs';
@@ -356,14 +358,23 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   let metadata;
   let resolveGateway = false;
   let suggested = true;
+  // Use the same confirmed connection for the catalog and the eventual
+  // selection. Remote grants and optional server keys have separate owners.
+  async function prepareAccess(route, { memory } = {}) {
+    if (memory?.custom || route.optionalKey || privateEndpoint(route) || route.catalog === 'gateway') return;
+    const credential = memory?.credential ?? route.key;
+    if (credential && !['file', 'entered'].includes(inputs.source(credential))) await key(credential);
+  }
   async function pickModel() {
-    const picked = await ask(pickModelChoice(main, { beforeList: key, lists }));
+    const role = quickSource(saved.models) === 'main' ? 'main' : 'chat';
+    const picked = await ask(pickModelChoice(main, { beforeList: key, prepareAccess, lists, role }));
     metadata = picked.metadata;
     const changed = main?.provider !== picked.choice.provider;
     useModel(picked.choice);
     if (changed) {
       const credential = providerKeys[main.provider];
-      if (credential && !providers[main.provider].optionalKey && !directKeyIssue(credential)) await key(credential);
+      if (credential && !providers[main.provider].optionalKey && !directKeyIssue(credential) &&
+          !['file', 'entered'].includes(inputs.source(credential))) await key(credential);
       if (suggested && !saved.hindsight?.provider && !process.env.HINDSIGHT_API_LLM_PROVIDER) {
         delete edits['memory-model'];
         if (main.provider === 'gateway' && edits.memory === 'managed')

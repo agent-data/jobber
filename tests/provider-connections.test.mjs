@@ -192,6 +192,36 @@ test('legacy Hindsight Z.AI keeps its own grant and Volcano requires an explicit
   assert.match(result.failure, /HINDSIGHT_API_LLM_BASE_URL/);
 });
 
+test('discovery uses the selected catalog operation and credential, including keyless servers', () => {
+  const result = inspect(`
+    const requests = [];
+    globalThis.fetch = async (url, init) => {
+      const headers = new Headers(init.headers);
+      requests.push([String(url), headers.get('authorization'), init.redirect]);
+      throw new DOMException('Stop before network access.', 'AbortError');
+    };
+    const { discoverModels } = await import('./models/discovery.mjs');
+    process.env.OPENAI_API_KEY = 'other account';
+    process.env.COHERE_API_KEY = 'cohere input';
+    process.env.FIREWORKS_API_KEY = 'fireworks input';
+    process.env.XAI_API_KEY = 'xai input';
+    process.env.HINDSIGHT_API_LLM_API_KEY = 'memory input';
+    process.env.OLLAMA_CLOUD_API_KEY = 'other service';
+    for (const provider of ['xai', 'cohere', 'fireworks', 'ollama'])
+      await discoverModels(provider).catch(() => {});
+    await discoverModels('xai', { credential: 'HINDSIGHT_API_LLM_API_KEY' }).catch(() => {});
+    await discoverModels('xai', { credential: 'OPENAI_API_KEY' }).catch(() => {});
+    console.log(JSON.stringify(requests));
+  `);
+  assert.deepEqual(result, [
+    ['https://api.x.ai/v1/models', 'Bearer xai input', 'manual'],
+    ['https://api.cohere.com/v1/models?page_size=1000', 'Bearer cohere input', 'manual'],
+    ['https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200', 'Bearer fireworks input', 'manual'],
+    ['http://localhost:11434/api/tags', null, 'manual'],
+    ['https://api.x.ai/v1/models', 'Bearer memory input', 'manual'],
+  ]);
+});
+
 // Observe the native request at dispatch, aborting before any I/O. No model
 // response, local server or cloud account is simulated.
 test('hosted compatible routes cannot send an anonymous request or inherit an unrelated key', () => {

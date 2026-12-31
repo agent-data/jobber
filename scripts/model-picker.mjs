@@ -1,11 +1,9 @@
 import { choiceList } from './choice-list.mjs';
-import catalog from '../models/public-catalog.json' with { type: 'json' };
 import { withListedCapacity } from './model-readiness.mjs';
-import { providers, eveDefault } from '../models/native.mjs';
+import { connectionIdentity, connections, providers, memoryProviders, eveDefault } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
-import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { accountProgress, login } from './chatgpt-login.mjs';
-import { ModelDiscoveryError, describe, discoverModels, gatewayDefault, languageModels } from '../models/discovery.mjs';
+import { ModelDiscoveryError, datedCatalog, discoverModels, gatewayDefault, languageModels, privateEndpoint } from '../models/discovery.mjs';
 import { modelSettingsReport, readModelSettings, reasoningLevels, updateModelSettings } from '../models/settings.mjs';
 
 // Clack owns rendering, search and cancellation. Load inventory once per refresh,
@@ -28,7 +26,9 @@ export async function modelPicker({ input = process.stdin, output = process.stde
     if (isCancel(mode)) return cancelled();
     if (mode === 'follow') return updateModelSettings('deep', { followMain: true }, report.saved);
   }
-  const choice = await pickSelection(report.effective[role], io);
+  const choice = await pickSelection(report.effective[role], {
+    ...io, role: role === 'deep' ? 'deep' : report.quickSource === 'main' ? 'main' : 'chat',
+  });
   return choice ? updateModelSettings(role, choice, report.saved) : cancelled();
 }
 
@@ -43,35 +43,58 @@ export async function pickSelection(current, io = {}) {
 // its secret. Replacing a credential invalidates all matching lookups.
 export function modelLists() {
   const entries = new Map();
-  const id = ({ provider, credential, scope }) => [provider, credential, scope].join(':');
+  const id = ({ provider, credential, scope }) => JSON.stringify([connectionIdentity(provider), credential, scope]);
   return {
     signedIn: false,
     get: target => entries.get(id(target)),
     matching(provider, credential) {
       const route = { provider, credential };
       const entry = this.get({ ...route, scope: 'account' }) ?? this.get({ ...route, scope: 'public' });
-      return entry?.inventory;
+      return entry?.error ? undefined : entry?.inventory;
     },
     invalidate(credential) {
       for (const [key, entry] of entries) if (entry.credential === credential) entries.delete(key);
     },
     async refresh(target, read) {
-      const prior = this.get(target);
+      const key = id(target);
+      const prior = entries.get(key);
       try {
         const inventory = await read();
         const entry = { ...target, inventory };
-        entries.set(id(target), entry);
+        entries.set(key, entry);
         return entry;
       } catch (error) {
-        entries.delete(id(target));
+        entries.delete(key);
         if (!(error instanceof ModelDiscoveryError)) throw error;
         const entry = { ...target, error };
         if (error.temporary && target.provider !== 'chatgpt') entry.inventory = prior?.inventory;
-        entries.set(id(target), entry);
+        entries.set(key, entry);
         return entry;
       }
     },
   };
+}
+
+function listTarget(lists, route, memory) {
+  const provider = route.id;
+  const credential = route.catalog === 'chatgpt' ? memory ? 'Hindsight' : 'Eve' : memory?.credential ?? route.key;
+  const target = { provider, credential, scope: 'account' };
+  if (provider === 'gateway' && !lists.get(target)) target.scope = 'public';
+  return target;
+}
+
+// A matching complete live response can answer a default check. Prior
+// responses after an outage are reserved for explicit browsing. Never
+// trigger a plan login or contact a private address during a default check.
+export async function memoryInventory(lists, memory, signal) {
+  const route = connections[memory.route];
+  if (!route || memory.custom || route.catalog === 'manual' || route.catalog === 'chatgpt') return {};
+  const target = listTarget(lists, route, memory);
+  let entry = lists.get(target);
+  if (!entry && !memory.cachedOnly && !privateEndpoint(route))
+    entry = await lists.refresh(target, () => discoverModels(route.id, { ...target, signal }));
+  if (entry?.error) return { error: entry.error };
+  return entry ?? {};
 }
 
 // One public inventory and one provider-ID map. A successful empty list,
@@ -97,25 +120,41 @@ export async function findGatewayDefault(lists, memory, report = () => {}) {
   }
 }
 
-function backup(provider) {
-  const { observedAt, providers } = catalog;
-  return { provider, observedAt, source: 'Models.dev', models: providers[provider].map(describe) };
-}
-
 function customConnection(provider) {
-  const base = providers[provider]?.base;
-  return base && !publicBase(provider, privateInput(base));
+  const route = connections[provider];
+  return route && !route.optionalKey && privateEndpoint(route);
 }
 
-function providerOptions() {
-  return Object.entries(providers).map(([id, route]) => [id, route.name +
-    (customConnection(id) ? ' (custom endpoint)' : id === 'chatgpt' ? ' (sign in)' :
-      route.publicList && id === 'gateway' ? ' (public catalog)' : ' (API key)')]);
+// Search the displayed name and approved aliases only. The marked row
+// carries the exact connection to the next step. See docs/model-controls.md.
+export function pickProvider({ memory = false, current, ...io } = {}) {
+  const routes = memory ? memoryProviders : providers;
+  const choices = Object.entries(routes)
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name, 'en') || a.access.localeCompare(b.access, 'en'))
+    .map(([id, route]) => {
+      const access = route.catalog === 'chatgpt' ? memory ? 'separate sign-in and plan permission' : 'sign in' : route.access;
+      const custom = customConnection(route.id) ? ' · custom endpoint' : '';
+      return [id, route.name + ' (' + access + ')' + custom];
+    });
+  if (!memory && current) choices.unshift(['keep', 'Keep ' + current.provider + ' / ' + current.model]);
+  if (memory && current && !Object.hasOwn(routes, current)) choices.push([current, current + ' (configured)']);
+  const filter = ([id, label], query) => {
+    const terms = [label, ...(routes[id]?.aliases ?? [])].join(' ').toLowerCase();
+    return query.split(/\s+/).every(word => terms.includes(word));
+  };
+  return choiceList(memory ? 'Provider for memory generation' : 'Model provider', choices, {
+    ...io, filter, empty: 'No matching providers.',
+    actions: memory ? [['other', 'Enter another Hindsight provider name'], ['back', 'Back to memory services']] : [],
+    confirm: memory ? undefined : providerAction,
+  });
 }
 
 function providerAction(id) {
   if (id === 'keep') return 'Keep current model';
   if (customConnection(id)) return 'Enter model ID';
+  const route = connections[id];
+  if (route.optionalKey) return route.url ? 'List server models' : 'Choose server access';
+  if (!route.key && !route.helper) return 'Continue with ' + route.access;
   if (id === 'chatgpt') return 'Sign in and list models';
   return id === 'gateway' ? 'List public models' : 'Continue to API access';
 }
@@ -126,8 +165,12 @@ async function exactModel(io) {
   return isCancel(value) ? null : { id: value.trim() };
 }
 
-async function search(io, inventory, memory, broader, current) {
-  const rows = broader ? inventory.models : languageModels(inventory, memory ? 'memory' : 'chat');
+async function search(io, inventory, memory, broader, current, suggested, role) {
+  const rows = broader ? inventory.models : languageModels(inventory, role, memory);
+  if (memory && suggested && !broader) {
+    const index = rows.findIndex(row => row.id === suggested);
+    if (index > 0) rows.unshift(...rows.splice(index, 1));
+  }
   if (!rows.length) {
     io.output.write(inventory.models.length ? 'No models match these requirements. You can browse all listed models.\n'
       : inventory.scope === 'account' ? 'This account lists no models.\n' : 'This catalog lists no models.\n');
@@ -143,35 +186,49 @@ async function search(io, inventory, memory, broader, current) {
   const retained = rows.find(row => row.id === saved);
   const preferred = !memory && !retained ? eveDefault(provider) : undefined;
   const start = retained ?? rows.find(row => row.id === preferred);
-  const options = rows.map(row => [row, row.name + (row.id === preferred ? ' (Eve default)' : ''),
+  const options = rows.map(row => [row, row.name + (row.id === preferred ? ' (Eve default)' : memory && row.id === suggested ? ' (chat model)' : ''),
     [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ')]);
   const result = await choiceList(memory ? 'Memory model' : 'Chat model', options, {
     ...io, focus: start, filter: ([row], query) => (row.name + ' ' + row.id).toLowerCase().includes(query),
-    actions: [['exact', 'Enter a model ID'], ['more', 'More options'], ['back', memory ? 'Back to memory' : 'Back to providers']],
+    actions: [['exact', 'Enter a model ID'], ...(!broader ? [['all', 'Browse all models']] : []), ['more', 'More options'], ['back', memory ? 'Back to memory' : 'Back to providers']],
   });
   return isCancel(result) ? null : result === 'exact' ? exactModel(io) : result;
 }
 
 async function browse(io, provider, options, current) {
-  const { lists, beforeList, memory, memoryList } = options;
-  const route = providers[provider];
-  if (!route || (memory ? memory.custom : customConnection(provider))) {
+  const { lists, beforeList, prepareAccess, memory, memoryList } = options;
+  const route = connections[provider];
+  if (route && prepareAccess && !memory?.custom) {
+    const access = await prepareAccess(route, { memory, lists });
+    if (access === 'back') return 'back';
+    if (access === 'exact') return exactModel(io);
+  }
+  if (!route || memory?.custom || customConnection(provider)) {
     io.output.write('Custom or separate endpoint. Use an exact model ID. Public discovery is disabled.\n');
     return exactModel(io);
   }
   const plan = provider === 'chatgpt';
-  const credential = plan ? (memory ? 'Hindsight' : 'Eve') : memory?.credential ?? route.key;
-  const target = { provider, credential, scope: provider === 'gateway' ? 'public' : 'account' };
-  if (route.publicList && lists.get({ ...target, scope: 'account' })) target.scope = 'account';
+  const manual = route.catalog === 'manual';
+  const target = listTarget(lists, route, memory);
+  const { credential } = target;
   const say = line => io.output.write(line + '\n');
   const title = memory ? 'Memory model' : 'Chat model';
   if (plan) say('Sign-in can renew your session and survives cancellation.');
   let entry = lists.get(target);
-  let action = entry && !entry.error ? 'search' : !memory && !entry ? 'refresh' : 'more';
+  const explicit = (memory && plan) || provider === 'custom';
+  let action = entry ? entry.error ? 'more' : 'search' : explicit ? 'more' : 'refresh';
   let inventory = entry?.inventory;
+  if (manual) {
+    if (!prepareAccess && credential && !route.optionalKey) await beforeList?.(credential, false);
+    inventory = datedCatalog(provider);
+    say('This connection has no verified live model list.');
+    action = inventory ? 'search' : 'more';
+  }
   for (;;) {
     if (action === 'refresh' || action === 'replace') {
-      if (target.scope === 'account' && credential && !route.optionalKey && !plan) await beforeList?.(credential, action === 'replace');
+      if (target.scope === 'account' && credential && !route.optionalKey && !plan &&
+          (!prepareAccess || action === 'replace' || provider === 'gateway'))
+        await beforeList?.(credential, action === 'replace');
       if (plan) lists.invalidate(credential);
       entry = await lists.refresh(target, async () => {
         if (plan && memory) return memoryList(io.signal);
@@ -194,27 +251,29 @@ async function browse(io, provider, options, current) {
       action = entry.error ? 'more' : 'search';
     }
     if (action === 'backup') {
-      inventory = backup(provider);
+      inventory = datedCatalog(provider);
       action = 'search';
     }
     if (action === 'search' || action === 'all') {
-      const dated = entry?.error ? ' · dated ' + inventory.observedAt.slice(0, 10) : '';
+      const dated = entry?.error || manual ? ' · dated ' + inventory.observedAt.slice(0, 10) : '';
       say((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
-      const row = await search(io, inventory, memory, action === 'all', current);
+      const row = await search(io, inventory, memory, action === 'all', current, options.suggested, options.role);
+      if (row === 'all') { action = row; continue; }
       if (row !== 'more') return row;
     }
     const { error } = entry ?? {};
     if (error) say(error.message);
     const list = plan ? memory ? 'Hindsight account models · may renew login' : lists.signedIn ? 'ChatGPT model list' : 'ChatGPT sign-in and model list'
-      : target.scope === 'public' ? 'public models' : 'models with ' + credential;
+      : target.scope === 'public' ? 'public models' : route.optionalKey ? 'models on this server'
+      : credential ? 'models with ' + credential : 'models with ' + route.access;
     const choices = [
       ...(inventory?.models.length ? [['search', error ? 'Browse retained list · access unverified' : 'Search listed models'],
         ['all', 'Browse all models · some may be incompatible']] : []),
-      ['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list],
+      ...(!manual ? [['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list]] : []),
       ...(plan && !memory && !lists.signedIn ? [] : [['exact', 'Enter a model ID']]),
-      ...(error?.temporary && !inventory && !plan && catalog.providers[provider] ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
+      ...(error?.temporary && !inventory && route.snapshot ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
       ...(route.publicList && target.scope === 'public' ? [['account', 'List account models with ' + credential]] : []),
-      ...(beforeList && credential && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
+      ...(beforeList && credential && !route.optionalKey && !manual && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
       ['back', memory ? 'Back to memory' : 'Back to providers'],
     ];
     action = await choiceList(title, choices, io);
@@ -233,16 +292,14 @@ async function browse(io, provider, options, current) {
 // Confirming the provider authorizes only its labeled effect. Exact entry
 // stays offline, including on custom endpoints. See docs/model-controls.md.
 export async function pickModelChoice(current, { input = process.stdin, output = process.stderr, signal,
-  lists = modelLists(), beforeList, memory, memoryList } = {}) {
+  lists = modelLists(), beforeList, prepareAccess, memory, memoryList, suggested, role = memory ? 'memory' : 'main' } = {}) {
   const io = { input, output, signal };
   for (;;) {
-    const choices = providerOptions();
-    if (current) choices.unshift(['keep', 'Keep ' + current.provider + ' / ' + current.model]);
-    const provider = memory?.route ?? await choiceList('Model provider', choices, { ...io, confirm: providerAction });
+    const provider = memory?.route ?? await pickProvider({ ...io, current });
     if (isCancel(provider)) return null;
     if (provider === 'keep') return { choice: current };
     let row;
-    try { row = await browse(io, provider, { lists, beforeList, memory, memoryList }, current); }
+    try { row = await browse(io, provider, { lists, beforeList, prepareAccess, memory, memoryList, suggested, role }, current); }
     catch (error) {
       if (error.name === 'AbortError') return null;
       throw error;
