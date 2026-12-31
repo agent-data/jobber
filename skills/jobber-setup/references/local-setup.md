@@ -134,7 +134,7 @@ Check `status` for `ready` and `heartbeatVerified` for `true`. Check `connection
 
 Check [model readiness](../../../docs/model-controls.md#check-a-model-or-repair-a-blocked-choice) during review and after startup. In `modelReadiness`, check `main` (including scheduled work), `deep` and `quick` for this checkout. Before the first build, expect `pending-build` for main and deep. Follow the affected role’s `next` action. Resolving a model or creating the quick review adapter leaves account access and actual inference unverified.
 
-Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Follow the [next step for each connection](../../../README.md#conversation-channels). Use the current [MCP or A2A address](../../../docs/mcp.md#connect-a-trusted-assistant) after every restart.
+Use `npm run remote-info` to check authenticated access. Expect `kind` of `eve-agent-info` and `mode` of `production`. Never disable authentication. Follow the [next step for each connection](../../../docs/channels.md#check-each-connection). Use the current [MCP or A2A address](../../../docs/mcp.md#connect-a-trusted-assistant) after every restart.
 
 `npm run stop` preserves saved state. `npm run start` reuses the same build and enrollment. External Hindsight stays under its operator’s control. Preserve a disabled, changed, or deliberately removed heartbeat.
 

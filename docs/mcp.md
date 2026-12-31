@@ -6,7 +6,7 @@ Jobber supports Hermes, OpenClaw, Claude Code, Codex, OpenCode and other compati
 
 ## New installation
 
-Select your assistant during [setup](channels.md#choose-connections). For unlisted assistants, select **Other MCP app** or **A2A app**.
+You can [ask your assistant for the install command](#get-help-installing-jobber). Select your assistant during [setup](channels.md#choose-connections). For unlisted assistants, select **Other MCP app** or **A2A app**.
 
 ## Already running Jobber?
 
