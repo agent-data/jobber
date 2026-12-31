@@ -91,8 +91,10 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const services = servicePlan({ ...values.hindsight, provider }, generation);
   // Keep a saved connection usable until its replacement is installed.
   // Fresh drafts can still be saved and resumed before downloading.
-  if (runtime === 'stopped' && services.builtin && services.install.length &&
-      (saved.hindsight?.mode === 'external' || saved.hindsight?.provider && saved.hindsight.provider !== provider))
+  const previous = saved.hindsight;
+  const replacing = previous?.mode === 'external' || previous?.provider && previous.provider !== provider &&
+    (services.hindsightInstalled || previous.model);
+  if (runtime === 'stopped' && services.managed && services.install.length && replacing)
     services.installBeforeSave = true;
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
@@ -315,7 +317,7 @@ async function installDownloads(review, options, privateInputs, completed, appro
     try {
       prepareEnvironment(services, completed, { interactive: !options.json });
     } catch (error) {
-      if (services.builtin && !options.json)
+      if (!options.json && (services.builtin || services.installBeforeSave))
         return { ...review, status: 'memory-install-failed', next: error.message };
       error.resume = resume;
       throw error;
