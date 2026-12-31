@@ -7,7 +7,7 @@ import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBa
 import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
-import { providers } from '../models/connections.mjs';
+import { providers, memoryProviders } from '../models/connections.mjs';
 import { modelDefaults, modelsFromSettings, validateModelSettings } from '../models/settings.mjs';
 
 export { home };
@@ -66,7 +66,11 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     .map(field => 'HINDSIGHT_API_LLM_' + field);
   if (generation.some(fromShell)) {
     const provider = saved.HINDSIGHT_API_LLM_PROVIDER ?? readSettingsFile().hindsight?.provider;
-    if (provider === 'chatgpt' || savedGenerationKey(provider, saved)) {
+    // A lone shell address and a dedicated file key are a split pair.
+    // Let generationRoute explain that conflict on managed paths only.
+    const split = saved.HINDSIGHT_API_LLM_API_KEY && fromShell('HINDSIGHT_API_LLM_BASE_URL') &&
+      !fromShell('HINDSIGHT_API_LLM_API_KEY');
+    if (!split && (provider === 'chatgpt' || savedGenerationKey(provider, saved))) {
       for (const name of generation) {
         processKeys.delete(name);
         delete process.env[name];
@@ -124,6 +128,10 @@ export function memoryInputIssue(name, shellInputs) {
 export function eveEnvironment(hindsight = settings().values.hindsight) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
+  for (const target of Object.values(memoryProviders)) if (target.nativeAuth) {
+    for (const field of target.fields) delete env[field];
+    if (target.key) delete env[target.key];
+  }
   // Eve protects even an empty inherited value from project files. The Find
   // client omits an empty base so SDK 0.3.0 supplies its own default.
   // https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117
@@ -403,9 +411,9 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     workspace = values.workspace;
     address = values.hindsight.url;
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
-    if (!resolvedMemory && memory.requiresModel) throw new Error(memory.message);
+    if (!resolvedMemory && (memory.requiresModel || memory.missing?.includes('memory-provider'))) throw new Error(memory.message);
     if (!resolvedMemory && memory.defaultModel)
-      throw new Error('Choose a qualified gateway model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
+      throw new Error('Choose a qualified ' + memory.provider + ' model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
     message = memory.message;
     if (memory.provider && (!candidate.hindsight?.provider || candidate.hindsight.provider === memory.provider)) {
       candidate.hindsight = { ...candidate.hindsight, provider: memory.provider, model: candidate.hindsight?.model ?? memory.model };

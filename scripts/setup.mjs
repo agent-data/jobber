@@ -124,7 +124,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   try { validateModelSettings(candidate, { review: true }); }
   catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
   const provider = values.hindsight.provider ?? memoryProvider(main.provider);
-  if (!services.managed || services.hindsightInstalled)
+  if (!services.managed || services.hindsightInstalled || !provider)
     Object.assign(memory, memorySetup(values.hindsight, main));
   else {
     memory.provider = provider;
@@ -171,8 +171,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const accessKey = memoryKey(values.hindsight.url);
   if (accessKey) keys.add('HINDSIGHT_API_KEY');
   else if (process.env.HINDSIGHT_API_KEY) notices.push('The saved Hindsight key belongs to another address. Jobber will leave it out. Enter a matching key here if the new service requires one.');
-  if (memory.credential) keys.add(memory.credential);
+  if (memory.credential && !memory.optionalKey) keys.add(memory.credential);
   const required = [...keys];
+  if (memory.credential && memory.optionalKey) keys.add(memory.credential);
   // Save the owner's approved draft before installation. Only the installed
   // Hindsight provider decides which generation credentials are required.
   if (services.managed && !services.hindsightInstalled) {
@@ -215,7 +216,9 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (!missing.length) result.status = services.issue ? 'blocked' : 'review';
   const advice = [];
   for (const name of missing) {
+    if (name === 'memory-provider') continue;
     const issue = directKeyIssue(name) ?? memoryInputIssue(name, generationShellInputs) ??
+      (name.endsWith('_LITELLMROUTER_CONFIG') ? 'Set ' + name + ' privately. Include a model_list deployment with model_name "default".' : undefined) ??
       (chatFields.has(name) ? 'Set ' + name + ' for the selected model connection and repeat setup.' : undefined) ??
       (memory.missing?.includes(name) && 'Set ' + name + ' for the selected memory service before continuing.');
     if (issue) {
@@ -225,7 +228,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   }
   const firstKey = missing.find(name => Object.hasOwn(credentials, name));
   let next = advice.length ? advice.join(' ') : services.issue ?? (missing.includes('timezone') ? 'Supply your IANA time zone with --timezone and review again.'
-    : missing.includes('memory-model') ? memory.message
+    : missing.includes('memory-model') || missing.includes('memory-provider') ? memory.message
     : firstKey ? `Enter this privately, then repeat your review with the same choices. In your own terminal run\n${command('setup', '--credential')} ${firstKey}`
     : memory.missing?.length ? memory.message
     : missing.length ? 'Supply the missing inputs and review again.' : 'Review these choices before repeating with --apply.');

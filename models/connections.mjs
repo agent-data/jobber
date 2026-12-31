@@ -46,8 +46,8 @@ function server(name, prefix, url, hindsight, options = {}) {
   });
 }
 
-function signIn(name, hindsight) {
-  return { name, hindsight, access: 'Hindsight sign-in' };
+function signIn(name, hindsight, instructions) {
+  return { name, hindsight, access: 'Existing sign-in', instructions };
 }
 
 const routes = {
@@ -144,14 +144,29 @@ const routes = {
   llamacpp: { name: 'llama.cpp (built into Hindsight)', access: 'Local model file', hindsight: 'llamacpp' },
   litellm: { name: 'LiteLLM', access: 'Backend credentials', hindsight: 'litellm' },
   litellmrouter: { name: 'LiteLLM Router', access: 'Router configuration', hindsight: 'litellmrouter' },
-  'opencode-go': { name: 'OpenCode Go', access: 'Plan API key', hindsight: 'opencode-go', url: 'https://opencode.ai/zen/go/v1' },
-  'openai-codex': signIn('OpenAI Codex', 'openai-codex'),
-  'claude-code': signIn('Claude Code', 'claude-code'),
-  cursor: signIn('Cursor', 'cursor'),
-  antigravity: signIn('Google Antigravity', 'antigravity'),
-  'github-copilot': signIn('GitHub Copilot', 'github-copilot'),
-  nous: signIn('Nous', 'nous'),
-  'xai-oauth': signIn('SuperGrok', 'xai-oauth'),
+  'opencode-go': { name: 'OpenCode Go', access: 'Plan API key', hindsight: 'opencode-go',
+    key: 'HINDSIGHT_API_LLM_API_KEY', url: 'https://opencode.ai/zen/go/v1',
+    instructions: 'Check that your plan includes the selected model at the installed OpenCode Go endpoint.' },
+  'openai-codex': signIn('OpenAI Codex', 'openai-codex',
+    'Use codex login under this OS account. Point HINDSIGHT_API_LLM_CODEX_HOME at the directory containing auth.json if needed.'),
+  'claude-code': signIn('Claude Code', 'claude-code', 'Run claude auth login. Check your subscription terms before use.'),
+  'claude-code-token': { name: 'Claude Code', access: 'Setup token', hindsight: 'claude-code',
+    key: 'HINDSIGHT_API_LLM_API_KEY', instructions: 'Use claude setup-token. Check your subscription terms before use.' },
+  cursor: signIn('Cursor', 'cursor', 'Install cursor-agent and run cursor-agent login.'),
+  'cursor-key': { name: 'Cursor', access: 'API key', hindsight: 'cursor', key: 'HINDSIGHT_API_LLM_API_KEY',
+    instructions: 'Install cursor-agent and use a Cursor API key.' },
+  antigravity: signIn('Google Antigravity', 'antigravity', 'Run agy and sign in under this OS account. Check your local hooks.'),
+  'github-copilot': signIn('GitHub Copilot', 'github-copilot', 'Open the Copilot CLI and sign in under this OS account.'),
+  'github-copilot-token': { name: 'GitHub Copilot', access: 'GitHub token', hindsight: 'github-copilot',
+    key: 'COPILOT_GITHUB_TOKEN', nativeAuth: true, instructions: 'Use a GitHub token with Copilot access.' },
+  'anthropic-federation': { name: 'Anthropic', access: 'Workload identity federation', hindsight: 'anthropic',
+    nativeAuth: true, required: ['ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID'],
+    fields: ['ANTHROPIC_SERVICE_ACCOUNT_ID', 'ANTHROPIC_WORKSPACE_ID', 'ANTHROPIC_IDENTITY_TOKEN_FILE', 'ANTHROPIC_IDENTITY_TOKEN'],
+    instructions: 'Configure your Anthropic federation rule, organization and workload identity. Use a renewable identity token file when possible.' },
+  nous: signIn('Nous', 'nous', 'Run hermes portal under this OS account to sign in to Nous.'),
+  'xai-oauth': signIn('SuperGrok', 'xai-oauth',
+    'Use the managed Python interpreter with -m hindsight_api.engine.providers.xai_oauth_auth login. Check HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH.'),
+
 };
 
 export const connections = Object.fromEntries(Object.entries(routes).map(([id, route]) => {

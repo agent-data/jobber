@@ -8,7 +8,25 @@ from hindsight_api.config import DEFAULT_RERANKER_OPENROUTER_BASE_URL, PROVIDER_
 from hindsight_api.provider_auth import is_custom_llm_provider, requires_api_key
 
 
-config = HindsightConfig.from_env()
+try:
+    config = HindsightConfig.from_env()
+except ValueError as error:
+    # The native parser names the variable but includes private JSON errors.
+    name = str(error).split(":", 1)[0].removeprefix("Invalid ")
+    if name in os.environ and name.endswith("_LITELLMROUTER_CONFIG"):
+        print(json.dumps({"invalidRouter": name}))
+        raise SystemExit
+    raise
+# Hindsight 1.3.1 always dispatches to the "default" group. LiteLLM owns
+# deployment validation. Starting Router here can initialize real clients.
+def check_router(value, prefix):
+    deployments = value.get("model_list") if isinstance(value, dict) else None
+    if not isinstance(deployments, list) or not any(
+        isinstance(row, dict) and row.get("model_name") == "default" for row in deployments
+    ):
+        missing.append("HINDSIGHT_API_" + prefix.upper() + "LITELLMROUTER_CONFIG")
+
+
 chatgpt = required = False
 chains = {}
 overrides = []
@@ -51,6 +69,10 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     providers = [target.lower()]
     if strategy:
         providers.extend(m.provider.lower() for m in members)
+    if target.lower() == "litellmrouter" and operation != "vlm":
+        fallback = config.reflect_llm_litellmrouter_config if operation == "mental_model_refresh" else None
+        check_router(getattr(config, prefix + "litellmrouter_config") or fallback or config.llm_litellmrouter_config,
+                     prefix)
     if "chatgpt" in providers:
         chatgpt = True
         # Failover and round-robin can try another member. Metadata routes
@@ -132,7 +154,10 @@ if config.reranker_provider.lower() == "openrouter" and not os.getenv("HINDSIGHT
         missing.append("HINDSIGHT_API_RERANKER_OPENROUTER_API_KEY")
 
 print(json.dumps({
-    "maxCompletion": config.retain_max_completion_tokens,
+    "structuredOutputInPrompt": config.llm_structured_output_in_prompt,
+    "maxCompletion": None if (config.retain_llm_provider or config.retain_llm_model or
+                              config.retain_llm_base_url or config.retain_llm_api_key)
+                     else config.retain_max_completion_tokens,
     "version": __version__,
     "chatgpt": chatgpt,
     "chatgptRequired": required,

@@ -9,9 +9,9 @@ import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
 import { linqCredential } from './linq-settings.mjs';
 
 import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
-import { providerKeys } from '../models/native.mjs';
+import { providerKeys, memoryProviders } from '../models/connections.mjs';
 export { providerKeys };
-const fields = new Set([...Object.values(providerKeys), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
+const fields = new Set([...Object.values(providerKeys), ...Object.values(memoryProviders).map(route => route.key).filter(Boolean), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
   'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']);
 
 // Prompt, path and replacement guarantees and limits: ../docs/storage.md#private-input

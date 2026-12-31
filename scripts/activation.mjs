@@ -1,7 +1,7 @@
 import { createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { connectionPassword, receiptPath } from './runtime-record.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { providers, connectionIdentity } from '../models/connections.mjs';
+import { memoryProviders, providers, connectionIdentity } from '../models/connections.mjs';
 import { buildSettings } from '../models/settings.mjs';
 import { acquireLock } from '../models/private-files.mjs';
 import { configuredDestinations, destinationCredentials } from '../notifications/destination.mjs';
@@ -52,8 +52,11 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
       channel === 'telegram' ? telegramKeys(id, telegram?.mode) : [];
     for (const name of names) receiverNames.add(name);
   }
+  const memory = memoryProviders[hindsight.provider];
+  const usesGeneration = name => name.startsWith('HINDSIGHT_API_') ||
+    memory?.nativeAuth && (memory.key === name || memory.fields.includes(name));
   const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
-    Object.entries(generationEnvironment(hindsight)).filter(([name]) => name.startsWith('HINDSIGHT_API_')).sort()) : undefined;
+    Object.entries(generationEnvironment(hindsight)).filter(([name]) => usesGeneration(name)).sort()) : undefined;
   return { salt, chat, generation, build: tag('build', build),
     access: memoryAccess(hindsight, password, salt, env.HINDSIGHT_API_KEY),
     receivers: tag('receivers', [...receiverNames].sort().map(name => [name, process.env[name]])),
@@ -84,6 +87,7 @@ export function activation(record, values, models, credentials = {}) {
     // Covered independently by search, access and generation. Retain the
     // conservative restart for receiver edits and unrecognized inputs.
     if (['AGENT_DATA_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY'].includes(name)) return false;
+    if (memory?.nativeAuth && memory.key === name) return false;
     const uses = Object.values(providers).filter(route => route.key === name);
     return !uses.length || uses.some(({ id }) => requested.chat[id] !== active.chat[id]);
   });

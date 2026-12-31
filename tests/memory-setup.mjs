@@ -508,3 +508,184 @@ test('a saved managed shared or dedicated connection survives conflicting shell 
     assert.equal(child.status, 0, child.stderr);
   }
 });
+
+test('an xAI key uses Grok for both roles and never authorizes OpenAI or SuperGrok', () => {
+  const { home, run, saved } = installation();
+  const key = randomBytes(32).toString('hex');
+  const grok = installedDefault('xai-oauth');
+  const args = ['setup', '--json', '--provider', 'xai', '--model', grok, '--channel', 'terminal'];
+  const source = { XAI_API_KEY: key, AGENT_DATA_API_KEY: 'local input' };
+  const undecided = JSON.parse(run(args, source).stdout);
+  assert.equal(undecided.memory.provider, 'xai');
+  assert.equal(undecided.memory.credential, 'XAI_API_KEY');
+  assert.deepEqual(undecided.missing, ['memory-model']);
+  assert.match(undecided.memory.message, /xAI Grok/);
+  writeFileSync(join(home, '.env'), 'XAI_API_KEY=' + key + '\n', { mode: 0o600 });
+  const result = run([...args, '--memory-model', grok, '--apply'], source);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(key));
+  assert.equal(saved().hindsight.model, grok);
+  const restart = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { settings } from './scripts/settings.mjs';
+    import { checkManagedLaunch, generationEnvironment } from './scripts/managed-memory.mjs';
+    const h = settings().values.hindsight;
+    assert.equal(h.provider, 'xai');
+    checkManagedLaunch(h);
+    const child = generationEnvironment(h);
+    assert.equal(child.HINDSIGHT_API_LLM_PROVIDER, 'openai');
+    assert.equal(child.HINDSIGHT_API_LLM_BASE_URL, 'https://api.x.ai/v1');
+    assert.equal(child.HINDSIGHT_API_LLM_MODEL, h.model);
+    assert.ok(child.HINDSIGHT_API_LLM_API_KEY === process.env.XAI_API_KEY);
+    assert.equal(child.OPENAI_API_KEY, undefined);
+    assert.equal(child.XAI_API_KEY, undefined);
+  `], { encoding: 'utf8', env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH,
+    JOBBER_HINDSIGHT_PYTHON: python, OPENAI_API_KEY: randomBytes(32).toString('hex') } });
+  assert.equal(restart.status, 0, restart.stderr);
+});
+
+test('a LiteLLM pairing binds its backend namespace, address and credential across creator paths', async () => {
+  const { generationEnvironment } = await import('../scripts/managed-memory.mjs');
+  const key = randomBytes(32).toString('hex');
+  const chat = 'deepseek-v4-flash';
+  const model = 'deepseek-ai/DeepSeek-V4-Flash';
+  process.env.DEEPINFRA_API_KEY = key;
+  try {
+    const first = generationEnvironment({ provider: 'deepinfra', model });
+    assert.equal(first.HINDSIGHT_API_LLM_PROVIDER, 'litellm');
+    assert.equal(first.HINDSIGHT_API_LLM_MODEL, 'deepinfra/deepseek-ai/DeepSeek-V4-Flash');
+    assert.equal(first.HINDSIGHT_API_LLM_BASE_URL, 'https://api.deepinfra.com/v1/openai');
+    assert.ok(first.HINDSIGHT_API_LLM_API_KEY === key);
+    const again = generationEnvironment({ provider: 'deepinfra', model: first.HINDSIGHT_API_LLM_MODEL });
+    assert.equal(again.HINDSIGHT_API_LLM_MODEL, first.HINDSIGHT_API_LLM_MODEL);
+    const { run } = installation();
+    const review = JSON.parse(run([...setupArgs, '--json', '--memory-provider', 'alibaba']).stdout);
+    assert.ok(review.missing.includes('ALIBABA_API_KEY') && review.missing.includes('memory-model'));
+    const regional = generationEnvironment({ provider: 'alibaba', model: chat });
+    assert.equal(regional.HINDSIGHT_API_LLM_BASE_URL, 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
+    assert.equal(regional.HINDSIGHT_API_LLM_MODEL, 'dashscope/deepseek-v4-flash');
+  } finally { delete process.env.DEEPINFRA_API_KEY; }
+});
+
+test('a chat-only connection asks for managed generation without assuming its credentials or editing an external service', () => {
+  const { run, config } = installation();
+  const args = ['setup', '--json', '--provider', 'open-responses', '--model', installedDefault('openai')];
+  const source = { OPEN_RESPONSES_URL: 'https://api.openai.com/v1/responses' };
+  const inspect = (...options) => JSON.parse(run([...args, ...options], source).stdout);
+  const review = inspect();
+  assert.ok(review.missing.includes('memory-provider'));
+  assert.match(review.memory.message, /--memory-provider/);
+  const managed = inspect('--memory-provider', 'openai-responses');
+  assert.equal(managed.memory.model, installedDefault('openai-responses'));
+  assert.equal(managed.memory.credential, 'OPENAI_API_KEY');
+  assert.ok(!managed.missing.includes('memory-provider'));
+  const external = inspect('--memory', 'external');
+  assert.equal(external.memory.mode, 'external');
+  assert.ok(!external.missing.includes('memory-provider'));
+  assert.equal(existsSync(config), false);
+});
+
+test('LiteLLM Router requires a private default group and cannot be set up by entering a model name', () => {
+  const { run, config } = installation();
+  const args = [...setupArgs, '--json', '--memory-provider', 'litellmrouter'];
+  const setting = 'HINDSIGHT_API_LLM_LITELLMROUTER_CONFIG';
+  const missing = JSON.parse(run(args).stdout);
+  assert.ok(missing.missing.includes(setting));
+  assert.equal(missing.memory.model, 'default');
+  assert.ok(!missing.missing.includes('memory-model'));
+  assert.match(missing.next, /default/);
+  // The installed provider's own documented Router example. No Router starts.
+  const example = execFileSync(python, ['-I', '-B', '-c', `
+from importlib.util import find_spec
+from pathlib import Path
+import ast
+path = Path(find_spec("hindsight_api").origin).parent / "engine/providers/litellm_router_llm.py"
+doc = ast.get_docstring(ast.parse(path.read_text()))
+print(doc.rsplit("::", 1)[1].strip())
+  `], { encoding: 'utf8' }).trim();
+  const configured = run(args, { [setting]: example });
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.ok(!JSON.parse(configured.stdout).missing.includes(setting));
+  assert.ok(!configured.stdout.includes('gpt-4o-mini'));
+  assert.equal(existsSync(config), false);
+});
+
+test('a memory-only token, sign-in and federated identity expose only the chosen authorization to the server', async () => {
+  const { generationEnvironment } = await import('../scripts/managed-memory.mjs');
+  const token = randomBytes(32).toString('hex');
+  const access = {
+    COPILOT_GITHUB_TOKEN: token, ANTHROPIC_API_KEY: token, GH_TOKEN: token,
+    ANTHROPIC_FEDERATION_RULE_ID: 'local input',
+    ANTHROPIC_ORGANIZATION_ID: 'local input',
+    ANTHROPIC_IDENTITY_TOKEN_FILE: '/var/run/secrets/anthropic.com/token',
+  };
+  Object.assign(process.env, access);
+  try {
+    const copilot = generationEnvironment({ provider: 'github-copilot-token' });
+    assert.equal(copilot.HINDSIGHT_API_LLM_PROVIDER, 'github-copilot');
+    assert.ok(copilot.COPILOT_GITHUB_TOKEN === token);
+    assert.equal(copilot.GH_TOKEN, undefined);
+    assert.equal(copilot.ANTHROPIC_IDENTITY_TOKEN_FILE, undefined);
+    assert.equal(copilot.HINDSIGHT_API_LLM_API_KEY, undefined);
+    assert.equal(generationEnvironment({ provider: 'github-copilot' }).COPILOT_GITHUB_TOKEN, undefined);
+    const federated = generationEnvironment({ provider: 'anthropic-federation' });
+    assert.equal(federated.HINDSIGHT_API_LLM_PROVIDER, 'anthropic');
+    assert.equal(federated.ANTHROPIC_IDENTITY_TOKEN_FILE, access.ANTHROPIC_IDENTITY_TOKEN_FILE);
+    assert.equal(federated.ANTHROPIC_API_KEY, undefined);
+    assert.equal(federated.HINDSIGHT_API_LLM_API_KEY, undefined);
+    assert.equal(federated.COPILOT_GITHUB_TOKEN, undefined);
+    assert.equal(generationEnvironment({ provider: 'anthropic' }).ANTHROPIC_FEDERATION_RULE_ID, undefined);
+    const { run } = installation();
+    for (const id of ['cursor-key', 'claude-code-token', 'opencode-go']) {
+      const view = JSON.parse(run([...setupArgs, '--json', '--memory-provider', id]).stdout);
+      assert.ok(view.missing.includes('HINDSIGHT_API_LLM_API_KEY'), id);
+    }
+  } finally { for (const name of Object.keys(access)) delete process.env[name]; }
+});
+
+test('named memory credentials stay bound to the general Z.AI service or an explicit Ark address', async () => {
+  const { generationEnvironment } = await import('../scripts/managed-memory.mjs');
+  const key = randomBytes(32).toString('hex');
+  process.env.ZAI_API_KEY = key;
+  process.env.VOLCANO_API_KEY = key;
+  try {
+    const standard = generationEnvironment({ provider: 'zai-api' });
+    assert.equal(standard.HINDSIGHT_API_LLM_PROVIDER, 'zai');
+    assert.equal(standard.HINDSIGHT_API_LLM_BASE_URL, 'https://api.z.ai/api/paas/v4');
+    assert.ok(standard.HINDSIGHT_API_LLM_API_KEY === key);
+    const original = generationEnvironment({ provider: 'zai' });
+    assert.equal(original.HINDSIGHT_API_LLM_BASE_URL, undefined);
+    assert.equal(original.HINDSIGHT_API_LLM_API_KEY, undefined);
+    assert.throws(() => generationEnvironment({ provider: 'volcano' }), /Ark/);
+    const ark = 'https://ark.cn-beijing.volces.com/api/v3';
+    process.env.VOLCANO_BASE_URL = ark;
+    const selected = generationEnvironment({ provider: 'volcano' });
+    assert.equal(selected.HINDSIGHT_API_LLM_BASE_URL, ark);
+    assert.ok(selected.HINDSIGHT_API_LLM_API_KEY === key);
+    process.env.HINDSIGHT_API_LLM_API_KEY = key;
+    delete process.env.VOLCANO_BASE_URL;
+    assert.throws(() => generationEnvironment({ provider: 'volcano' }), /Ark/);
+    process.env.HINDSIGHT_API_LLM_BASE_URL = 'https://api.z.ai/api/coding/paas/v4';
+    assert.throws(() => generationEnvironment({ provider: 'zai-api' }), /HINDSIGHT_API_LLM_BASE_URL/);
+    const retained = generationEnvironment({ provider: 'zai' });
+    assert.equal(retained.HINDSIGHT_API_LLM_BASE_URL, 'https://api.z.ai/api/coding/paas/v4');
+    assert.ok(retained.HINDSIGHT_API_LLM_API_KEY === key);
+  } finally {
+    for (const name of ['VOLCANO_BASE_URL', 'VOLCANO_API_KEY', 'ZAI_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL',
+      'HINDSIGHT_API_LLM_API_KEY']) delete process.env[name];
+  }
+});
+
+test('Azure memory never falls through to a public OpenAI default or another resource', async () => {
+  const { generationEnvironment } = await import('../scripts/managed-memory.mjs');
+  const provider = 'azure';
+  assert.throws(() => generationEnvironment({ provider }), /AZURE_RESOURCE_NAME/);
+  try {
+    // Microsoft documents this literal example. No HTTP request is made.
+    process.env.AZURE_RESOURCE_NAME = 'YOUR-RESOURCE-NAME';
+    assert.equal(generationEnvironment({ provider }).HINDSIGHT_API_LLM_BASE_URL,
+      'https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1');
+    process.env.AZURE_RESOURCE_NAME = 'user@localhost:8080/#';
+    assert.throws(() => generationEnvironment({ provider }), /AZURE_RESOURCE_NAME/);
+  } finally { delete process.env.AZURE_RESOURCE_NAME; }
+});
