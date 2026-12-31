@@ -229,9 +229,12 @@ function childEnvironment({ provider, model, reasoning, embeddingsProvider, rera
       }
     }
     if (target.cloud === 'google') {
-      for (const field of target.required) if (read(field)) memory[memoryField(field)] = read(field);
-      if (!memory[vertexAccount]) for (const field of ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_QUOTA_PROJECT'])
-        if (read(field)) memory[field] = read(field);
+      for (const field of target.fields) {
+        const value = read(field);
+        if (!value) continue;
+        if (target.required.includes(field)) memory[memoryField(field)] = value;
+        else if (!memory[vertexAccount]) memory[field] = value;
+      }
     }
   }
   if (provider === 'azure' && !endpoint)

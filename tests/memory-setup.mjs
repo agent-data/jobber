@@ -960,7 +960,7 @@ test('installed cloud clients resolve the selected profile, ADC project, key and
   const key = randomBytes(32).toString('hex');
   writeFileSync(join(home, '.env'), [
     'AWS_PROFILE=default', 'AWS_REGION=us-west-2', 'AWS_BEARER_TOKEN_BEDROCK=' + key,
-    'GOOGLE_VERTEX_PROJECT=my-project', 'GOOGLE_VERTEX_LOCATION=global',
+    'GOOGLE_VERTEX_PROJECT=my-project', 'GOOGLE_VERTEX_LOCATION=global', 'CLOUDSDK_CONFIG=' + home,
     'AZURE_RESOURCE_NAME=your-resource-name', 'AZURE_API_KEY=' + key,
   ].join('\n'), { mode: 0o600 });
   const selected = run(['setup', '--provider', 'bedrock', '--model', 'openai.gpt-oss-120b-1:0']);
@@ -999,6 +999,21 @@ test('installed cloud clients resolve the selected profile, ADC project, key and
     assert.equal(generationEnvironment(hindsight).AWS_PROFILE, 'work');
     assert.equal(eveEnvironment(values.hindsight).JOBBER_MEMORY_AWS_PROFILE, undefined);
     assert.ok(!JSON.stringify(changed).includes('work'));
+    values.hindsight.provider = 'vertexai';
+    const shared = snapshot(first.salt);
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, process.env.HOME);
+    process.env.CLOUDSDK_CONFIG = process.env.HOME + '/other';
+    const moved = snapshot(first.salt);
+    assert.notEqual(shared.chat.vertexai, moved.chat.vertexai);
+    assert.notEqual(shared.generation, moved.generation);
+    process.env.HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID = 'my-project';
+    process.env.HINDSIGHT_API_LLM_VERTEXAI_REGION = 'global';
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, undefined);
+    process.env.JOBBER_MEMORY_CLOUDSDK_CONFIG = process.env.HOME;
+    const retained = snapshot(first.salt);
+    assert.equal(generationEnvironment(values.hindsight).CLOUDSDK_CONFIG, process.env.HOME);
+    assert.equal(retained.generation, shared.generation);
+    assert.deepEqual(retained.chat, moved.chat);
   `], { env });
 });
 

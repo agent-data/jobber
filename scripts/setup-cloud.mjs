@@ -30,7 +30,7 @@ function references(route, read) {
   for (const name of route.fields) {
     const value = read(name);
     if (!value) continue;
-    fields[name] = /(_FILE|_DIRECTORY|_DIR|_CREDENTIALS)$/.test(name) ? resolve(value) : value;
+    fields[name] = name === 'CLOUDSDK_CONFIG' || /(_FILE|_DIRECTORY|_DIR|_CREDENTIALS)$/.test(name) ? resolve(value) : value;
   }
   return fields;
 }
@@ -53,6 +53,7 @@ async function edit(route, current) {
       process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT);
     fields.GOOGLE_VERTEX_LOCATION = await field('Vertex location', fields.GOOGLE_VERTEX_LOCATION || process.env.GOOGLE_CLOUD_LOCATION, false, true);
     say(fields.GOOGLE_APPLICATION_CREDENTIALS ? 'Using the file referenced by GOOGLE_APPLICATION_CREDENTIALS.' :
+      fields.CLOUDSDK_CONFIG ? 'Using Application Default Credentials from CLOUDSDK_CONFIG.' :
       'Using Application Default Credentials for this computer account.');
   } else {
     fields.AZURE_RESOURCE_NAME = await field('Azure OpenAI resource name', fields.AZURE_RESOURCE_NAME, false, true);

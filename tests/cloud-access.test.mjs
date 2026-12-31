@@ -43,13 +43,13 @@ test('Eve shields saved cloud identities and absent settings from both shell and
     Object.assign(process.env, { AWS_PROFILE: 'other', AWS_REGION: 'us-east-1',
       AWS_BEARER_TOKEN_BEDROCK: 'local input', AWS_SESSION_TOKEN: 'local input',
       AWS_ENDPOINT_URL: 'http://localhost:8889', AWS_ENDPOINT_URL_STS: 'http://localhost:8890',
-      GOOGLE_APPLICATION_CREDENTIALS: '/private-path', AZURE_CONFIG_DIR: '/private-path' });
+      GOOGLE_APPLICATION_CREDENTIALS: '/private-path', CLOUDSDK_CONFIG: '/private-path', AZURE_CONFIG_DIR: '/private-path' });
     const { eveEnvironment } = await import('./scripts/settings.mjs');
     const env = eveEnvironment({ url: 'http://127.0.0.1:8888' });
     const project = mkdtempSync(join(tmpdir(), 'jobber-eve-'));
     writeFileSync(join(project, '.env.local'), [
       'AWS_CONFIG_FILE=/private-path', 'AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://localhost:8891',
-      'AWS_ROLE_ARN=other', 'GOOGLE_VERTEX_LOCATION=global', 'google_application_credentials=/private-path',
+      'AWS_ROLE_ARN=other', 'GOOGLE_VERTEX_LOCATION=global', 'CLOUDSDK_CONFIG=other', 'google_application_credentials=/private-path',
       'AZURE_SUBSCRIPTION_ID=other', 'AZURE_TENANT_ID=other'
     ].join('\\n'));
     const output = execFileSync(process.execPath, ['--input-type=module', '-e', \`
@@ -57,7 +57,7 @@ test('Eve shields saved cloud identities and absent settings from both shell and
       const { loadDevelopmentEnvironmentFiles } = await import(new URL('dist/src/internal/development-environment.js', eve));
       await loadDevelopmentEnvironmentFiles(process.argv[1]);
       const env = process.env;
-      const conflict = Object.keys(env).filter(key => /^(AWS_|GOOGLE_|google_application_|AZURE_)/.test(key) &&
+      const conflict = Object.keys(env).filter(key => /^(AWS_|GOOGLE_|google_application_|CLOUDSDK_|AZURE_)/.test(key) &&
         /private-path|localhost|other|local input/.test(env[key]));
       console.log(JSON.stringify([env.AWS_PROFILE, env.AWS_REGION, env.GOOGLE_VERTEX_LOCATION, env.AZURE_SUBSCRIPTION_ID, conflict]));
     \`, project], { env, encoding: 'utf8' });

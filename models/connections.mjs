@@ -30,7 +30,7 @@ function aws(id, name, module, factory, options = {}) {
 function vertex(name, suffix, factory, options = {}) {
   return sdk(name, 'google-vertex' + suffix, factory, undefined, undefined, {
     cloud: 'google', auth: 'adc', access: 'Google Cloud credentials', catalog: 'vertexai',
-    required: ['GOOGLE_VERTEX_PROJECT', 'GOOGLE_VERTEX_LOCATION'], fields: ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_QUOTA_PROJECT'], ...options,
+    required: ['GOOGLE_VERTEX_PROJECT', 'GOOGLE_VERTEX_LOCATION'], fields: ['GOOGLE_APPLICATION_CREDENTIALS', 'CLOUDSDK_CONFIG', 'GOOGLE_CLOUD_QUOTA_PROJECT'], ...options,
   });
 }
 

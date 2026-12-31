@@ -161,6 +161,18 @@ if sys.argv[1:] == ["cloud"]:
               (b"Google Cloud project", b"my-project\r"), (b"Vertex location", b"global\r")]
     _, shown = wizard(vertex + [(b"Check the file selected by GOOGLE_APPLICATION_CREDENTIALS", b"\x1b")], env=env)
     assert b"gcloud auth" not in shown and not root.exists()
+    # Use a relative gcloud directory and a missing explicit ADC file.
+    # The latter stops resolution locally before any account request.
+    directory = Path(env["HOME"]) / "gcloud"
+    directory.mkdir()
+    vertex_root = Path(env["HOME"]) / "vertex"
+    _, shown = wizard(vertex + [(b"Retry models with Google Cloud credentials", down + mark),
+                                (b"Exact model ID", b"gemini-2.5-flash\r"),
+                                (b"Save and finish later", up + mark)],
+                      env=dict(env, JOBBER_HOME=str(vertex_root), CLOUDSDK_CONFIG=os.path.relpath(directory)), exit_code=0)
+    assert b"gcloud auth" not in shown
+    saved = (vertex_root / ".env").read_text()
+    assert "CLOUDSDK_CONFIG=" in saved and str(directory) in saved
     _, shown = wizard([(b"Model provider", find_provider(b"Azure OpenAI (Deployment API key)")),
                        (b"Azure OpenAI resource name", b"\r"), (b"Azure OpenAI API key", b"local input\r"),
                        (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"), (b"Memory service", b"\x1b")],
