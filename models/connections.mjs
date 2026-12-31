@@ -139,10 +139,17 @@ const routes = {
 
   // The server owns these clients, permissions and defaults. In particular
   // a subscription grant is never interchangeable with the service's API key.
+  // The chat SDK uses Agent. Orchestrator has a different catalog
+  // and a Chat Completions endpoint. See docs/managed-memory.md.
+  'perplexity-orchestrator': { name: 'Perplexity Orchestrator', key: 'PERPLEXITY_API_KEY', hindsight: 'openai',
+    catalog: 'openai', url: 'https://api.perplexity.ai/orchestrator/v1', memoryURL: 'https://api.perplexity.ai/orchestrator/v1',
+    instructions: 'Uses Perplexity API credits. Choose an Orchestrator model with its creator prefix.' },
   'openai-responses': { name: 'OpenAI Responses', hindsight: 'openai-responses', key: 'OPENAI_API_KEY',
     base: 'OPENAI_BASE_URL', url: directBases.openai, catalog: 'openai', snapshot: 'openai' },
   llamacpp: { name: 'llama.cpp (built into Hindsight)', access: 'Local model file', hindsight: 'llamacpp' },
-  litellm: { name: 'LiteLLM', access: 'Backend credentials', hindsight: 'litellm' },
+  litellm: { name: 'LiteLLM', access: 'Backend credentials', hindsight: 'litellm',
+    key: 'HINDSIGHT_API_LLM_API_KEY', optionalKey: true,
+    instructions: 'Use backend/model and check the backend credentials. Set HINDSIGHT_API_LLM_API_KEY privately for a keyed service.' },
   litellmrouter: { name: 'LiteLLM Router', access: 'Router configuration', hindsight: 'litellmrouter' },
   'opencode-go': { name: 'OpenCode Go', access: 'Plan API key', hindsight: 'opencode-go',
     key: 'HINDSIGHT_API_LLM_API_KEY', url: 'https://opencode.ai/zen/go/v1',
@@ -193,5 +200,8 @@ export function connectionURL(id, input = privateInput) {
 // matching credential slots on edits, even if the destination stayed put.
 export function connectionIdentity(id, input = privateInput) {
   const route = connections[id];
+  // Native sign-ins have no inventory here. Their inputs may include
+  // bearer tokens, which must never become part of a catalog key.
+  if (route.nativeAuth) return JSON.stringify([id]);
   return JSON.stringify([id, connectionURL(id, input), ...route.fields.filter(field => field !== route.base).map(input)]);
 }

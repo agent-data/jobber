@@ -69,7 +69,9 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     providers = [target.lower()]
     if strategy:
         providers.extend(m.provider.lower() for m in members)
-    if target.lower() == "litellmrouter" and operation != "vlm":
+    if target.lower() == "litellmrouter" and operation != "vlm" and (
+        not operation or parent.lower() != "litellmrouter" or getattr(config, prefix + "litellmrouter_config")
+    ):
         fallback = config.reflect_llm_litellmrouter_config if operation == "mental_model_refresh" else None
         check_router(getattr(config, prefix + "litellmrouter_config") or fallback or config.llm_litellmrouter_config,
                      prefix)
@@ -87,8 +89,8 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     if not (provider or model or url or key):
         continue
     overrides.append(f"{operation}: {target} / {model or parent_model}")
-    if target.lower() == "chatgpt":
-        # ChatGPTLLM discards both inherited arguments. Other providers can
+    if target.lower() in {"chatgpt", "litellmrouter"}:
+        # Both discard the inherited key and URL. Other providers can
         # still inherit them, including children of this route. See managed-memory.md.
         continue
     env = "HINDSIGHT_API_" + prefix.upper()

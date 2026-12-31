@@ -82,6 +82,7 @@ export function activation(record, values, models, credentials = {}) {
     (selection.provider === 'chatgpt' ? !record.chatgptSelected : unavailable(selection.provider)));
   // A later model change can select a direct account used only by memory
   // today. Compare every edited direct key, even after switching chat away.
+  const memory = memoryProviders[values.hindsight.provider];
   const replacement = Object.entries(credentials).some(([name, source]) => {
     if (source !== 'entered') return false;
     // Covered independently by search, access and generation. Retain the

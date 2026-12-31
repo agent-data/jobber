@@ -58,6 +58,21 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
       delete process.env[base];
     }
   }
+  // Keep memory-only grants with the private account that selected them.
+  // Native clients can use these without HINDSIGHT_API_LLM_API_KEY.
+  const grants = [
+    ['HINDSIGHT_API_LLM_CHATGPT_HOME'], ['HINDSIGHT_API_LLM_CODEX_HOME'], ['HINDSIGHT_API_LLM_CLAUDE_CODE_SETTINGS'],
+    ['HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH', 'HINDSIGHT_API_XAI_OAUTH_BASE_URL',
+      'HINDSIGHT_API_XAI_OAUTH_CLIENT_ID', 'HINDSIGHT_API_XAI_OAUTH_SCOPE'],
+  ];
+  for (const target of Object.values(memoryProviders)) if (target.nativeAuth)
+    grants.push(target.key ? [target.key, ...target.fields] : target.fields);
+  for (const fields of grants) if (fields.some(name => saved[name]?.trim())) {
+    for (const name of fields) {
+      processKeys.delete(name);
+      delete process.env[name];
+    }
+  }
   // Only a conflicting shell requires looking up the saved generator
   // here. Pin the whole selected connection before Hindsight can substitute
   // its generic key or redirect the shared account. Leave independent

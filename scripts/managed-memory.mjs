@@ -87,6 +87,10 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
       }
     }
   });
+  if (provider === 'xai-oauth' && privateInput('HINDSIGHT_API_XAI_OAUTH_BASE_URL')) {
+    route.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
+    endpoints.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
+  }
   // A retrieval address can redirect a dedicated key too. Side overrides
   // inherit the main address only when absent. See docs/managed-memory.md.
   function retrieval(prefix, inherited) {
@@ -155,8 +159,12 @@ export function memoryConnection(provider, input = privateInput) {
   return { route, client, custom, credential, endpoint, prefix: target.prefix };
 }
 
-export function generationEnvironment({ provider, model, reasoning, embeddingsProvider, rerankerProvider, knowledgeEmbeddingsProvider }) {
-  const { credential, endpoint, client, prefix } = memoryConnection(provider);
+export function generationEnvironment(hindsight) {
+  return childEnvironment(hindsight, memoryConnection(hindsight.provider));
+}
+
+function childEnvironment({ provider, model, reasoning, embeddingsProvider, rerankerProvider, knowledgeEmbeddingsProvider },
+  { credential, endpoint, client, prefix }) {
   const target = memoryProviders[provider];
   // The owner selects a service ID. LiteLLM alone needs the backend
   // namespace. An absent ID must still resolve the installed native default.
@@ -204,6 +212,7 @@ function authentication(info, key) {
   if (info.provider.toLowerCase() === 'chatgpt') return '';
   if (!info.needsKey) return memoryProviders[info.provider]?.instructions ?? 'Check the memory provider’s own authentication settings.';
   if (key && process.env[key]?.trim()) return `Credential present in ${key}.`;
+  if (memoryProviders[info.provider]?.nativeAuth) return `Before starting, set ${key} privately.`;
   if (key === dedicated) return `Set ${dedicated} privately or remove its empty assignment.`;
   return `Before starting, set ${dedicated}${key ? ' or ' + key : ''} privately.`;
 }
@@ -212,15 +221,15 @@ function authentication(info, key) {
 // which can contain private configuration. See ../docs/managed-memory.md.
 export function readManagedGeneration(hindsight) {
   const { provider } = hindsight;
+  const connection = memoryConnection(provider);
   const result = spawnSync(hindsight.python, ['-I', '-B', fileURLToPath(new URL('./hindsight-config.py', import.meta.url))], {
-    encoding: 'utf8', env: generationEnvironment(hindsight),
+    encoding: 'utf8', env: childEnvironment(hindsight, connection),
   });
   const failure = new Error(`Cannot read managed Hindsight configuration with ${hindsight.python}. Check the installed Hindsight API, JOBBER_HINDSIGHT_PYTHON and provider settings or select JOBBER_HINDSIGHT_MODE=external.`);
   if (result.error || result.status !== 0 || result.signal) throw failure;
   let info;
   try { info = JSON.parse(result.stdout); } catch { throw failure; }
   if (info?.invalidRouter) throw new Error('Set ' + info.invalidRouter + ' privately to valid Router JSON with a default group.');
-  const connection = memoryConnection(provider);
   if (info?.provider !== connection.client || typeof info.model !== 'string' || !info.model.trim()) throw failure;
   if (!info.hasDefault && !info.explicitOnly) throw new Error(`No supported Hindsight selection for ${provider}. Set HINDSIGHT_API_LLM_PROVIDER to a supported memory provider and supply its credentials or use JOBBER_HINDSIGHT_MODE=external.`);
   const target = memoryProviders[provider];

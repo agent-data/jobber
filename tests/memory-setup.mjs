@@ -587,10 +587,14 @@ test('a chat-only connection asks for managed generation without assuming its cr
 
 test('LiteLLM Router requires a private default group and cannot be set up by entering a model name', () => {
   const { run, config } = installation();
+  const raw = JSON.parse(run([...setupArgs, '--json', '--memory-provider', 'litellm']).stdout);
+  assert.ok(raw.missing.includes('memory-model'));
+  assert.match(raw.memory.message, /backend\/model/);
+  assert.ok(Object.hasOwn(raw.credentials, 'HINDSIGHT_API_LLM_API_KEY'));
   const args = [...setupArgs, '--json', '--memory-provider', 'litellmrouter'];
   const setting = 'HINDSIGHT_API_LLM_LITELLMROUTER_CONFIG';
   const missing = JSON.parse(run(args).stdout);
-  assert.ok(missing.missing.includes(setting));
+  assert.deepEqual(missing.missing.filter(name => name.endsWith('_LITELLMROUTER_CONFIG')), [setting]);
   assert.equal(missing.memory.model, 'default');
   assert.ok(!missing.missing.includes('memory-model'));
   assert.match(missing.next, /default/);
@@ -688,4 +692,54 @@ test('Azure memory never falls through to a public OpenAI default or another res
     process.env.AZURE_RESOURCE_NAME = 'user@localhost:8080/#';
     assert.throws(() => generationEnvironment({ provider }), /AZURE_RESOURCE_NAME/);
   } finally { delete process.env.AZURE_RESOURCE_NAME; }
+});
+
+test('a saved plan grant and a dedicated Copilot credential stay with the selected account in a fresh shell', () => {
+  const { home } = installation();
+  const file = join(home, '.env');
+  const credential = randomBytes(32).toString('hex');
+  writeFileSync(file, 'HINDSIGHT_API_LLM_CHATGPT_HOME=private-grant\n' +
+    'HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH=private-xai\nCOPILOT_GITHUB_TOKEN=' + credential + '\n', { mode: 0o600 });
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { savedEnvironment, eveEnvironment } from './scripts/settings.mjs';
+    import { generationEnvironment } from './scripts/managed-memory.mjs';
+    import { memoryGrantOptions } from './scripts/setup-memory.mjs';
+    const session = memoryGrantOptions().env;
+    const chat = generationEnvironment({ provider: 'chatgpt' });
+    assert.equal(session.HINDSIGHT_API_LLM_CHATGPT_HOME, 'private-grant');
+    assert.equal(session.HINDSIGHT_API_LLM_CHATGPT_HOME, chat.HINDSIGHT_API_LLM_CHATGPT_HOME);
+    const grok = generationEnvironment({ provider: 'xai-oauth' });
+    assert.equal(grok.HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH, 'private-xai');
+    assert.equal(grok.HINDSIGHT_API_XAI_OAUTH_BASE_URL, undefined);
+    const copilot = generationEnvironment({ provider: 'github-copilot-token' });
+    assert.ok(copilot.COPILOT_GITHUB_TOKEN === savedEnvironment.COPILOT_GITHUB_TOKEN);
+    assert.equal(eveEnvironment({}).COPILOT_GITHUB_TOKEN, undefined);
+  `], { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home,
+    HINDSIGHT_API_LLM_CHATGPT_HOME: 'other-grant', HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH: 'other-xai',
+    HINDSIGHT_API_XAI_OAUTH_BASE_URL: 'http://127.0.0.1:1', COPILOT_GITHUB_TOKEN: randomBytes(32).toString('hex') },
+  encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+});
+
+test('Perplexity Orchestrator keeps its own API path and creator ID apart from Agent and legacy Sonar', async () => {
+  const { generationEnvironment, memoryConnection } = await import('../scripts/managed-memory.mjs');
+  const { connectionIdentity } = await import('../models/connections.mjs');
+  const token = randomBytes(32).toString('hex');
+  process.env.PERPLEXITY_API_KEY = token;
+  try {
+    const provider = 'perplexity-orchestrator';
+    const model = 'openai/gpt-6-luna';
+    const { route, credential } = memoryConnection(provider);
+    assert.equal(credential, 'PERPLEXITY_API_KEY');
+    assert.notEqual(connectionIdentity(route), connectionIdentity('perplexity'));
+    const child = generationEnvironment({ provider, model });
+    assert.equal(child.HINDSIGHT_API_LLM_PROVIDER, 'openai');
+    assert.equal(child.HINDSIGHT_API_LLM_BASE_URL, 'https://api.perplexity.ai/orchestrator/v1');
+    assert.equal(child.HINDSIGHT_API_LLM_MODEL, model);
+    assert.ok(child.HINDSIGHT_API_LLM_API_KEY === token);
+    const legacy = generationEnvironment({ provider: 'litellm', model: 'perplexity/sonar' });
+    assert.equal(legacy.HINDSIGHT_API_LLM_MODEL, 'perplexity/sonar');
+    assert.ok(!legacy.HINDSIGHT_API_LLM_API_KEY);
+  } finally { delete process.env.PERPLEXITY_API_KEY; }
 });

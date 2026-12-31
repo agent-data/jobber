@@ -556,10 +556,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (provider && edits.memory === 'managed' && (provider !== saved.hindsight?.provider || saved.hindsight?.mode === 'external')) {
       const target = memoryProviders[provider];
       const connection = memoryConnection(provider);
-      const { route, credential } = connection;
+      const { credential } = connection;
       if (target && !independent && (target.required.length || target.optionalKey))
         await prepareAccess(target, { memory: connection, lists });
-      if (credential && credential === providerKeys[route] && inputs.source(credential) === 'environment' &&
+      if (credential && credential === target?.key && inputs.source(credential) === 'environment' &&
           privateInput(credential)?.trim()) await key(credential);
     }
   }
@@ -718,6 +718,12 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       await bindMemoryDraft();
       view = await inspect();
     }
+    if (!view.services.issue && view.manualInputs.length && view.memory.missing?.length &&
+        !process.env.HINDSIGHT_API_LLM_PROVIDER && !independent) {
+      say(view.next);
+      const next = await choose('Memory access', [['change', 'Change memory service'], ['pause', 'Exit to configure access']]);
+      if (next === 'change') return initialMemory(true);
+    }
     if (view.services.issue || view.manualInputs.length) return paused(view.services.issue ?? view.next, 'incomplete');
     for (const missing of view.missing) if (Object.hasOwn(view.credentials, missing)) await key(missing);
     if (view.missing.some(name => Object.hasOwn(view.credentials, name))) view = await inspect();
@@ -746,12 +752,13 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     say('✓ Hindsight installed');
     const configured = previewSettings(setupCandidate(saved, main, edits)).values.hindsight.model;
+    const proposed = view.memory.defaultModel ?? view.memory.model;
     if (!configured) {
       if (!await resolveGeneration(view)) return initialMemory(true);
       if (edits['memory-model']) view = await inspect();
     }
     if (view.memory.model) {
-      const installed = !configured && (!edits['memory-model'] || suggested);
+      const installed = !configured && proposed === view.memory.model && view.memory.provider !== 'litellmrouter';
       say('  Memory model   ' + view.memory.model + (installed ? ' (Hindsight default)' : ''));
       say('Use Review or change settings to change the memory model.');
       if (!configured && !edits['memory-model']) edits['memory-model'] = view.memory.model;
@@ -867,7 +874,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         ...(canSave && label ? [['apply', label]] : []),
         ...(share ? [['share', 'Use ' + providers[main.provider].name + ' for memory too' +
           (main.provider === 'gateway' ? ' · look up public default' : '')]] : []),
-        ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in Gateway'], ['memory-model', 'Choose a memory model']] : []),
+        ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in ' + memoryProviders[view.memory.provider].name], ['memory-model', 'Choose a memory model']] : []),
         ['change', 'Review or change settings'],
         ...(activePhone ? [['defer-phone', phoneHeading(activePhone.id) + ' later']] : []),
         ...(canSave && label && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
