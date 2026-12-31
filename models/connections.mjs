@@ -46,6 +46,12 @@ function server(name, prefix, url, hindsight, options = {}) {
   });
 }
 
+// Ollama's source selectors have protocol meaning even on a local server.
+// https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/internal/modelref/modelref.go#L98-L118
+export function ollamaCloud(model) {
+  return /:\s*(?:cloud|[^/:]*-cloud)\s*$/i.test(model);
+}
+
 function signIn(name, hindsight, instructions) {
   return { name, hindsight, access: 'Existing sign-in', instructions };
 }
@@ -122,18 +128,18 @@ const routes = {
     access: 'Microsoft Entra via Azure CLI', auth: 'entra', required: ['AZURE_RESOURCE_NAME'],
     fields: ['AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_CONFIG_DIR'], catalog: 'azure',
   }),
-  ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama' }),
-  lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio'),
-  'llama-server': server('llama.cpp server', 'LLAMA_SERVER', 'http://localhost:8080/v1', 'lmstudio'),
-  custom: server('Custom server (OpenAI-compatible)', 'JOBBER_CUSTOM', undefined, 'lmstudio'),
+  ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama', supportsStructuredOutputs: true, start: 'Start Ollama or run ollama serve, then retry.' }),
+  lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio', { supportsStructuredOutputs: true, start: 'Start the local server in LM Studio, then retry.' }),
+  'llama-server': server('llama.cpp server', 'LLAMA_SERVER', 'http://localhost:8080/v1', 'lmstudio', { supportsStructuredOutputs: true, start: 'Start llama-server with your model, then retry.' }),
+  custom: server('Custom server (OpenAI-compatible)', 'JOBBER_CUSTOM', undefined, 'lmstudio', { aliases: ['local', 'proxy', 'Chat Completions'] }),
   'open-responses': sdk('Open Responses server', 'open-responses', 'createOpenResponses', 'OPEN_RESPONSES_API_KEY',
     undefined, { base: 'OPEN_RESPONSES_URL', required: ['OPEN_RESPONSES_URL'], optionalKey: true,
       access: 'Endpoint URL and optional API key', auth: 'open-responses' }),
   'ollama-cloud': compatible('Ollama Cloud', 'OLLAMA_CLOUD_API_KEY', 'https://ollama.com/v1', 'ollama-cloud', { snapshot: 'ollama-cloud' }),
   atlas: compatible('Atlas Cloud', 'ATLAS_API_KEY', 'https://api.atlascloud.ai/v1', 'atlas'),
-  requesty: compatible('Requesty', 'REQUESTY_API_KEY', 'https://router.requesty.ai/v1', 'requesty', { snapshot: 'requesty', publicList: true }),
+  requesty: compatible('Requesty', 'REQUESTY_API_KEY', 'https://router.requesty.ai/v1', 'requesty', { snapshot: 'requesty', publicList: true, supportsStructuredOutputs: true }),
   'requesty-eu': compatible('Requesty EU', 'REQUESTY_EU_API_KEY', 'https://router.eu.requesty.ai/v1', 'requesty',
-    { memoryURL: 'https://router.eu.requesty.ai/v1', publicList: true }),
+    { memoryURL: 'https://router.eu.requesty.ai/v1', publicList: true, supportsStructuredOutputs: true }),
   volcano: compatible('Volcano Engine', 'VOLCANO_API_KEY', undefined, 'volcano',
     { aliases: ['ByteDance', 'Doubao', 'Ark'], base: 'VOLCANO_BASE_URL', required: ['VOLCANO_BASE_URL'], catalog: 'manual' }),
 
@@ -194,6 +200,14 @@ export const memoryProviders = Object.fromEntries(Object.values(connections)
 export function connectionURL(id, input = privateInput) {
   const { base, url } = connections[id];
   return (base && input(base)?.trim()) || url;
+}
+
+// Hindsight can have its own server, even when both roles use the
+// same protocol. Keep discovery bound to the generation destination.
+export function serverURL(route, credential) {
+  return credential === 'HINDSIGHT_API_LLM_API_KEY'
+    ? privateInput('HINDSIGHT_API_LLM_BASE_URL')?.trim() || route.url
+    : connectionURL(route.id);
 }
 
 // In-process catalog identity only. Keep secrets out of the key. Invalidate

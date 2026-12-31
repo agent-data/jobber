@@ -11,8 +11,8 @@ function route(selection: ModelSelection) {
 
 export default defineHook({
   events: {
-    'turn.started'({ data }, ctx) {
-      const { main, quick } = pinTurnModels(data.turnId);
+    async 'turn.started'({ data }, ctx) {
+      const { main, quick } = await pinTurnModels(data.turnId, ctx.occurrence.abortSignal);
       // The native model ID alone cannot distinguish a direct call from Gateway.
       // Keep this turn's route in its own stream, independently of later edits.
       if (ctx.session.auth.current?.attributes.terminal === 'interactive')

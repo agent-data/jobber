@@ -1,6 +1,7 @@
 import { defineState } from 'eve/context';
 import { defineDynamic } from 'eve/models';
 import { modelSettingsReport, readModelSettings, readRoleSelection, type ModelRole, type ModelSelection } from '../../models/settings.mjs';
+import { servingSelection } from '../../models/server-context.mjs';
 import { nativeSelection } from '../../models/native.mjs';
 
 // The root hook and ordinary tools share one durable JSON value. A dynamic
@@ -14,8 +15,10 @@ interface TurnModels {
 }
 const active = defineState<TurnModels | null>('jobber.turn-models', () => null);
 
-export function pinTurnModels(turnId: string) {
-  const { effective: { main, quick }, quickIssue } = modelSettingsReport(readModelSettings());
+export async function pinTurnModels(turnId: string, signal: AbortSignal) {
+  const { effective, quickIssue } = modelSettingsReport(readModelSettings());
+  const main = await servingSelection(effective.main, signal, true);
+  const quick = effective.quick === effective.main ? main : effective.quick;
   active.update(() => ({ turnId, main, quick, ...(quickIssue ? { quickIssue } : {}) }));
   return { main, quick };
 }
@@ -41,7 +44,8 @@ export function modelConfiguration(role: ModelRole) {
     if (role === 'main') return nativeSelection(turnSelection(context.turn?.id));
     // Declared specialists have their own state and do not run root hooks.
     // https://eve.dev/docs/subagents#the-isolation-boundary
-    const selection = await context.memo(['jobber-model', role, context.turn?.id ?? null], () => readRoleSelection(role));
+    const selection = await context.memo(['jobber-model', role, context.turn?.id ?? null], ({ abortSignal }) =>
+      servingSelection(readRoleSelection(role), abortSignal));
     return nativeSelection(selection);
   }) };
 }

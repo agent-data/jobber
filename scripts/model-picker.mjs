@@ -1,6 +1,6 @@
 import { choiceList } from './choice-list.mjs';
 import { withListedCapacity } from './model-readiness.mjs';
-import { connectionIdentity, connections, providers, memoryProviders, eveDefault } from '../models/native.mjs';
+import { serverURL, connectionIdentity, connections, providers, memoryProviders, eveDefault } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { accountProgress, login } from './chatgpt-login.mjs';
 import { ModelDiscoveryError, datedCatalog, discoverModels, gatewayDefault, languageModels, modelLimit, privateEndpoint } from '../models/discovery.mjs';
@@ -43,7 +43,10 @@ export async function pickSelection(current, io = {}) {
 // its secret. Replacing a credential invalidates all matching lookups.
 export function modelLists() {
   const entries = new Map();
-  const id = ({ provider, credential, scope }) => JSON.stringify([connectionIdentity(provider), credential, scope]);
+  const id = ({ provider, credential, scope }) => {
+    const route = connections[provider];
+    return JSON.stringify([provider, route?.optionalKey ? serverURL(route, credential) : connectionIdentity(provider), credential, scope]);
+  };
   return {
     signedIn: false,
     get: target => entries.get(id(target)),
@@ -88,7 +91,7 @@ function listTarget(lists, route, memory) {
 // trigger a plan login or contact a private address during a default check.
 export async function memoryInventory(lists, memory, signal) {
   const route = connections[memory.route];
-  if (!route || memory.custom || route.catalog === 'manual' || route.catalog === 'chatgpt') return {};
+  if (!route || (memory.custom && !route.optionalKey) || route.catalog === 'manual' || route.catalog === 'chatgpt') return {};
   const target = listTarget(lists, route, memory);
   let entry = lists.get(target);
   if (!entry && !memory.cachedOnly && !privateEndpoint(route))
@@ -152,7 +155,7 @@ function providerAction(id) {
   if (id === 'keep') return 'Keep current model';
   if (customConnection(id)) return 'Enter model ID';
   const route = connections[id];
-  if (route.optionalKey) return route.url ? 'List server models' : 'Choose server access';
+  if (route.optionalKey) return 'Choose server access';
   if (!route.key && !route.helper) return 'Continue with ' + route.access;
   if (id === 'chatgpt') return 'Sign in and list models';
   return id === 'gateway' ? 'List public models' : 'Continue to API access';
@@ -165,12 +168,21 @@ async function exactModel(io) {
 }
 
 async function search(io, inventory, { memory, suggested, role }, broader, current) {
+  if (inventory.provider === 'ollama' && inventory.models.some(row => row.cloud))
+    io.output.write('Cloud models run remotely and lack structured output. Browse all models to see them.\n');
   const rows = broader ? inventory.models : languageModels(inventory, role, memory);
   if (memory && suggested && !broader) {
     const index = rows.findIndex(row => row.id === suggested);
     if (index > 0) rows.unshift(...rows.splice(index, 1));
   }
   if (!rows.length) {
+    if (!inventory.models.length && connections[inventory.provider]?.optionalKey) {
+      io.output.write('No models found on this server.\n');
+      io.output.write(inventory.provider === 'ollama'
+        ? 'Add a downloadable model with tools using ollama pull, then refresh. Cloud choices run remotely.\nhttps://ollama.com/search?c=tools\n'
+        : 'Add a model with your server’s own tools, then refresh.\n');
+      return 'more';
+    }
     io.output.write(inventory.models.length ? 'No models match these requirements. You can browse all listed models.\n'
       : inventory.scope === 'account' ? 'This account lists no models.\n' : 'This catalog lists no models.\n');
     return 'more';
@@ -199,26 +211,46 @@ async function search(io, inventory, { memory, suggested, role }, broader, curre
 }
 
 async function browse(io, provider, options, current) {
-  const { lists, beforeList, prepareAccess, memory, memoryList } = options;
+  const { lists, beforeList, prepareAccess, memoryList } = options;
+  // A local edit can switch to a separate memory credential. Keep the
+  // reviewed input intact until the caller accepts a selected model.
+  const memory = options.memory && { ...options.memory };
+  const undo = [];
+  function back() {
+    for (const restore of undo.reverse()) restore();
+    return 'back';
+  }
   const route = connections[provider];
-  if (route && prepareAccess && !memory?.custom) {
-    const access = await prepareAccess(route, { memory, lists });
+  const server = route?.optionalKey && route.base;
+  async function prepare(edit) {
+    const access = await prepareAccess(route, { memory, lists, edit });
+    if (typeof access === 'function') undo.push(access);
+    else return access;
+  }
+  if (route && prepareAccess && (!memory?.custom || server)) {
+    const access = await prepare(false);
     if (access === 'back') return 'back';
     if (access === 'exact') return exactModel(io);
   }
-  if (!route || memory?.custom || customConnection(provider)) {
+  if (!route || memory?.custom && !server || customConnection(provider)) {
     io.output.write('Custom or separate endpoint. Use an exact model ID. Public discovery is disabled.\n');
     return exactModel(io);
   }
   const plan = provider === 'chatgpt';
   const manual = route.catalog === 'manual';
-  const target = listTarget(lists, route, memory);
-  const { credential } = target;
+  let target = listTarget(lists, route, memory);
+  let { credential } = target;
   const say = line => io.output.write(line + '\n');
   const title = memory ? 'Memory model' : 'Chat model';
   if (plan) say('Sign-in can renew your session and survives cancellation.');
   let entry = lists.get(target);
-  const explicit = (memory && plan) || provider === 'custom';
+  const explicit = (memory && plan) || server;
+  if (server) {
+    const origin = URL.parse(serverURL(route, credential))?.origin;
+    if (origin) say('Server  ' + origin);
+    if (!prepareAccess) say('Set or change the server address and key with npm run setup.');
+    if (!origin) return back();
+  }
   let action = entry ? entry.error ? 'more' : 'search' : explicit ? 'more' : 'refresh';
   let inventory = entry?.inventory;
   if (manual) {
@@ -262,10 +294,13 @@ async function browse(io, provider, options, current) {
       say((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
       const row = await search(io, inventory, options, action === 'all', current);
       if (row === 'all') { action = row; continue; }
-      if (row !== 'more') return row;
+      if (row !== 'more') return row === 'back' ? back() : row;
     }
     const { error } = entry ?? {};
-    if (error) say(error.message);
+    if (error) {
+      say(error.message);
+      if (server && error.temporary) say(route.start ?? 'Start your server or check the address, then retry.');
+    }
     const list = plan ? memory ? 'Hindsight account models · may renew login' : lists.signedIn ? 'ChatGPT model list' : 'ChatGPT sign-in and model list'
       : target.scope === 'public' ? 'public models' : route.optionalKey ? 'models on this server'
       : credential ? 'models with ' + credential : 'models with ' + route.access;
@@ -274,6 +309,7 @@ async function browse(io, provider, options, current) {
         ['all', 'Browse all models · some may be incompatible']] : []),
       ...(!manual ? [['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list]] : []),
       ...(plan && !memory && !lists.signedIn ? [] : [['exact', 'Enter a model ID']]),
+      ...(server && prepareAccess ? [['edit', 'Edit server address or key']] : []),
       ...(error?.temporary && !inventory && route.snapshot && (provider !== 'gateway' || target.scope === 'public') ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
       ...(route.publicList && target.scope === 'public' ? [['account', 'List account models with ' + credential]] : []),
       ...(beforeList && credential && !route.optionalKey && !manual && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
@@ -281,7 +317,15 @@ async function browse(io, provider, options, current) {
     ];
     action = await choiceList(title, choices, io);
     if (isCancel(action)) return null;
-    if (action === 'back') return 'back';
+    if (action === 'back') return back();
+    if (action === 'edit') {
+      await prepare(true);
+      target = listTarget(lists, route, memory);
+      credential = target.credential;
+      entry = lists.get(target);
+      inventory = entry?.inventory;
+      action = entry && !entry.error ? 'search' : 'more';
+    }
     if (action === 'exact') return exactModel(io);
     if (action === 'account') {
       target.scope = 'account';

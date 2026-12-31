@@ -1,4 +1,5 @@
 import { choiceList } from './choice-list.mjs';
+import { editServer } from './setup-server.mjs';
 import { accountKey } from './setup-account.mjs';
 import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
@@ -21,7 +22,7 @@ import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
 import { setupBot } from './telegram-setup.mjs';
 import { telegramKeys } from './telegram-account.mjs';
-import { providers, providerKeys, memoryProviders } from '../models/connections.mjs';
+import { providers, providerKeys, memoryProviders, serverURL } from '../models/connections.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
@@ -97,6 +98,8 @@ async function showReview(review, { notificationPreferences: draft, channel, che
   if (deep !== main) say('Deep review    ' + model(deep));
   showModelIssues(review.modelReadiness);
   const { memory, services } = review;
+  const chat = providers[models.main.provider];
+  if (chat?.optionalKey && chat.base) say('Chat server    ' + (URL.parse(serverURL(chat))?.origin ?? 'address needed'));
   say('Memory         ' + (services.managed
     ? 'Local Hindsight (CPU) · ' + [memory.provider, memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
     : 'External Hindsight · ' + memory.origin));
@@ -204,7 +207,9 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
     : 'External Hindsight · ' + memory.origin));
   const target = memoryProviders[memory.route] ?? memoryProviders[memory.provider];
   if (services.managed && target) {
-    say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate key' :
+    if (target.optionalKey && target.base)
+      say('Memory server  ' + (URL.parse(serverURL(target, memory.credential))?.origin ?? 'address needed'));
+    say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate connection' :
       memory.provider === 'chatgpt' ? 'separate sign-in and plan permission' : target.access));
     if (target.instructions) say(target.instructions);
     if (memory.provider !== 'gateway' && !memory.custom && memory.model) {
@@ -380,7 +385,14 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   let suggested = true;
   // Use the same confirmed connection for the catalog and the eventual
   // selection. Remote grants and optional server keys have separate owners.
-  async function prepareAccess(route, { memory } = {}) {
+  async function prepareAccess(route, { memory, edit } = {}) {
+    if (route.optionalKey && route.base) {
+      const chatUses = [main, saved.models?.deep, saved.models?.quick].some(choice => choice?.provider === route.id);
+      const shared = !memory && route.memory && saved.hindsight?.provider === route.memory &&
+        (process.env.JOBBER_HINDSIGHT_MODE ?? edits.memory ?? saved.hindsight.mode) === 'managed' &&
+        generationProvider() === route.memory && memoryConnection(route.memory).credential === route.key;
+      return editServer(route, { inputs, lists, memory, shared, chatUses, edit });
+    }
     if (memory?.custom || route.optionalKey || privateEndpoint(route) || route.catalog === 'gateway') return;
     const credential = memory?.credential ?? route.key;
     if (credential && !['file', 'entered'].includes(inputs.source(credential))) await key(credential);
@@ -549,7 +561,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     // A single private input name can represent different accounts. Drop
     // only its unsaved value before inspecting or browsing the new route.
     const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
-    inputs.discard([dedicated]);
+    if (draftProvider) inputs.discard([dedicated, 'HINDSIGHT_API_LLM_BASE_URL']);
     lists.invalidate(dedicated);
     draftProvider = provider;
     // Ask on selection, before Hindsight can inherit a direct shell key.
@@ -560,7 +572,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const { credential } = connection;
       if (target && !independent && (target.required.length || target.optionalKey))
         await prepareAccess(target, { memory: connection, lists });
-      if (credential && credential === target?.key && inputs.source(credential) === 'environment' &&
+      if (credential && !target?.optionalKey && credential === target?.key && inputs.source(credential) === 'environment' &&
           privateInput(credential)?.trim()) await key(credential);
     }
   }
@@ -593,7 +605,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         const dedicated = connection.credential === 'HINDSIGHT_API_LLM_API_KEY';
         if (target?.instructions) say(target.instructions);
         say('Local memory sends conversation details and job evidence to ' + label +
-          (dedicated ? ' using its own key.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
+          (dedicated ? ' using its own connection.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
         if (current === 'chatgpt' && needsInstall) say('Hindsight needs its own permission to use your ChatGPT plan.');
         if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
       }

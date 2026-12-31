@@ -98,12 +98,15 @@ export function privateInputs() {
     }
     // The next process applies saved connection precedence again. Never
     // displace a separate shell account by saving a direct chat key.
-    if (changed.length && hindsight?.mode !== 'external' && fromShell('HINDSIGHT_API_LLM_API_KEY') &&
-        process.env.HINDSIGHT_API_LLM_API_KEY?.trim()) {
+    const shellKey = fromShell('HINDSIGHT_API_LLM_API_KEY') && process.env.HINDSIGHT_API_LLM_API_KEY?.trim();
+    const shellServer = fromShell('HINDSIGHT_API_LLM_BASE_URL') && process.env.HINDSIGHT_API_LLM_BASE_URL?.trim();
+    if (changed.length && hindsight?.mode !== 'external' && (shellKey || shellServer)) {
       const next = { ...parseEnv(original), ...fields };
       const provider = next.HINDSIGHT_API_LLM_PROVIDER ?? hindsight?.provider;
       if (changed.includes(savedGenerationKey(provider, next)))
-        throw new Error('Saving this key would override your terminal’s HINDSIGHT_API_LLM_API_KEY. Keep the separate memory key and its address in your private .env, or unset the memory override to share the account. Reopen setup.');
+        throw new Error('Saving this connection would override your terminal’s ' +
+          (shellKey ? 'HINDSIGHT_API_LLM_API_KEY' : 'HINDSIGHT_API_LLM_BASE_URL') +
+          '. Keep the separate memory address and any key in your private .env, or unset the memory override to share the account. Reopen setup.');
     }
     return { changed, fields };
   }

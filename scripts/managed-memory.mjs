@@ -166,13 +166,18 @@ export function memoryConnection(provider, input = privateInput) {
   }
   if (endpoint && base && base.replace(/\/$/, '') !== endpoint.replace(/\/$/, ''))
     throw new Error('Check HINDSIGHT_API_LLM_BASE_URL for ' + target.name + '. Use a separate provider and key for a different destination.');
-  if (endpoint && separate && !base && (target.prefix || client !== provider))
+  // A separate key suppresses the shared endpoint. In particular the
+  // lmstudio client would otherwise send a llama.cpp key to port 1234.
+  if ((endpoint || server) && separate && !base && (target.prefix || client !== provider))
     throw new Error('Pair HINDSIGHT_API_LLM_API_KEY with HINDSIGHT_API_LLM_BASE_URL for ' + target.name + ' or use its own provider key.');
   const custom = Boolean(base && !endpoint && base.replace(/\/$/, '') !== target.url && !publicBase(route, base));
   const chatOnly = provider === 'openai-responses' ? !publicBase('openai', input('OPENAI_BASE_URL')) :
     !endpoint && target.base && !publicBase(route, input(target.base));
-  const credential = separate || custom || chatOnly ? dedicated : target.key;
-  return { route, client, custom, credential, endpoint, prefix: target.prefix };
+  const credential = separate || custom || chatOnly || (target.optionalKey && base) ? dedicated : target.key;
+  // Hindsight's documented compatible clients differ for a keyed and
+  // a keyless server. Both require the selected custom address.
+  const keyedServer = provider === 'custom' && input(credential)?.trim();
+  return { route, client: keyedServer ? 'openai' : client, custom, credential, endpoint, prefix: target.prefix };
 }
 
 export function generationEnvironment(hindsight) {
@@ -306,7 +311,7 @@ export function memorySetup(hindsight, main, previous) {
   // Some supported Hindsight routes inherit a generic model string even
   // though the provider has no default. Require the owner's actual ID.
   const router = client === 'litellmrouter';
-  const requiresModel = !hindsight.model && !router && (client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
+  const requiresModel = !hindsight.model && !router && (provider === 'custom' || client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
     info.custom && Boolean(privateInput('HINDSIGHT_API_LLM_BASE_URL')) && ['openai', 'openai-responses', 'lmstudio', 'minimax'].includes(client));
   const message = [
     router ? 'LiteLLM Router uses the default model group. Configure model_list with model_name "default" and its deployment credentials privately.' :

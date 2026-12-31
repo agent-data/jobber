@@ -19,5 +19,8 @@ export function lastContext(view) {
   const selected = selections(view).get(run.turnId)?.main;
   const count = run.usage.inputTokens.toLocaleString('en-US');
   const limit = selected?.modelContextWindowTokens;
-  return 'Last input ' + count + (limit ? ' of ' + limit.toLocaleString('en-US') : '') + ' tokens · ' + run.modelId;
+  const advice = !['ollama', 'lmstudio', 'llama-server'].includes(selected?.provider) ? ''
+    : !limit ? ' · Window unknown. Retry or set a verified --context-window.'
+    : limit < 64000 ? ' · For long searches, try 64K if memory allows.' : '';
+  return 'Last input ' + count + (limit ? ' of ' + limit.toLocaleString('en-US') : '') + ' tokens · ' + run.modelId + advice;
 }

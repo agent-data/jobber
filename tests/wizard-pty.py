@@ -89,6 +89,45 @@ os.environ.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
 down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
+if sys.argv[1:] == ["servers"]:
+    # An exact ID is a local form input. No inference or inventory required.
+    root = Path(os.environ["JOBBER_HOME"])
+    custom = [(b"Model provider", find_provider(b"custom server")),
+              (b"Server address", b"http://127.0.0.1:1/private-path/v1\r"),
+              (b"Optional server key", b"local input\r"),
+              (b"List models on this server", down + mark),
+              (b"Exact model ID", b"gpt-oss:20b\r")]
+    _, shown = wizard(custom + [(b"Memory service", b"\x1b")])
+    assert b"Reading Custom" not in shown and not (root / ".env").exists()
+    stopped = [(b"Model provider", find_provider(b"Ollama (Local")),
+               (b"Server address", b"http://127.0.0.1:1/v1\r"),
+               (b"Optional server key", b"\r"),
+               (b"List models on this server", mark),
+               (b"Retry models", mark), (b"Retry models", down * 2 + mark),
+               (b"Server address", b"\x1b")]
+    # A different server must never see the existing key, and Back must
+    # restore the original destination for another visit to this provider.
+    shell = dict(os.environ, JOBBER_CUSTOM_BASE_URL="http://localhost:1234/v1", JOBBER_CUSTOM_API_KEY="local input")
+    _, shown = wizard(custom[:3] + [(b"Back to providers", up + mark),
+                                    (b"Model provider", find_provider(b"custom server")),
+                                    (b"Server address", b"\r"),
+                                    (b"Use the existing key", b"\x1b")], env=shell, step_timeout=4)
+    first, _, revisited = shown.rpartition(b"Model provider")
+    assert b"Use the existing key" not in first and b"localhost:1234" in revisited
+    _, shown = wizard(stopped)
+    assert shown.count(b"Could not reach http://127.0.0.1:1") == 2
+    assert b"ollama serve" in shown and b"No models found" not in shown
+    assert not (root / ".env").exists()
+    _, shown = wizard(custom + [(b"Save and finish later", up + mark),
+                                 (b"Approve these destinations", b"y")], exit_code=0)
+    assert b"Reading Custom" not in shown
+    saved = json.loads((root / "config.json").read_text())
+    assert saved["models"]["main"]["provider"] == "custom" and saved["hindsight"]["provider"] == "custom"
+    assert "private-path" not in str(saved) and "local input" not in str(saved)
+    server = (root / ".env").read_text()
+    assert "127.0.0.1:1/private-path/v1" in server and "local input" in server
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider"]:
     for columns in ("60", "80"):
         _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"gro"),

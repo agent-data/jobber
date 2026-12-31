@@ -87,9 +87,9 @@ export function activation(record, values, models, credentials = {}) {
     if (source !== 'entered') return false;
     // Covered independently by search, access and generation. Retain the
     // conservative restart for receiver edits and unrecognized inputs.
-    if (['AGENT_DATA_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY'].includes(name)) return false;
+    if (['AGENT_DATA_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL'].includes(name)) return false;
     if ((memory?.nativeAuth || memory?.generationOnly) && memory.key === name) return false;
-    const uses = Object.values(providers).filter(route => route.key === name);
+    const uses = Object.values(providers).filter(route => route.key === name || route.fields.includes(name));
     return !uses.length || uses.some(({ id }) => requested.chat[id] !== active.chat[id]);
   });
   if (changed || needsAccount || replacement) return result('restart-jobber');

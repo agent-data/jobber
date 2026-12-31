@@ -51,6 +51,11 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('server setup supports offline entry, retry, cancellation and a private keyless choice', t => {
+  const { env } = installation({ TERM: 'xterm-256color', NO_COLOR: '1' });
+  walkthrough(t, env, 'servers');
+});
+
 test('the client exercise rejects a user profile outside its disposable home', () => {
   const qa = mkdtempSync(join(tmpdir(), 'jobber-qa-'));
   const other = mkdtempSync(join(tmpdir(), 'jobber-external-'));

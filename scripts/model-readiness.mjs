@@ -103,6 +103,8 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
         // Eve's live host retains a constructed provider instance on a
         // lookup failure. A Gateway string cannot take that path.
         const gateway = typeof selection.model === 'string';
+        if (['ollama', 'lmstudio', 'llama-server'].includes(choice.provider))
+          return { status: 'unknown-capacity', next: 'Jobber checks the serving limit at use. For long searches, aim for 64K tokens if memory allows. Retry with the server running or use --context-window with a verified limit.' };
         if (proposed) return { status: gateway ? 'blocked' : 'unknown-capacity',
           next: (metadata.fetchedAt === null ? 'Restore access to ai-gateway.vercel.sh. ' : 'The build lacks this context window. ') +
             setupChoice + ' To keep this choice, repeat the review with --context-window set to the provider-verified token limit.' };

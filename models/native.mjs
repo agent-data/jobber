@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { openAIEnvironment, privateInput } from './direct-endpoints.mjs';
-import { providers, providerNames, connectionURL } from './connections.mjs';
+import { providers, providerNames, connectionURL, ollamaCloud } from './connections.mjs';
 export * from './connections.mjs';
 
 // Node 24+ loads these synchronous package exports on first use. Keep
@@ -16,7 +16,7 @@ export function eveDefault(provider) {
 // Never allow an unrelated bearer key to win over a selected profile or
 // application-default credential. Both SDKs consult the environment for
 // omitted keys. The installed factories treat an explicit empty key as off.
-function clientOptions(route) {
+function clientOptions(route, id) {
   const apiKey = route.key && privateInput(route.key);
   function requiredKey() {
     if (!apiKey?.trim()) throw new Error('Set ' + route.key + ' for this connection.');
@@ -25,7 +25,8 @@ function clientOptions(route) {
   switch (route.auth) {
     case 'compatible':
       return { name: route.id, baseURL: connectionURL(route.id),
-        apiKey: route.optionalKey ? apiKey : requiredKey, includeUsage: true };
+        apiKey: route.optionalKey ? apiKey : requiredKey, includeUsage: true,
+        supportsStructuredOutputs: route.supportsStructuredOutputs && !(route.catalog === 'ollama' && ollamaCloud(id)) };
     case 'open-responses':
       return { name: route.id, url: connectionURL(route.id), apiKey };
     case 'profile': {
@@ -58,7 +59,7 @@ function languageModel(route, id) {
     const model = sdk[route.helper](id);
     return route.id === 'openai' ? directOpenAI(model) : model;
   }
-  const provider = sdk[route.factory](clientOptions(route));
+  const provider = sdk[route.factory](clientOptions(route, id));
   return provider[route.method ?? 'languageModel'](route.id === 'google' ? id.replace(/^models\//, '') : id);
 }
 
