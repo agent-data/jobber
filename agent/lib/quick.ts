@@ -31,11 +31,16 @@ export function quickDecision(selection: ModelSelection) {
     // even for provider-default, so defaultSettingsMiddleware cannot restore it.
     middleware: { transformParams: async ({ params }) => ({ ...params, reasoning }) },
   });
-  return {
-    model: new Experimental_DecisionLanguageModel({ model: languageModel }),
-    ...modelOptions,
-    ...(selection.provider === 'openai' ? { providerOptions: { openai: { store: false } } } : {}),
-  };
+  // This adapter calls the language endpoint. Gateway's automatic filter
+  // for native decision fallbacks does not apply. See docs/model-controls.md.
+  let providerOptions: Parameters<typeof decide>[0]['providerOptions'] = modelOptions?.providerOptions;
+  if (selection.provider === 'gateway')
+    providerOptions = { ...providerOptions, gateway: { ...providerOptions?.gateway, has: ['structured-output'] } };
+  if (selection.provider === 'openrouter')
+    providerOptions = { ...providerOptions, openrouter: { provider: { require_parameters: true } } };
+  if (selection.provider === 'openai')
+    providerOptions = { ...providerOptions, openai: { store: false } };
+  return { model: new Experimental_DecisionLanguageModel({ model: languageModel }), ...modelOptions, providerOptions };
 }
 
 // Keep provider evidence in the private assessment. A tool error must never

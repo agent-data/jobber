@@ -1,3 +1,5 @@
+import { languageModels } from './eligibility.mjs';
+export { languageModels, modelLimit } from './eligibility.mjs';
 import catalog from './public-catalog.json' with { type: 'json' };
 import { privateInput, publicBase } from './direct-endpoints.mjs';
 import { connections, connectionURL, providers } from './connections.mjs';
@@ -277,18 +279,13 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
   return { provider, source: custom ? route.name : url.origin + url.pathname, scope, observedAt: new Date().toISOString(), models };
 }
 
-export function languageModels({ models }, purpose = 'chat') {
-  return models.filter(row => !row.unavailable && row.text !== false &&
-    (purpose === 'memory' ? row.structured !== false : row.tools !== false));
-}
-
-export async function gatewayDefault(id, inventory, signal = AbortSignal.timeout(15000)) {
+export async function gatewayDefault(id, inventory, signal = AbortSignal.timeout(15000), memory) {
   const catalog = await page(new URL(providers.gateway.url + '/models/catalog'), {}, signal);
   if (!Array.isArray(catalog.models)) throw malformed();
   const slugs = new Set(catalog.models.filter(row => row.providers?.some(entry =>
     entry.providerModelId?.toLowerCase() === id.toLowerCase())).map(row => row.slug));
   if (slugs.size !== 1) return;
-  return languageModels(inventory, 'memory').find(row => slugs.has(row.id) && row.structured === true);
+  return languageModels(inventory, 'memory', memory).find(row => slugs.has(row.id));
 }
 
 export function modelListing(inventory, search) {
