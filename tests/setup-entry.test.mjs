@@ -43,6 +43,11 @@ function walkthrough(t, env, ...args) {
   assert.equal(result.status, 0, result.stderr);
 }
 
+test('cloud setup offers SDK recovery and preserves only the selected profile and region', t => {
+  const { env } = installation({ TERM: 'xterm-256color' });
+  walkthrough(t, env, 'cloud');
+});
+
 test('the setup wizard handles provider choice, discovery, memory and connection edits', t => {
   const { home, env } = installation({ TERM: 'xterm-256color' });
   walkthrough(t, env, 'provider');

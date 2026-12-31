@@ -7,7 +7,7 @@ import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBa
 import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup, tokenVariant } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
-import { providers, memoryProviders } from '../models/connections.mjs';
+import { providers, memoryProviders, cloudFields, cloudOverrides } from '../models/connections.mjs';
 import { modelDefaults, modelsFromSettings, validateModelSettings } from '../models/settings.mjs';
 
 export { home };
@@ -49,6 +49,12 @@ export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'ut
 export const savedEnvironment = parseEnv(environmentSource);
 if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
   const saved = savedEnvironment;
+  function pin(names) {
+    for (const name of names) {
+      processKeys.delete(name);
+      delete process.env[name];
+    }
+  }
   if (saved.HINDSIGHT_API_KEY?.trim()) {
     processKeys.delete('HINDSIGHT_API_KEY');
     processKeys.delete('HINDSIGHT_API_URL');
@@ -66,6 +72,11 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
       delete process.env[base];
     }
   }
+  for (const [cloud, fields] of Object.entries(cloudFields)) {
+    if (![...fields].some(name => saved[name]?.trim())) continue;
+    pin(fields);
+    pin(cloudOverrides[cloud] ?? []);
+  }
   // Keep memory-only grants with the private account that selected them.
   // Native clients can use these without HINDSIGHT_API_LLM_API_KEY.
   const grants = [
@@ -73,14 +84,15 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     ['HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH', 'HINDSIGHT_API_XAI_OAUTH_BASE_URL',
       'HINDSIGHT_API_XAI_OAUTH_CLIENT_ID', 'HINDSIGHT_API_XAI_OAUTH_SCOPE'],
   ];
-  for (const target of Object.values(memoryProviders)) if (target.nativeAuth || target.generationOnly)
-    grants.push(target.key ? [target.key, ...target.fields] : target.fields);
-  for (const fields of grants) if (fields.some(name => saved[name]?.trim())) {
-    for (const name of fields) {
-      processKeys.delete(name);
-      delete process.env[name];
+  for (const target of Object.values(memoryProviders)) {
+    if (target.nativeAuth || target.generationOnly)
+      grants.push(target.key ? [target.key, ...target.fields] : target.fields);
+    if (target.cloud) {
+      if (target.required.every(name => saved[name]?.trim())) pin(target.memoryFields);
+      else grants.push(target.memoryFields);
     }
   }
+  for (const fields of grants) if (fields.some(name => saved[name]?.trim())) pin(fields);
   // Only a conflicting shell requires looking up the saved generator
   // here. Pin the whole selected connection before Hindsight can substitute
   // its generic key or redirect the shared account. Leave independent
@@ -93,18 +105,25 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     // Let generationRoute explain that conflict on managed paths only.
     const split = saved.HINDSIGHT_API_LLM_API_KEY && fromShell('HINDSIGHT_API_LLM_BASE_URL') &&
       !fromShell('HINDSIGHT_API_LLM_API_KEY');
-    if (!split && (provider === 'chatgpt' || savedGenerationKey(provider, saved))) {
-      for (const name of generation) {
-        processKeys.delete(name);
-        delete process.env[name];
-      }
-    }
+    const cloud = memoryProviders[provider];
+    const savedCloud = cloud?.cloud && [...cloud.required, ...cloud.memoryFields].some(name => saved[name]?.trim());
+    if (!split && (savedCloud || provider === 'chatgpt' || savedGenerationKey(provider, saved))) pin(generation);
   }
   for (const [name, value] of Object.entries(saved)) if (!fromShell(name)) process.env[name] = value;
 }
 delete process.env.JOBBER_HINDSIGHT_KEY_URL;
 if (fromShell('HINDSIGHT_API_KEY')) memoryBinding.address = process.env.HINDSIGHT_API_URL ??
   readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
+// The SDK reads the lowercase ADC alias as well. Record the same source
+// for Hindsight and for a later login, where the shell may be absent.
+if (!process.env.GOOGLE_APPLICATION_CREDENTIALS && process.env.google_application_credentials) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = process.env.google_application_credentials;
+  inputSource('GOOGLE_APPLICATION_CREDENTIALS', fromShell('google_application_credentials'));
+}
+// A role profile may start an inner web-identity exchange before the
+// Bedrock request. Keep that exchange on its native AWS destination.
+if (process.env.AWS_PROFILE || process.env.AWS_ENDPOINT_URL || cloudOverrides.aws.some(name => process.env[name]))
+  process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'true';
 configureOpenAI();
 // Native Eve 1.27 and Linq clients use default fetch. Keep authenticated
 // supervisor calls and inherited child traffic to Jobber on the Mac.
@@ -150,7 +169,7 @@ export function memoryInputIssue(name, shellInputs) {
 // destination during start and dev. See docs/model-controls.md.
 export function eveEnvironment(hindsight = settings().values.hindsight) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
+    !/^(JOBBER_MEMORY_|JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
   for (const target of Object.values(memoryProviders)) if (target.nativeAuth || target.generationOnly) {
     for (const field of target.fields) delete env[field];
     if (target.key) delete env[target.key];
@@ -171,6 +190,13 @@ export function eveEnvironment(hindsight = settings().values.hindsight) {
     if (issue) throw new Error(issue);
     env[base] ??= standard;
   }
+  // Preview the same private grant precedence during an edit, before
+  // the next process can reread it. Do not revive a competing shell key.
+  for (const [cloud, fields] of Object.entries(cloudFields)) {
+    const bound = [...fields].some(name => env[name] && !fromShell(name));
+    for (const name of fields) if (!env[name] || bound && fromShell(name)) env[name] = '';
+    for (const name of cloudOverrides[cloud] ?? []) env[name] = '';
+  }
   // Keep Eve project files from supplying a key or redirecting a local
   // server after Jobber has resolved an intentionally keyless connection.
   for (const [key, fields] of Object.entries(connectionFields)) {
@@ -180,6 +206,9 @@ export function eveEnvironment(hindsight = settings().values.hindsight) {
     for (const field of fields) env[field] ??= '';
     env[key] ??= '';
   }
+  // The JS SDK's inner STS, SSO and web identity clients may otherwise
+  // reuse a general endpoint intended only for the Bedrock runtime.
+  if (env.AWS_PROFILE) env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'true';
   // Pin absent values too. Eve can reload project files after launch.
   const custom = !publicBase('openai', env.OPENAI_BASE_URL);
   env.JOBBER_OPENAI_BASE_URL = custom ? env.OPENAI_BASE_URL : '';

@@ -9,10 +9,12 @@ import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
 import { linqCredential } from './linq-settings.mjs';
 
 import { checkPrivate, replacePrivate, withSave } from '../models/private-files.mjs';
-import { connections, providerKeys, memoryProviders } from '../models/connections.mjs';
+import { connections, providerKeys, memoryProviders, memoryField } from '../models/connections.mjs';
 export { providerKeys };
 const fields = new Set([...Object.values(providerKeys), ...Object.values(memoryProviders).map(route => route.key).filter(Boolean), 'AGENT_DATA_API_KEY', 'LINQ_API_KEY',
   'HINDSIGHT_API_KEY', 'HINDSIGHT_API_LLM_API_KEY', 'JOBBER_LINQ_OWNER_PHONE', 'JOBBER_LINQ_LINE']);
+
+for (const route of Object.values(memoryProviders)) if (route.cloud && route.key) fields.add(memoryField(route.key));
 
 const connectionInputs = new Set(['HINDSIGHT_API_LLM_BASE_URL', 'HINDSIGHT_API_LLM_API_KEY',
   ...Object.values(connections).flatMap(route => [route.key, ...route.fields, ...(route.memoryFields ?? [])].filter(Boolean))]);
@@ -98,6 +100,14 @@ export function privateInputs() {
     }
     // The next process applies saved connection precedence again. Never
     // displace a separate shell account by saving a direct chat key.
+    const memory = memoryProviders[process.env.HINDSIGHT_API_LLM_PROVIDER ?? hindsight?.provider];
+    if (hindsight?.mode !== 'external' && memory?.cloud &&
+        changed.some(name => memory.fields.includes(name) || memory.memoryFields.includes(name))) {
+      const external = [...memory.memoryFields, 'HINDSIGHT_API_LLM_BASE_URL', 'HINDSIGHT_API_LLM_API_KEY']
+        .find(name => fromShell(name) && privateInput(name)?.trim());
+      if (external) throw new Error('Saving this connection would change the terminal memory account. Keep ' +
+        external + ' and the matching memory settings together in the private .env, or unset the override and reopen setup.');
+    }
     if (changed.length && hindsight?.mode !== 'external' && fromShell('HINDSIGHT_API_LLM_API_KEY') &&
         process.env.HINDSIGHT_API_LLM_API_KEY?.trim()) {
       const next = { ...parseEnv(original), ...fields };

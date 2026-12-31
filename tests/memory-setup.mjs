@@ -953,3 +953,51 @@ test('scoped command credentials outrank a shell substitution and stay out of Ev
   encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr);
 });
+
+test('installed cloud clients resolve the selected profile, ADC project, key and actual deployment', () => {
+  const { home, run } = installation();
+  const env = { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python };
+  const key = randomBytes(32).toString('hex');
+  writeFileSync(join(home, '.env'), [
+    'AWS_PROFILE=default', 'AWS_REGION=us-west-2', 'AWS_BEARER_TOKEN_BEDROCK=' + key,
+    'GOOGLE_VERTEX_PROJECT=my-project', 'GOOGLE_VERTEX_LOCATION=global',
+    'AZURE_RESOURCE_NAME=your-resource-name', 'AZURE_API_KEY=' + key,
+  ].join('\n'), { mode: 0o600 });
+  const selected = run(['setup', '--provider', 'bedrock', '--model', 'openai.gpt-oss-120b-1:0']);
+  assert.equal(selected.status, 0, selected.stderr);
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { randomBytes } from 'node:crypto';
+    import { settings, eveEnvironment } from './scripts/settings.mjs';
+    import { launchInputs } from './scripts/activation.mjs';
+    import { memorySetup, generationEnvironment } from './scripts/managed-memory.mjs';
+    const { values } = settings();
+    const hindsight = { mode: 'managed', provider: 'bedrock', python: process.env.JOBBER_HINDSIGHT_PYTHON };
+    const profile = memorySetup(hindsight, {});
+    assert.equal(profile.client, 'bedrock');
+    assert.equal(profile.credential, undefined);
+    assert.deepEqual(profile.missing, []);
+    const bearer = memorySetup({ ...hindsight, provider: 'bedrock-key' }, {});
+    assert.equal(bearer.client, 'bedrock');
+    assert.equal(bearer.credential, 'AWS_BEARER_TOKEN_BEDROCK');
+    const vertex = memorySetup({ ...hindsight, provider: 'vertexai' }, {});
+    assert.deepEqual(vertex.missing, []);
+    assert.equal(vertex.client, 'vertexai');
+    const azure = memorySetup({ ...hindsight, provider: 'azure' }, {});
+    assert.equal(azure.requiresModel, true);
+    assert.equal(azure.credential, 'AZURE_API_KEY');
+    const secret = randomBytes(24);
+    const snapshot = salt => launchInputs(values, eveEnvironment(values.hindsight), secret, salt);
+    const first = snapshot();
+    const again = snapshot(first.salt);
+    assert.equal(first.generation, again.generation);
+    process.env.JOBBER_MEMORY_AWS_PROFILE = 'work';
+    process.env.JOBBER_MEMORY_AWS_REGION = 'us-east-1';
+    const changed = snapshot(first.salt);
+    assert.deepEqual(changed.chat, first.chat);
+    assert.notEqual(first.generation, changed.generation);
+    assert.equal(generationEnvironment(hindsight).AWS_PROFILE, 'work');
+    assert.equal(eveEnvironment(values.hindsight).JOBBER_MEMORY_AWS_PROFILE, undefined);
+    assert.ok(!JSON.stringify(changed).includes('work'));
+  `], { env });
+});

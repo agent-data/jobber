@@ -40,6 +40,10 @@ async function checkSearchKey() {
 export async function accountKey(inputs, name, service, replace = false) {
   const source = inputs.source(name);
   if (!replace && (source === 'file' || source === 'entered')) return;
+  if (name === 'AWS_BEARER_TOKEN_BEDROCK' || name === 'JOBBER_MEMORY_AWS_BEARER_TOKEN_BEDROCK') {
+    say('Enter a long-term Bedrock API key. For short-lived credentials, choose an AWS profile instead.');
+    replace = true;
+  }
   const search = name === 'AGENT_DATA_API_KEY';
   if (search) {
     section('agent-data');

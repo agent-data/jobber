@@ -105,6 +105,37 @@ if sys.argv[1:] == ["provider"]:
     assert b"Anthropic" in accessible and b"\x1b[" not in accessible
     sys.exit(0)
 
+if sys.argv[1:] == ["cloud"]:
+    # Empty HOME, no cloud account or fabricated list. Ask the SDK for a
+    # missing profile twice, then save only an explicit offline selection.
+    root = Path(os.environ["JOBBER_HOME"])
+    profile = [(b"Model provider", find_provider(b"Amazon Bedrock (AWS profile)")),
+               (b"Which AWS profile", b"\r"), (b"AWS region", b"\r")]
+    env = dict(os.environ, AWS_PROFILE="default", AWS_DEFAULT_REGION="us-west-2", AWS_EC2_METADATA_DISABLED="true",
+               AWS_SESSION_TOKEN="local input", AWS_BEARER_TOKEN_BEDROCK="local input", GOOGLE_APPLICATION_CREDENTIALS="/private-path")
+    _, shown = wizard(profile + [(b"Retry models with AWS profile", mark),
+                                 (b"Retry models with AWS profile", up + mark),
+                                 (b"Model provider", b"\x1b")], env=env)
+    assert b"aws sso login" not in shown and shown.count(b"Reading Amazon Bedrock") == 2
+    assert b"AWS profile missing" in shown and b"us-west-2" in shown and not root.exists()
+    vertex = [(b"Model provider", find_provider(b"Google Vertex AI (Google Cloud credentials)")),
+              (b"Google Cloud project", b"my-project\r"), (b"Vertex location", b"global\r")]
+    _, shown = wizard(vertex + [(b"Check the file selected by GOOGLE_APPLICATION_CREDENTIALS", b"\x1b")], env=env)
+    assert b"gcloud auth" not in shown and not root.exists()
+    _, shown = wizard([(b"Model provider", find_provider(b"Azure OpenAI (Deployment API key)")),
+                       (b"Azure OpenAI resource name", b"\r"), (b"Azure OpenAI API key", b"local input\r"),
+                       (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"), (b"Memory service", b"\x1b")],
+                      env=dict(env, AZURE_RESOURCE_NAME="your-resource-name"))
+    assert b"Reading Azure" not in shown and not root.exists()
+    _, shown = wizard(profile + [(b"Retry models with AWS profile", down + mark),
+                                 (b"Exact model ID", b"openai.gpt-oss-120b-1:0\r"),
+                                 (b"Save and finish later", up + mark)], env=env, exit_code=0)
+    saved = (root / ".env").read_text()
+    assert "AWS_PROFILE=" in saved and "AWS_REGION=" in saved and "local input" not in saved
+    assert "AWS_SESSION_TOKEN" not in saved and "GOOGLE_APPLICATION_CREDENTIALS" not in saved
+    assert json.loads((root / "config.json").read_text())["models"]["main"]["provider"] == "bedrock"
+    sys.exit(0)
+
 if sys.argv[1:] == ["models"]:
     for columns in ("60", "80"):
         _, shown = wizard([(b"Model provider", find_provider(b"Anthropic")), (b"Anthropic API key", b"local input\r"),

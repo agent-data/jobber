@@ -1,4 +1,5 @@
 import { choiceList } from './choice-list.mjs';
+import { editCloud } from './setup-cloud.mjs';
 import { accountKey } from './setup-account.mjs';
 import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
@@ -21,7 +22,7 @@ import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
 import { setupBot } from './telegram-setup.mjs';
 import { telegramKeys } from './telegram-account.mjs';
-import { providers, providerKeys, memoryProviders } from '../models/connections.mjs';
+import { providers, providerKeys, memoryProviders, memoryField } from '../models/connections.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
@@ -344,7 +345,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         say('Replacing ' + name + ' changes managed memory and every chat, scheduled task and review using this key. Escape cancels without saving.');
       lists.invalidate(name);
     }
-    const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers).find(route => route.key === name)?.name;
+    const service = name === 'AGENT_DATA_API_KEY' ? 'agent-data' : Object.values(providers)
+      .find(route => route.key === name || route.cloud && route.key && memoryField(route.key) === name)?.name;
     if (service) {
       return accountKey(inputs, name, service, replace);
     }
@@ -381,6 +383,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   // Use the same confirmed connection for the catalog and the eventual
   // selection. Remote grants and optional server keys have separate owners.
   async function prepareAccess(route, { memory } = {}) {
+    if (route.cloud && !memory?.custom) {
+      const previous = saved.hindsight?.mode === 'external' || independent ? undefined : memoryProviders[saved.hindsight?.provider];
+      return editCloud(route, { inputs, key, memory, chat: providers[main?.provider], existing: previous, lists });
+    }
     if (memory?.custom || route.optionalKey || privateEndpoint(route) || route.catalog === 'gateway') return;
     const credential = memory?.credential ?? route.key;
     if (credential && !['file', 'entered'].includes(inputs.source(credential))) await key(credential);
@@ -685,7 +691,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     const { inventory, error } = await memoryInventory(lists, { ...memory, cachedOnly: !memory.defaultModel });
     if (inventory) {
-      const matches = languageModels(inventory, 'memory', memory).filter(row => row.id === model);
+      const id = memory.provider === 'vertexai' ? model.replace(/^google\//, '') : model;
+      const matches = languageModels(inventory, 'memory', memory).filter(row => row.id === id);
       if (matches.length !== 1) {
         say('The current list has no unique suitable match for the Hindsight default. Choose a memory model.');
         return changeMemoryModel(view);
@@ -957,6 +964,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
         const options = [...names].filter(name => !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
+          !Object.values(providers).some(route => route.cloud &&
+            (route.fields.includes(name) || route.memoryFields.includes(name) && name !== memoryField(route.key))) &&
           (inputs.source(name) !== 'environment' || Object.values(providerKeys).includes(name)
           || name === 'AGENT_DATA_API_KEY') && !view.manualInputs.includes(name));
         const name = await choose('Which value do you want to replace?', [...options.map(name => [name, name]), ['', 'Back to review']]);

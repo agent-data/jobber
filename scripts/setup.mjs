@@ -204,15 +204,18 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (searchIssue) throw new Error(searchIssue);
     if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
   }
-  for (const { id, key, fields } of Object.values(providers)) {
-    if (!fields.length) continue;
+  for (const { id, key, fields, cloud } of Object.values(providers)) {
+    const selected = chat.has(id) || keys.has(key) || cloud && services.managed && provider === id && !memory.custom;
+    if (!fields.length || cloud && !selected) continue;
     const issue = key && privateInput(key)?.trim() && directKeyIssue(key);
     if (issue) throw new Error(issue);
-    if (!chat.has(id) && !keys.has(key)) continue;
+    if (!selected) continue;
     for (const field of fields) {
       if (field.includes('URL') && !publicBase(id, privateInput(field)) && !endpoints.includes(field)) endpoints.push(field);
     }
   }
+  if (services.managed) for (const field of memoryProviders[provider]?.memoryFields ?? [])
+    if (field.includes('ENDPOINT_URL') && privateInput(field)) endpoints.push(field);
   for (const name of generationEndpoints) if (!endpoints.includes(name)) endpoints.push(name);
   // An external server receives conversation data even without an API key.
   // https://eve.dev/docs/memory#hindsight

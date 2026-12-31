@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { openAIEnvironment, privateInput } from './direct-endpoints.mjs';
-import { providers, providerNames, connectionURL } from './connections.mjs';
+import { profileCredentials, azureToken } from './cloud.mjs';
+import { providers, providerNames, connectionURL, connectionIdentity } from './connections.mjs';
 export * from './connections.mjs';
 
 // Node 24+ loads these synchronous package exports on first use. Keep
@@ -28,27 +29,43 @@ function clientOptions(route) {
         apiKey: route.optionalKey ? apiKey : requiredKey, includeUsage: true };
     case 'open-responses':
       return { name: route.id, url: connectionURL(route.id), apiKey };
-    case 'profile': {
-      const { fromIni } = require('@aws-sdk/credential-provider-ini');
-      return { apiKey: '', credentialProvider: fromIni({ profile: privateInput('AWS_PROFILE') }) };
-    }
-    case 'key':
+    case 'profile':
     case 'aws-key':
+      return {
+        region: privateInput('AWS_REGION'),
+        ...(route.fields.includes('AWS_ENDPOINT_URL') && {
+          baseURL: privateInput('AWS_ENDPOINT_URL_BEDROCK_RUNTIME') || privateInput('AWS_ENDPOINT_URL') || undefined,
+        }),
+        ...(route.required.includes('ANTHROPIC_AWS_WORKSPACE_ID') && { workspaceId: privateInput('ANTHROPIC_AWS_WORKSPACE_ID') }),
+        ...(route.key ? { apiKey: requiredKey } : { apiKey: '', credentialProvider: profileCredentials() }),
+      };
+    case 'key':
     case 'express':
       // An absent key must not select a legacy variable or system identity.
       return { apiKey: requiredKey };
     case 'adc':
-      return route.id === 'vertexai' ? { apiKey: '' } : {};
-    case 'entra': {
-      const { AzureCliCredential, getBearerTokenProvider } = require('@azure/identity');
-      const credential = new AzureCliCredential({
-        tenantId: privateInput('AZURE_TENANT_ID'), subscription: privateInput('AZURE_SUBSCRIPTION_ID'),
-      });
-      return { tokenProvider: getBearerTokenProvider(credential, 'https://cognitiveservices.azure.com/.default') };
-    }
+      return { ...(route.id === 'vertexai' && { apiKey: '' }), project: privateInput('GOOGLE_VERTEX_PROJECT'),
+        location: privateInput('GOOGLE_VERTEX_LOCATION') };
+    case 'entra':
+      return { resourceName: privateInput('AZURE_RESOURCE_NAME'),
+        tokenProvider: azureToken('https://cognitiveservices.azure.com/.default') };
     default:
+      if (route.cloud === 'azure') return { resourceName: privateInput('AZURE_RESOURCE_NAME'), apiKey: requiredKey };
       return { apiKey, ...(route.base && { baseURL: connectionURL(route.id) }) };
   }
+}
+
+// A provider keeps its own credential cache and renewal. Reuse one per
+// sign-in and protocol, never across a change of reference or location.
+const sessions = new Map();
+function providerClient(route, sdk) {
+  if (!route.cloud || route.key) return sdk[route.factory](clientOptions(route));
+  const identity = connectionIdentity(route.id);
+  const current = sessions.get(route.id);
+  if (identity === current?.identity) return current.client;
+  const client = sdk[route.factory](clientOptions(route));
+  sessions.set(route.id, { identity, client });
+  return client;
 }
 
 function languageModel(route, id) {
@@ -58,7 +75,7 @@ function languageModel(route, id) {
     const model = sdk[route.helper](id);
     return route.id === 'openai' ? directOpenAI(model) : model;
   }
-  const provider = sdk[route.factory](clientOptions(route));
+  const provider = providerClient(route, sdk);
   return provider[route.method ?? 'languageModel'](route.id === 'google' ? id.replace(/^models\//, '') : id);
 }
 

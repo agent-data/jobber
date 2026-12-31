@@ -17,11 +17,11 @@ function aws(id, name, module, factory, options = {}) {
   const required = claude ? ['AWS_REGION', 'ANTHROPIC_AWS_WORKSPACE_ID'] : ['AWS_REGION'];
   const fields = module === 'amazon-bedrock' || module === 'amazon-bedrock/anthropic'
     ? ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL'] : [];
-  const common = { catalog: claude ? 'manual' : 'bedrock', ...options };
+  const common = { cloud: 'aws', catalog: claude ? 'manual' : module.endsWith('/mantle') ? 'mantle' : 'bedrock', ...options };
   return {
     [id]: sdk(name, module, factory, undefined, undefined, {
       ...common, auth: 'profile', access: 'AWS profile', required: [...required, 'AWS_PROFILE'],
-      fields: [...fields, 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE'],
+      fields: [...fields, 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AWS_LOGIN_CACHE_DIRECTORY'],
     }),
     [id + '-key']: sdk(name, module, factory, key, undefined, { ...common, auth: 'aws-key', required, fields }),
   };
@@ -29,8 +29,8 @@ function aws(id, name, module, factory, options = {}) {
 
 function vertex(name, suffix, factory, options = {}) {
   return sdk(name, 'google-vertex' + suffix, factory, undefined, undefined, {
-    auth: 'adc', access: 'Google Cloud credentials', catalog: 'vertexai',
-    required: ['GOOGLE_VERTEX_PROJECT', 'GOOGLE_VERTEX_LOCATION'], fields: ['GOOGLE_APPLICATION_CREDENTIALS'], ...options,
+    cloud: 'google', auth: 'adc', access: 'Google Cloud credentials', catalog: 'vertexai',
+    required: ['GOOGLE_VERTEX_PROJECT', 'GOOGLE_VERTEX_LOCATION'], fields: ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_QUOTA_PROJECT'], ...options,
   });
 }
 
@@ -106,21 +106,21 @@ const routes = {
   subquadratic: sdk('SubQ', 'subquadratic', 'createSubquadratic', 'SUBQUADRATIC_API_KEY', 'https://api.subq.ai/v1',
     { aliases: ['Subquadratic'], catalog: 'openai', snapshot: 'subq', hindsight: 'openai', memoryURL: 'https://api.subq.ai/v1' }),
   ...aws('bedrock', 'Amazon Bedrock', 'amazon-bedrock', 'createAmazonBedrock', { quickJsonTool: true, hindsight: 'bedrock' }),
-  ...aws('bedrock-anthropic', 'Amazon Bedrock Claude', 'amazon-bedrock/anthropic', 'createAmazonBedrockAnthropic', { quickJsonTool: true }),
+  ...aws('bedrock-anthropic', 'Amazon Bedrock Claude', 'amazon-bedrock/anthropic', 'createAmazonBedrockAnthropic', { publisher: 'anthropic', quickJsonTool: true }),
   ...aws('bedrock-mantle', 'Amazon Bedrock Mantle', 'amazon-bedrock/mantle', 'createBedrockMantle'),
   ...aws('bedrock-mantle-responses', 'Amazon Bedrock Mantle Responses', 'amazon-bedrock/mantle', 'createBedrockMantle', { method: 'responses' }),
   ...aws('anthropic-aws', 'Claude Platform on AWS', 'anthropic-aws', 'createAnthropicAws', { quickJsonTool: true }),
-  vertexai: vertex('Google Vertex AI', '', 'createGoogleVertex', { hindsight: 'vertexai' }),
-  'vertexai-anthropic': vertex('Google Vertex AI Claude', '/anthropic', 'createGoogleVertexAnthropic', { quickJsonTool: true }),
-  'vertexai-maas': vertex('Google Vertex AI MaaS', '/maas', 'createGoogleVertexMaas'),
-  'vertexai-xai': vertex('Google Vertex AI xAI', '/xai', 'createGoogleVertexXai'),
+  vertexai: vertex('Google Vertex AI', '', 'createGoogleVertex', { publisher: 'google', hindsight: 'vertexai' }),
+  'vertexai-anthropic': vertex('Google Vertex AI Claude', '/anthropic', 'createGoogleVertexAnthropic', { publisher: 'anthropic', quickJsonTool: true }),
+  'vertexai-maas': vertex('Google Vertex AI MaaS', '/maas', 'createGoogleVertexMaas', { catalog: 'manual' }),
+  'vertexai-xai': vertex('Google Vertex AI xAI', '/xai', 'createGoogleVertexXai', { catalog: 'manual' }),
   'vertexai-key': sdk('Google Vertex AI', 'google-vertex', 'createGoogleVertex', 'GOOGLE_VERTEX_API_KEY',
     'https://aiplatform.googleapis.com/v1/publishers/google', { access: 'Express API key', auth: 'express' }),
   azure: sdk('Azure OpenAI', 'azure', 'createAzure', 'AZURE_API_KEY', undefined,
-    { access: 'Deployment API key', required: ['AZURE_RESOURCE_NAME'], catalog: 'azure', hindsight: 'openai' }),
+    { cloud: 'azure', access: 'Deployment API key', required: ['AZURE_RESOURCE_NAME'], hindsight: 'openai' }),
   'azure-entra': sdk('Azure OpenAI', 'azure', 'createAzure', undefined, undefined, {
-    access: 'Microsoft Entra via Azure CLI', auth: 'entra', required: ['AZURE_RESOURCE_NAME'],
-    fields: ['AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_CONFIG_DIR'], catalog: 'azure',
+    cloud: 'azure', access: 'Microsoft Entra via Azure CLI', auth: 'entra', required: ['AZURE_RESOURCE_NAME'],
+    fields: ['AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_RESOURCE_GROUP', 'AZURE_CONFIG_DIR'], catalog: 'azure',
   }),
   ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama' }),
   lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio'),
@@ -176,12 +176,24 @@ const routes = {
 
 };
 
+// Hindsight has its own Vertex selectors. Keep any further references
+// private to memory so changing chat cannot retarget an existing service.
+export function memoryField(name) {
+  if (name === 'GOOGLE_VERTEX_PROJECT') return 'HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID';
+  if (name === 'GOOGLE_VERTEX_LOCATION') return 'HINDSIGHT_API_LLM_VERTEXAI_REGION';
+  return 'JOBBER_MEMORY_' + name;
+}
+export const vertexAccount = 'HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY';
+
 export const connections = Object.fromEntries(Object.entries(routes).map(([id, route]) => {
   const { required = [], fields = [], base, hindsight } = route;
+  const inputs = [...new Set([...fields, ...required, ...(base ? [base] : [])])];
+  const memoryFields = route.cloud && hindsight ? [...inputs, ...(route.key ? [route.key] : [])].map(memoryField) : [];
+  if (route.cloud === 'google' && hindsight) memoryFields.push(vertexAccount);
   return [id, {
     id, aliases: [], access: 'API key', catalog: 'manual', required,
     ...(hindsight ? { memory: id } : {}), ...route,
-    fields: [...new Set([...fields, ...required, ...(base ? [base] : [])])],
+    fields: inputs, memoryFields,
   }];
 }));
 export const providers = Object.fromEntries(Object.entries(connections).filter(([, route]) => route.client));
@@ -205,3 +217,20 @@ export function connectionIdentity(id, input = privateInput) {
   if (route.nativeAuth) return JSON.stringify([id]);
   return JSON.stringify([id, connectionURL(id, input), ...route.fields.filter(field => field !== route.base).map(input)]);
 }
+
+// A key and a profile can use the same destination settings. Keep those
+// settings with the private account even when its method needs no key.
+export const cloudFields = {};
+for (const { cloud, fields, key } of Object.values(providers)) if (cloud) {
+  const names = cloudFields[cloud] ??= new Set();
+  for (const field of fields) names.add(field);
+  if (key) names.add(key);
+}
+// Never let a subsequent shell or Eve project add a second credential
+// source to a reviewed profile, including during a nested role exchange.
+export const cloudOverrides = {
+  aws: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_ROLE_ARN',
+    'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_SESSION_NAME', 'AWS_DEFAULT_PROFILE',
+    'AWS_ENDPOINT_URL_BEDROCK', 'AWS_ENDPOINT_URL_STS', 'AWS_ENDPOINT_URL_SSO', 'AWS_ENDPOINT_URL_SSO_OIDC'],
+  google: ['google_application_credentials'],
+};
