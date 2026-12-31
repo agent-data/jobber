@@ -15,6 +15,8 @@ A saved choice pairs one service and access method with the provider’s exact m
 | Compatible API | [Chat Completions](https://github.com/vercel/ai/blob/5d87b5fc94f9fb35bb86dd8889ae6727b85759d8/packages/openai-compatible/src/openai-compatible-provider.ts#L158-L214) uses a base URL. [Open Responses](https://ai-sdk.dev/providers/ai-sdk-providers/open-responses) takes the full endpoint. A custom OpenAI connection keeps its [separate Responses key](model-controls.md#custom-openai-connections). |
 | Existing server | [Ollama](https://docs.ollama.com/api/openai-compatibility), [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) and llama.cpp servers each have their own address and optional key. Direct Ollama Cloud requires its own key. Check [where Ollama runs the selected model](https://docs.ollama.com/cloud) before sending private data. |
 
+[Built-in llama.cpp](managed-memory.md#built-in-llamacpp) runs inside managed Hindsight for memory generation only. Use the existing server connection for chat with a llama.cpp server you already run.
+
 ## Keep access tied to the destination
 
 Save the key and destination together in the same private environment. Jobber pairs a private key with its saved fields before starting Eve. The launcher also protects missing fields because [Eve loads project files later](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117). The [launch comparison](../scripts/activation.mjs) checks changed credentials and effective references without writing their values to the receipt. A keyless server’s address still matters. An unchanged keyless connection can stay running.

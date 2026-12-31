@@ -89,6 +89,7 @@ Use only reported input names and presence indicators. Never read or forward the
 ## Choose memory
 
 - For `--memory managed`, Jobber runs Hindsight locally with CPU retrieval by default. Its installed provider default selects a separate generation model. Review the installed provider and model, including overrides and any billable fallback. Check [the supported connections](../../../docs/managed-memory.md#choosing-a-connection) before changing `--memory-provider`. Compatible chat and memory services can share an approved API key. For Gateway use a full model ID and check the provider and model after installation.
+- For [built-in llama.cpp](../../../docs/managed-memory.md#built-in-llamacpp), let the owner select a GGUF file or approve a first-use download in guided setup. Software approval alone leaves this choice open. Never approve the model download for them.
 - For `--memory external`, add `--memory-url` with the existing API URL. Omit credentials, query strings, and fragments from the URL. Supply any service key privately. The external operator controls generation and availability.
 
 Both modes use [local PostgreSQL](../../../docs/storage.md) for schedules. Setup inspects the existing environment. For a new environment, it uses uv with Python 3.12. The managed packages are `hindsight-api==1.3.1` and `pg0-embedded==0.18.1`. External memory needs only pg0. A compatible `PG0_EXECUTABLE` can supply it independently.

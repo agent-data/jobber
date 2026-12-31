@@ -4,6 +4,7 @@ import json
 import os
 from contextlib import redirect_stdout
 from functools import cache
+from importlib.util import find_spec
 from io import StringIO
 
 from hindsight_api import HindsightConfig, __version__
@@ -231,6 +232,7 @@ print(json.dumps({
     "effort": config.llm_reasoning_effort,
     "needsKey": requires_api_key(config.llm_provider),
     "hasKey": bool((config.llm_api_key or "").strip()),
+    "missingLlamaCpp": config.llm_provider.lower() == "llamacpp" and find_spec("llama_cpp") is None,
     "hasDefault": config.llm_provider.lower() in PROVIDER_DEFAULT_MODELS,
     "explicitOnly": config.llm_provider.lower() == "litellmrouter" or is_custom_llm_provider(config.llm_provider),
     "overrides": overrides,

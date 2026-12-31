@@ -460,6 +460,8 @@ async function applyReview(review, options, privateInputs, completed, approveIns
       try {
         prepareEnvironment(settings().values.hindsight, services, completed, { interactive: !options.json });
       } catch (error) {
+        if (services.builtin && !options.json)
+          return { ...review, status: 'memory-install-failed', next: error.message };
         error.resume = resume;
         throw error;
       }
