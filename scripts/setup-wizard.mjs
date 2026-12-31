@@ -849,7 +849,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
       if (!['memory-ready', 'memory-model', 'memory-builtin', 'memory-install-failed'].includes(result.status)) return unfinished(result);
-      if (!result.services.installBeforeSave) resumeSavedDraft();
+      if (!view.services.installBeforeSave || result.status === 'memory-ready') resumeSavedDraft();
       view = result;
     }
     if (view.services.managed && (view.downloads.length || choice === 'defer')) {
@@ -921,10 +921,9 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         await memory();
         continue;
       }
-      if (collect && view.missing.length) {
-        for (const missing of view.missing) {
-          if (Object.hasOwn(view.credentials, missing)) await key(missing, Boolean(privateInput(missing)?.trim()));
-        }
+      const missingKeys = view.missing.filter(name => Object.hasOwn(view.credentials, name));
+      if (collect && missingKeys.length) {
+        for (const missing of missingKeys) await key(missing, Boolean(privateInput(missing)?.trim()));
         view = await review(edits);
       }
       if (view.missing.includes('memory-provider')) {
@@ -1090,6 +1089,12 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
       if (result.live) return finishRunning(result, check, inputs, configurePhone, visiting, approvals);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
+      if (view.services.installBeforeSave && result.status === 'memory-model') {
+        // No files were published. Keep the approved edits through model
+        // selection and show the resulting proposal for a new confirmation.
+        afterInstall = result;
+        continue;
+      }
       if (result.services?.installBeforeSave) {
         if (result.status !== 'memory-install-failed') return paused('Settings unchanged. Installation deferred.', result.status);
         if (!await retryMemory(result)) return paused('Memory setup paused.', 'incomplete');

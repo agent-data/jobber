@@ -298,10 +298,10 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   return { ...result, models, quickIssue, credentials, preparingPhone, notices, endpoints, next };
 }
 
-function confirmation(review, approved, deferMemory = false) {
-  // Deferring a supported route never chooses a model or authorizes a
-  // lookup. Preserve every other prerequisite, including custom endpoints.
-  if (review.services.issue || review.missing.some(name => !deferMemory || name !== 'memory-model')) return review;
+function confirmation(review, approved, pendingInputs = []) {
+  // Deferring a choice or returning to the wizard can leave specific
+  // inputs open. Every other prerequisite, including endpoint consent, still applies.
+  if (review.services.issue || review.missing.some(name => !pendingInputs.includes(name))) return review;
   if (review.endpoints.length && !approved) return { ...review, status: 'needs-confirmation' };
 }
 
@@ -328,7 +328,7 @@ async function installDownloads(review, options, privateInputs, completed, appro
 
 async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
-  const blocked = confirmation(review, options['accept-endpoints'], options.memoryOnly && options.defer);
+  const blocked = confirmation(review, options['accept-endpoints'], options.memoryOnly && options.defer ? ['memory-model'] : []);
   if (blocked) return blocked;
   const active = review.runtime !== 'stopped';
   if (options.memoryOnly && (active || !review.checklistPending))
@@ -342,9 +342,20 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
     if (pending) return pending;
     // The installed Hindsight client determines readiness. Keep the
     // activation and private-file checks at the actual publication below.
+    const approvedEndpoints = review.endpoints;
     review = await inspect(options, privateInputs);
-    if (review.runtime !== 'stopped' || review.downloads.length || confirmation(review, options['accept-endpoints']))
+    const promptable = review.manualInputs.length ? [] : ['memory-model', review.memory.credential];
+    if (review.runtime !== 'stopped' || review.downloads.length || confirmation(review, options['accept-endpoints'], promptable) ||
+        review.endpoints.some(name => !approvedEndpoints.includes(name)))
       return { ...review, status: 'needs-confirmation', next: 'Settings unchanged. Review the new requirements before applying changes. ' + review.next };
+    if (review.missing.length) {
+      // Only the installed client can identify the required model and key.
+      // Recheck the draft before the picker can use its account.
+      privateInputs.verify();
+      return options.json
+        ? { ...review, next: 'Software installed. Settings unchanged. Repeat the review with the same choices. ' + review.next }
+        : { ...review, status: 'memory-model' };
+    }
   }
   // Install only the reviewed listener before touching a running service.
   // Reuse the standalone installer, then recheck the activation target.

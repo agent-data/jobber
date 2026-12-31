@@ -889,6 +889,49 @@ if sys.argv[1:] == ["memory-back"]:
     assert prior in result.rpartition(b"Hindsight API URL")[2] and not root.exists()
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-switch"]:
+    # Opt in with a populated offline cache in a disposable home. See CONTRIBUTING.md.
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists() and "JOBBER_HINDSIGHT_PYTHON" not in os.environ
+    assert (Path(os.environ["XDG_CACHE_HOME"]) / "uv").is_dir()
+    config = root / "config"
+    (config / "uv").mkdir(parents=True)
+    (config / "uv/uv.toml").write_text("offline = true\n")
+    env = dict(os.environ, JOBBER_HOME=str(root / "jobber"), XDG_CONFIG_HOME=str(config))
+    home = Path(env["JOBBER_HOME"])
+    command = ["node", "scripts/jobber.mjs", "setup"]
+    for name in ["OPENAI_API_KEY", "AGENT_DATA_API_KEY"]:
+        subprocess.run([*command, "--credential", name, "--stdin"], env=env, input=typed.strip(), check=True,
+                       capture_output=True)
+    subprocess.run([*command, "--json", "--provider", "openai", "--model", "gpt-4.1",
+                    "--memory", "external", "--memory-url", "http://127.0.0.1:8899", "--accept-endpoints",
+                    "--channel", "terminal", "--apply"], env=env, check=True, stdout=subprocess.PIPE)
+
+    def state():
+        return [(home / name).read_bytes() for name in ("config.json", ".env")]
+
+    before = state()
+    assert json.loads(before[0])["hindsight"]["url"] == "http://127.0.0.1:8899"
+
+    def confirm():
+        assert state() == before
+        return later[1]
+
+    steps = [change, (b"Change a private credential", down * 3 + b"\r"),
+             (b"Which value do you want to replace?", b"\r"), (b"OpenAI API key", b"local input approved\r"),
+             change, (b"Change memory service", down * 4 + b"\r"), (b"Memory service", down + mark),
+             (b"Provider for memory generation", find_provider(b"MiniMax")),
+             (b"Install and save without starting", down * 2 + b"\r"),
+             ((b"Installed hindsight-api==", b"MiniMax API key"), typed), (b"Memory model", b"MiniMax-M3"),
+             (b"No matching models.", down + mark), (b"Exact model ID", b"MiniMax-M3\r"), (later[0], confirm)]
+    _, shown = wizard(steps, env=env, step_timeout=90, exit_code=0)
+    saved, private = state()
+    memory = json.loads(saved)["hindsight"]
+    assert memory["mode"] == "managed" and memory["model"] == "MiniMax-M3"
+    assert b"approved" in private and b"MINIMAX_API_KEY=" in private
+    assert shown.count(b"Installed hindsight-api==") == 1 and not (home / "runtime.json").exists()
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-default"]:
     env = dict(os.environ, AGENT_DATA_BASE_URL="http://127.0.0.1:1")
     steps = [(provider, find_provider(b"MiniMax")), (b"MiniMax API key", typed),
