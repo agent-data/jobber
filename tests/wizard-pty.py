@@ -1087,15 +1087,32 @@ if sys.argv[1:] == ["server-edit"]:
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-manual"]:
-    env = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellmrouter")
-    _, saved = wizard(direct + [(b"Memory service", up + mark)], env=env, exit_code=0, step_timeout=30)
+    # Router always invokes the configured default group. Only direct
+    # LiteLLM asks for a backend/model ID. See docs/managed-memory.md.
+    home = Path(os.environ["JOBBER_HOME"])
+    defer = direct + [(b"Memory service", up + mark)]
+    router = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellmrouter")
+    _, blocked = wizard(defer, env=router, step_timeout=30)
+    assert b"HINDSIGHT_API_LLM_LITELLMROUTER_CONFIG" in blocked and b'model_name "default"' in blocked
+    assert b"Exact model ID" not in blocked.rpartition(b"Memory service")[2]
+    assert b"Settings saved" not in blocked and not (home / "config.json").exists() and not (home / ".env").exists()
+
+    env = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellm")
+    _, saved = wizard(defer, env=env, exit_code=0, step_timeout=30)
     assert b"Exact model ID" not in saved.rpartition(b"Memory service")[2] and b"Settings saved" in saved
-    config = json.loads((Path(env["JOBBER_HOME"]) / "config.json").read_text())
-    assert config["hindsight"]["provider"] == "litellmrouter" and "model" not in config["hindsight"]
-    _, result = wizard([(b"Exact model ID", b"gpt-4.1\r"),
-                       (b"agent-data API key", b"\x1b")], env=env, step_timeout=30)
-    assert b"Memory model   gpt-4.1" in result and b"(Hindsight default)" not in result
-    assert b"No supported Hindsight" not in result
+    config = json.loads((home / "config.json").read_text())
+    assert config["hindsight"]["provider"] == "litellm" and "model" not in config["hindsight"]
+    pick = [(b"Enter a model ID", mark), (b"Exact model ID", b"openai/gpt-4o-mini\r")]
+    _, result = wizard(pick + [(b"agent-data API key", b"\x1b")], env=env, step_timeout=30)
+    assert b"Memory model   openai/gpt-4o-mini" in result and b"(Hindsight default)" not in result
+    assert b"Setup cancelled" in result and b"No supported Hindsight" not in result
+    assert json.loads((home / "config.json").read_text()) == config
+
+    env["AGENT_DATA_BASE_URL"] = "http://127.0.0.1:1"
+    wizard(pick + [(b"agent-data API key", typed), skip, later, (b"Approve these destinations", b"y")],
+           env=env, exit_code=0, step_timeout=30)
+    saved = json.loads((home / "config.json").read_text())
+    assert saved["hindsight"]["provider"] == "litellm" and saved["hindsight"]["model"] == "openai/gpt-4o-mini"
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-checklist"]:
