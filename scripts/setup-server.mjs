@@ -57,7 +57,7 @@ export async function editServer(route, { inputs, lists, memory, shared, chatUse
     }
   }
   const fields = Object.keys(values);
-  const earlier = Object.fromEntries(inputs.entered(fields).map(name => [name, privateInput(name)]));
+  const restore = inputs.undoConnection(fields);
   const invalidate = () => {
     if (Object.hasOwn(values, memoryKey)) lists.invalidate(memoryKey);
     if (!separate && !dedicated) lists.invalidate(key);
@@ -66,8 +66,7 @@ export async function editServer(route, { inputs, lists, memory, shared, chatUse
   if (separate) memory.credential = memoryKey;
   inputs.stage(values);
   return () => {
-    inputs.discard(fields);
-    inputs.stage(earlier);
+    restore();
     if (different) invalidate();
   };
 }

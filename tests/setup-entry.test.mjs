@@ -61,6 +61,13 @@ test('server setup supports offline entry, retry, cancellation and a private key
   walkthrough(t, env, 'servers');
 });
 
+test('Back restores the key shared by chat and managed memory', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env } = installation({ TERM: 'xterm-256color', NO_COLOR: '1', JOBBER_HINDSIGHT_PYTHON: python });
+  walkthrough(t, env, 'key-back');
+});
+
 test('a chat-only server edit preserves the managed memory credential and address at relaunch', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with Hindsight installed');

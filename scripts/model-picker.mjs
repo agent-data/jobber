@@ -222,13 +222,13 @@ async function browse(io, provider, options, current) {
   }
   const route = connections[provider];
   const server = route?.optionalKey && route.base;
-  async function prepare(edit) {
-    const access = await prepareAccess(route, { memory, lists, edit });
+  async function prepare(operation) {
+    const access = await operation;
     if (typeof access === 'function') undo.push(access);
     else return access;
   }
   if (route && prepareAccess && (!memory?.custom || server)) {
-    const access = await prepare(false);
+    const access = await prepare(prepareAccess(route, { memory, lists, edit: false }));
     if (access === 'back') return 'back';
     if (access === 'exact') return exactModel(io);
   }
@@ -254,7 +254,7 @@ async function browse(io, provider, options, current) {
   let action = entry ? entry.error ? 'more' : 'search' : explicit ? 'more' : 'refresh';
   let inventory = entry?.inventory;
   if (manual) {
-    if (!prepareAccess && credential && !route.optionalKey) await beforeList?.(credential, false);
+    if (!prepareAccess && credential && !route.optionalKey) await prepare(beforeList?.(credential, false));
     inventory = datedCatalog(provider);
     say('This connection has no verified live model list.');
     action = inventory ? 'search' : 'more';
@@ -263,7 +263,7 @@ async function browse(io, provider, options, current) {
     if (action === 'refresh' || action === 'replace') {
       if (target.scope === 'account' && credential && !route.optionalKey && !plan &&
           (!prepareAccess || action === 'replace' || provider === 'gateway'))
-        await beforeList?.(credential, action === 'replace');
+        await prepare(beforeList?.(credential, action === 'replace'));
       if (plan) lists.invalidate(credential);
       entry = await lists.refresh(target, async () => {
         if (plan && memory) return memoryList(io.signal);
@@ -319,7 +319,7 @@ async function browse(io, provider, options, current) {
     if (isCancel(action)) return null;
     if (action === 'back') return back();
     if (action === 'edit') {
-      await prepare(true);
+      await prepare(prepareAccess(route, { memory, lists, edit: true }));
       target = listTarget(lists, route, memory);
       credential = target.credential;
       entry = lists.get(target);

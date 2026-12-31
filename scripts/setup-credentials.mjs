@@ -170,6 +170,19 @@ export function privateInputs() {
       }
     },
     entered: names => names.filter(name => pending.has(name)),
+    // An earlier, accepted edit may still be a draft. Restore that exact
+    // value and origin on Back, including a key approved from the shell.
+    undoConnection(names) {
+      const earlier = this.entered(names).map(name => [name, pending.get(name), fromShell(name)]);
+      return () => {
+        this.discard(names);
+        for (const [name, draft, shell] of earlier) {
+          pending.set(name, draft);
+          setPrivateInput(name, draft.value);
+          inputSource(name, shell);
+        }
+      };
+    },
     async collect(name, { stdin = false, replace = false, reuse = false, message = name, wizard = false, optional = false, address } = {}) {
       const issue = directKeyIssue(name) ?? memoryInputIssue(name);
       if (issue) throw new Error(issue);

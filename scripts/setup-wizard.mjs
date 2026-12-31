@@ -391,6 +391,15 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   let suggested = true;
   // Use the same confirmed connection for the catalog and the eventual
   // selection. Remote grants and optional server keys have separate owners.
+  async function browseKey(name, replace = false) {
+    if (!replace && ['file', 'entered'].includes(inputs.source(name))) return;
+    const restore = inputs.undoConnection([name]);
+    await key(name, replace);
+    return () => {
+      restore();
+      lists.invalidate(name);
+    };
+  }
   async function prepareAccess(route, { memory, edit } = {}) {
     if (route.cloud) {
       const previous = saved.hindsight?.mode === 'external' || independent ? undefined : memoryProviders[saved.hindsight?.provider];
@@ -405,11 +414,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     if (memory?.custom || route.optionalKey || privateEndpoint(route) || route.catalog === 'gateway') return;
     const credential = memory?.credential ?? route.key;
-    if (credential && !['file', 'entered'].includes(inputs.source(credential))) await key(credential);
+    if (credential) return browseKey(credential);
   }
   async function pickModel() {
     const role = quickSource(saved.models) === 'main' ? 'main' : 'chat';
-    const picked = await ask(pickModelChoice(main, { beforeList: key, prepareAccess, lists, role }));
+    const picked = await ask(pickModelChoice(main, { beforeList: browseKey, prepareAccess, lists, role }));
     metadata = picked.metadata;
     const changed = main?.provider !== picked.choice.provider;
     useModel(picked.choice);
@@ -738,7 +747,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
     const shared = view.memory.route === main.provider && !view.memory.custom &&
       view.memory.credential === providerKeys[main.provider] && main.provider !== 'chatgpt';
-    const picked = await pickModelChoice(undefined, { lists, beforeList: key, prepareAccess, memory: view.memory,
+    const picked = await pickModelChoice(undefined, { lists, beforeList: browseKey, prepareAccess, memory: view.memory,
       suggested: shared ? main.model : undefined,
       memoryList: signal => memoryPlanModels(hindsight.python, signal,
         () => checkMemorySignIn(view, hindsight, { interactive: true, standalone: true, draft: true })) });

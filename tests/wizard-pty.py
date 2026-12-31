@@ -1206,6 +1206,41 @@ if sys.argv[1:] == ["running-previous-key"]:
     assert b"Save and restart Jobber" in result.rpartition(b"Anthropic API key")[2]
     sys.exit(0)
 
+if sys.argv[1:] == ["key-back"]:
+    root = Path(os.environ["JOBBER_HOME"])
+    assert not root.exists()
+    command = ["node", "scripts/jobber.mjs", "setup"]
+    subprocess.check_output(command + ["--provider", "anthropic", "--model", "claude-haiku-5-5"])
+    file = root / ".env"
+    file.write_text("ANTHROPIC_API_KEY=local input\nOPENAI_API_KEY=local input\nAGENT_DATA_API_KEY=local input\n")
+    file.chmod(0o600)
+    original = file.read_bytes()
+    choose = [(b"Change provider or model", b"\r"), (provider, find_provider(b"Anthropic (API key)"))]
+    replace = (b"Replace key and list models", up * 2 + mark)
+    back = [replace, (b"Anthropic API key", b"local input abandoned\r"), (b"Back to providers", up + mark)]
+    _, shown = wizard([skip, change, *choose, *back, (provider, find_provider(openai)), *enter_id,
+                       (b"Use OpenAI for memory too", down * 3 + b"\r")], exit_code=0, step_timeout=30)
+    review = json.loads(subprocess.check_output(command + ["--json"]))
+    assert review["models"]["main"]["provider"] == "openai"
+    assert review["memory"]["credential"] == "ANTHROPIC_API_KEY"
+    assert b"Replacing ANTHROPIC_API_KEY" in shown and shown.count(b"Reading Anthropic") == 2
+    assert file.read_bytes() == original
+
+    # A deliberate replacement stays shared. A second visit must restore
+    # that draft, discard only the later edit and drop its lookup result.
+    subprocess.check_output(command + ["--provider", "anthropic", "--model", "claude-haiku-5-5"])
+    accept = [replace, (b"Anthropic API key", b"local input approved\r"), enter_id[0],
+              (b"Exact model ID", b"claude-haiku-5-5\r")]
+    _, shown = wizard([change, *choose, *accept, change, *choose, *back,
+                       (provider, find_provider(b"Anthropic (API key)")), (b"Back to providers", up + mark),
+                       (provider, find_provider(b"Keep anthropic")), later], exit_code=0, step_timeout=30)
+    assert shown.count(b"Reading Anthropic") == 4
+    assert file.read_bytes().count(b"approved") == 1 and b"abandoned" not in file.read_bytes()
+    review = json.loads(subprocess.check_output(command + ["--json"]))
+    assert review["models"]["main"]["provider"] == "anthropic"
+    assert review["memory"]["credential"] == "ANTHROPIC_API_KEY"
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider-change"]:
     # Existing saved setup, then a different provider available only in this
     # shell. Finish without launching and inspect from a clean process.

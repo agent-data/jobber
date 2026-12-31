@@ -79,10 +79,9 @@ function forMemory(fields) {
 export async function editCloud(route, { inputs, key, memory, chat, existing, lists }) {
   if (memory && (chat === route || separateCloud(route))) return;
   const names = [...route.fields, route.key, ...(existing?.memoryFields ?? []), ...route.memoryFields].filter(Boolean);
-  const previous = Object.fromEntries(inputs.entered(names).map(name => [name, privateInput(name)]));
+  const restore = inputs.undoConnection(names);
   function undo() {
-    inputs.discard(names);
-    inputs.stage(previous);
+    restore();
     if (route.key) lists.invalidate(route.key);
   }
   const fields = await edit(route, privateInput);
