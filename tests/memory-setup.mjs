@@ -954,6 +954,24 @@ test('scoped command credentials outrank a shell substitution and stay out of Ev
   assert.equal(child.status, 0, child.stderr);
 });
 
+test('Bedrock memory approval names the effective private AWS endpoint with unrelated chat', () => {
+  const { run } = installation();
+  const args = ['setup', '--json', '--provider', 'openai', '--model', 'gpt-5', '--memory', 'managed',
+    '--memory-provider', 'bedrock', '--memory-model', 'us.amazon.nova-2-lite-v1:0', '--timezone', 'America/New_York', '--channel', 'terminal'];
+  const env = { AWS_PROFILE: 'default', AWS_REGION: 'us-west-2', AWS_ENDPOINT_URL: 'http://localhost:8889' };
+  for (const name of ['AWS_ENDPOINT_URL', 'AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'JOBBER_MEMORY_AWS_ENDPOINT_URL_BEDROCK_RUNTIME']) {
+    if (name.startsWith('JOBBER_MEMORY_')) Object.assign(env, { JOBBER_MEMORY_AWS_PROFILE: 'default',
+      JOBBER_MEMORY_AWS_REGION: 'us-west-2', JOBBER_MEMORY_AWS_ENDPOINT_URL: 'http://localhost:8891' });
+    if (name.endsWith('RUNTIME')) env[name] = 'http://localhost:8890';
+    const result = run(args, env);
+    assert.equal(result.status, 0, result.stderr);
+    const { memory, endpoints } = JSON.parse(result.stdout);
+    assert.deepEqual(memory.missing, []);
+    assert.deepEqual(endpoints, [name]);
+    assert.doesNotMatch(result.stdout, /localhost/);
+  }
+});
+
 test('installed cloud clients resolve the selected profile, ADC project, key and actual deployment', () => {
   const { home, run } = installation();
   const env = { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python };

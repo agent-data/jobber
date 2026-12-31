@@ -67,6 +67,13 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   const route = new Set();
   const endpoints = new Set();
   const shellInputs = new Set();
+  // The managed child maps the selected runtime override to api_base.
+  // Include its actual source in approval even when chat uses another API.
+  const runtime = bedrockEndpoint(memoryProviders[provider], privateInput);
+  if (runtime) {
+    route.add(runtime);
+    endpoints.add(runtime);
+  }
   generationSlots(provider, process.env, ({ prefix, target, base, key, connection, endpoint }) => {
     const modelName = prefix + 'MODEL';
     const model = modelName === 'HINDSIGHT_API_LLM_MODEL' ? hindsight.model ?? privateInput(modelName) : privateInput(modelName);
@@ -134,6 +141,14 @@ export function separateCloud(target, input = privateInput) {
   return target?.cloud && target.memoryFields.some(field => input(field)?.trim());
 }
 
+function bedrockEndpoint(target, input, scoped = separateCloud(target, input)) {
+  if (target?.cloud !== 'aws' || input(dedicated) !== undefined) return;
+  for (const name of ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL']) {
+    const field = scoped ? memoryField(name) : name;
+    if (input(field)) return field;
+  }
+}
+
 // A Jobber connection identifies the account. Only the managed child uses
 // the underlying protocol. Keep a native provider without a pairing (e.g.
 // a saved "zai", whose default is the coding endpoint) on its own settings.
@@ -165,8 +180,8 @@ export function memoryConnection(provider, input = privateInput) {
   const server = target.auth === 'compatible' && target.base;
   const named = target.memoryURL ?? (target.prefix || server ? connectionURL(route, input) : undefined);
   let endpoint = server && (base || separate) || provider === 'minimax' && separate && base ? undefined : named;
-  if (target.cloud === 'aws' && !separate)
-    endpoint = selected('AWS_ENDPOINT_URL_BEDROCK_RUNTIME') || selected('AWS_ENDPOINT_URL');
+  const runtime = bedrockEndpoint(target, input, scoped);
+  if (runtime) endpoint = input(runtime);
   if (provider === 'azure') {
     const resource = selected('AZURE_RESOURCE_NAME');
     if (resource && !createRequire(import.meta.url)('@ai-sdk/provider-utils').isValidHostnamePart(resource))

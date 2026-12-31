@@ -178,6 +178,32 @@ if sys.argv[1:] == ["cloud"]:
                        (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"), (b"Memory service", b"\x1b")],
                       env=dict(env, AZURE_RESOURCE_NAME="your-resource-name"))
     assert b"Reading Azure" not in shown and not root.exists()
+    # Selecting a memory-only cloud key must leave the terminal grant alone.
+    memory_root = Path(env["HOME"]) / "memory"
+    chat = [(b"Model provider", find_provider(b"Azure OpenAI (Deployment API key)")),
+            (b"Azure OpenAI resource name", b"your-resource-name\r"),
+            (b"Azure OpenAI API key", b"chat entry\r"),
+            (b"Enter a model ID", mark), (b"Exact model ID", b"o3-mini\r"),
+            (b"Memory service", down * 2 + mark)]
+    _, shown = wizard(chat + [(b"Provider for memory generation", find_provider(b"Amazon Bedrock (API key)")),
+                              (b"Save and finish later", up + mark), (b"AWS region", b"\r"),
+                              (b"  Amazon Bedrock API key", b"memory entry\r")],
+                      env=dict(env, JOBBER_HOME=str(memory_root)), exit_code=0, step_timeout=4)
+    assert shown.count(b"Enter a long-term Bedrock API key") == 1
+    saved = (memory_root / ".env").read_text()
+    assert "JOBBER_MEMORY_AWS_BEARER_TOKEN_BEDROCK=" in saved and "memory entry" in saved
+    assert "\nAWS_BEARER_TOKEN_BEDROCK=" not in saved and "local input" not in saved
+    cloud_root = Path(env["HOME"]) / "cloud"
+    _, shown = wizard(chat + [(b"Provider for memory generation", find_provider(b"Amazon Bedrock (AWS profile)")),
+                              (b"Save and finish later", up + mark), (b"Which AWS profile", b"\r"), (b"AWS region", b"\r"),
+                              (b"Approve these destinations", b"y")],
+                      env=dict(env, JOBBER_HOME=str(cloud_root), AWS_ENDPOINT_URL="http://localhost:8889",
+                               AWS_ENDPOINT_URL_BEDROCK_RUNTIME="http://localhost:8890"), exit_code=0, step_timeout=4)
+    assert b"JOBBER_MEMORY_AWS_ENDPOINT_URL_BEDROCK_RUNTIME" in shown and b"localhost:" not in shown
+    saved = (cloud_root / ".env").read_text()
+    for field in ["AWS_PROFILE", "AWS_REGION", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME"]:
+        assert f"JOBBER_MEMORY_{field}=" in saved
+    assert "AWS_BEARER_TOKEN_BEDROCK" not in saved and "local input" not in saved
     _, shown = wizard(profile + [(b"Retry models with AWS profile", down + mark),
                                  (b"Exact model ID", b"openai.gpt-oss-120b-1:0\r"),
                                  (b"Save and finish later", up + mark)], env=env, exit_code=0)

@@ -19,7 +19,7 @@ import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
 import { configPath, defaults, directKeyIssue, envPath, home, memoryBinding, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
-import { memoryConnection, memoryModelLabel, memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
+import { memoryConnection, memoryModelLabel, memoryPlan, memoryProvider, memorySetup, separateCloud } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { startupProgress } from './setup-progress.mjs';
 import { run, runStage, runningSetup, startPrepared } from './setup-start.mjs';
@@ -193,8 +193,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const staged = [...chat].flatMap(id => [providers[id].key, ...providers[id].fields]);
   if (services.managed && provider) {
     const target = memoryProviders[provider];
-    staged.push('HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL',
-      ...(target?.fields ?? []), ...(target?.memoryFields ?? []), target?.key);
+    staged.push('HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL', ...(target?.memoryFields ?? []));
+    if (target && !separateCloud(target)) staged.push(...target.fields, target.key);
   }
   for (const name of privateInputs.entered(staged)) keys.add(name);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
@@ -205,17 +205,15 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
   }
   for (const { id, key, fields, cloud } of Object.values(providers)) {
-    const selected = chat.has(id) || keys.has(key) || cloud && services.managed && provider === id && !memory.custom;
+    const selected = chat.has(id) || keys.has(key);
     if (!fields.length || cloud && !selected) continue;
     const issue = key && privateInput(key)?.trim() && directKeyIssue(key);
     if (issue) throw new Error(issue);
-    if (!selected) continue;
+    if (!selected || cloud && !chat.has(id)) continue;
     for (const field of fields) {
       if (field.includes('URL') && !publicBase(id, privateInput(field)) && !endpoints.includes(field)) endpoints.push(field);
     }
   }
-  if (services.managed) for (const field of memoryProviders[provider]?.memoryFields ?? [])
-    if (field.includes('ENDPOINT_URL') && privateInput(field)) endpoints.push(field);
   for (const name of generationEndpoints) if (!endpoints.includes(name)) endpoints.push(name);
   // An external server receives conversation data even without an API key.
   // https://eve.dev/docs/memory#hindsight

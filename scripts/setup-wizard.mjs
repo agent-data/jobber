@@ -392,7 +392,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   // Use the same confirmed connection for the catalog and the eventual
   // selection. Remote grants and optional server keys have separate owners.
   async function prepareAccess(route, { memory, edit } = {}) {
-    if (route.cloud && !memory?.custom) {
+    if (route.cloud) {
       const previous = saved.hindsight?.mode === 'external' || independent ? undefined : memoryProviders[saved.hindsight?.provider];
       return editCloud(route, { inputs, key, memory, chat: providers[main?.provider], existing: previous, lists });
     }
@@ -580,9 +580,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (provider && edits.memory === 'managed' && (provider !== saved.hindsight?.provider || saved.hindsight?.mode === 'external')) {
       const target = memoryProviders[provider];
       const connection = memoryConnection(provider);
-      const { credential } = connection;
       if (target && !independent && (target.required.length || target.optionalKey))
         await prepareAccess(target, { memory: connection, lists });
+      // Cloud access owns its scoped key and may have changed the grant.
+      if (target?.cloud) return;
+      const { credential } = connection;
       if (credential && !target?.optionalKey && credential === target?.key && inputs.source(credential) === 'environment' &&
           privateInput(credential)?.trim()) await key(credential);
     }
