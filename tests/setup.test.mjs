@@ -453,7 +453,7 @@ test('review names managed generation routes without exposing their URLs or prep
   { skip: !hasUv || !process.env.JOBBER_HINDSIGHT_PYTHON }, () => {
     const { inspect, home } = installation({
       JOBBER_HINDSIGHT_PYTHON: process.env.JOBBER_HINDSIGHT_PYTHON,
-      HINDSIGHT_API_LLM_BASE_URL: 'http://127.0.0.1:9999/v1',
+      HINDSIGHT_API_LLM_BASE_URL: 'http://127.0.0.1:9999/v1', HINDSIGHT_API_LLM_MODEL: main.model,
       OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input', HINDSIGHT_API_LLM_API_KEY: 'local input',
     });
     const result = inspect(...setupArgs.slice(1), '--channel', 'terminal', '--apply');

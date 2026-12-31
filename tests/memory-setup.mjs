@@ -291,7 +291,7 @@ test('ChatGPT setup explains separate plan consent without asking for an API key
 
 test('custom endpoints and per-operation overrides explain their separate credentials and model choices', () => {
   const { run } = installation();
-  const result = run(setupArgs, { HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1',
+  const result = run(setupArgs, { HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1', HINDSIGHT_API_LLM_MODEL: 'openai/gpt-4.1',
     HINDSIGHT_API_RETAIN_LLM_PROVIDER: specialist.provider });
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /OPENAI_API_KEY/);
@@ -339,7 +339,7 @@ test('a key-optional retain provider must not receive a required global credenti
 test('repeating the provider for refresh or vision can reset its parent’s custom endpoint', () => {
   const { run } = installation();
   const result = run(setupArgs, {
-    HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1',
+    HINDSIGHT_API_LLM_BASE_URL: 'https://ai-gateway.vercel.sh/v1', HINDSIGHT_API_LLM_MODEL: 'openai/gpt-4.1',
     HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_PROVIDER: main.provider,
     HINDSIGHT_API_VLM_PROVIDER: main.provider,
   });
@@ -590,7 +590,7 @@ test('LiteLLM Router requires a private default group and cannot be set up by en
   const raw = JSON.parse(run([...setupArgs, '--json', '--memory-provider', 'litellm']).stdout);
   assert.ok(raw.missing.includes('memory-model'));
   assert.match(raw.memory.message, /backend\/model/);
-  assert.ok(Object.hasOwn(raw.credentials, 'HINDSIGHT_API_LLM_API_KEY'));
+  assert.ok(Object.hasOwn(raw.credentials, 'JOBBER_LITELLM_API_KEY'));
   const args = [...setupArgs, '--json', '--memory-provider', 'litellmrouter'];
   const setting = 'HINDSIGHT_API_LLM_LITELLMROUTER_CONFIG';
   const missing = JSON.parse(run(args).stdout);
@@ -640,9 +640,10 @@ test('a memory-only token, sign-in and federated identity expose only the chosen
     assert.equal(federated.COPILOT_GITHUB_TOKEN, undefined);
     assert.equal(generationEnvironment({ provider: 'anthropic' }).ANTHROPIC_FEDERATION_RULE_ID, undefined);
     const { run } = installation();
-    for (const id of ['cursor-key', 'claude-code-token', 'opencode-go']) {
+    for (const [id, slot] of [['cursor-key', 'JOBBER_CURSOR_API_KEY'], ['claude-code-token', 'JOBBER_CLAUDE_CODE_SETUP_TOKEN'],
+      ['opencode-go', 'JOBBER_OPENCODE_GO_API_KEY']]) {
       const view = JSON.parse(run([...setupArgs, '--json', '--memory-provider', id]).stdout);
-      assert.ok(view.missing.includes('HINDSIGHT_API_LLM_API_KEY'), id);
+      assert.ok(view.missing.includes(slot), id);
     }
   } finally { for (const name of Object.keys(access)) delete process.env[name]; }
 });
@@ -723,7 +724,8 @@ test('a saved plan grant and a dedicated Copilot credential stay with the select
 });
 
 test('Perplexity Orchestrator keeps its own API path and creator ID apart from Agent and legacy Sonar', async () => {
-  const { generationEnvironment, memoryConnection } = await import('../scripts/managed-memory.mjs');
+  const { generationEnvironment, memoryConnection, memoryProvider } = await import('../scripts/managed-memory.mjs');
+  assert.equal(memoryProvider('perplexity'), undefined);
   const { connectionIdentity } = await import('../models/connections.mjs');
   const token = randomBytes(32).toString('hex');
   process.env.PERPLEXITY_API_KEY = token;
@@ -742,4 +744,212 @@ test('Perplexity Orchestrator keeps its own API path and creator ID apart from A
     assert.equal(legacy.HINDSIGHT_API_LLM_MODEL, 'perplexity/sonar');
     assert.ok(!legacy.HINDSIGHT_API_LLM_API_KEY);
   } finally { delete process.env.PERPLEXITY_API_KEY; }
+});
+
+test('a returning owner can review or discard a newly dedicated credential without moving a committed one', () => {
+  const { home, run, saved } = installation();
+  const initial = run(setupArgs);
+  assert.equal(initial.status, 0, initial.stderr);
+  const before = saved();
+  const draft = save => spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { privateInputs } from './scripts/setup-credentials.mjs';
+    import { setup, setupCandidate, readSettingsFile } from './scripts/settings.mjs';
+    const inputs = privateInputs();
+    const initial = readSettingsFile();
+    const { main } = initial.models;
+    const key = 'JOBBER_CURSOR_API_KEY';
+    const edit = { memory: 'managed', 'memory-provider': 'cursor-key' };
+    const proposal = setupCandidate(initial, main, edit);
+    assert.equal(proposal.hindsight.provider, 'cursor-key');
+    await inputs.collect(key, { stdin: true, wizard: true });
+    assert.deepEqual(setupCandidate(initial, main, edit), proposal);
+    if (${save}) {
+      setup(main, edit, undefined, [], inputs, { names: [key] });
+      const { generationEnvironment } = await import('./scripts/managed-memory.mjs');
+      assert.ok(generationEnvironment(readSettingsFile().hindsight).HINDSIGHT_API_LLM_API_KEY === process.env[key]);
+      assert.ok(!generationEnvironment(initial.hindsight).HINDSIGHT_API_LLM_API_KEY);
+    } else {
+      inputs.discard([key]);
+      assert.ok(!process.env[key]);
+      assert.deepEqual(readSettingsFile(), initial);
+    }
+  `], { input: randomBytes(32).toString('hex'), encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_HINDSIGHT_PYTHON: python } });
+  const cancel = draft(false);
+  assert.equal(cancel.status, 0, cancel.stderr);
+  assert.deepEqual(saved(), before);
+  const commit = draft(true);
+  assert.equal(commit.status, 0, commit.stderr);
+  assert.equal(saved().hindsight.provider, 'cursor-key');
+  assert.deepEqual(saved().models, before.models);
+  const next = run([...setupArgs, '--json', '--memory-provider', 'opencode-go']);
+  assert.ok(JSON.parse(next.stdout).missing.includes('JOBBER_OPENCODE_GO_API_KEY'));
+  // A stopped writer can leave the new private entry with the old settings.
+  writeFileSync(join(home, 'config.json'), JSON.stringify(before));
+  const interrupted = JSON.parse(run([...setupArgs, '--json']).stdout);
+  assert.equal(interrupted.memory.credential, before.hindsight.provider.toUpperCase() + '_API_KEY');
+  assert.ok(interrupted.missing.includes(interrupted.memory.credential));
+  const key = randomBytes(32).toString('hex');
+  const blocked = run([...setupArgs, '--json', '--memory-provider', 'cursor-key'], { HINDSIGHT_API_LLM_API_KEY: key });
+  assert.match(blocked.stderr + blocked.stdout, /previous provider/);
+});
+
+test('a raw LiteLLM model can change within a backend but cannot take another backend’s credential', () => {
+  const { run, saved, home } = installation();
+  const args = [...setupArgs, '--memory-provider', 'litellm', '--memory-model'];
+  const first = run(setupArgs, { HINDSIGHT_API_LLM_PROVIDER: 'litellm', HINDSIGHT_API_LLM_MODEL: 'openai/gpt-4o-mini' });
+  assert.equal(first.status, 0, first.stderr);
+  const token = randomBytes(32).toString('hex');
+  writeFileSync(join(home, '.env'), 'HINDSIGHT_API_LLM_API_KEY=' + token + '\n', { mode: 0o600 });
+  const same = run([...args, 'openai/gpt-4.1', '--json']);
+  assert.equal(same.status, 0, same.stderr);
+  const changed = run([...args, 'anthropic/claude-sonnet-4', '--json']);
+  assert.match(changed.stdout + changed.stderr, /LiteLLM backend/);
+  assert.ok(!(changed.stdout + changed.stderr).includes(token));
+  assert.equal(saved().hindsight.model, 'openai/gpt-4o-mini');
+  const operation = run([...setupArgs, '--json'], { HINDSIGHT_API_RETAIN_LLM_MODEL: 'anthropic/claude-sonnet-4' });
+  assert.ok(JSON.parse(operation.stdout).missing.includes('HINDSIGHT_API_RETAIN_LLM_API_KEY'));
+});
+
+test('active Router members and SuperGrok overrides keep their own configuration and approvals', async () => {
+  const { run } = installation();
+  const { generationRoute } = await import('../scripts/managed-memory.mjs');
+  const indexed = JSON.parse(run([...setupArgs, '--json'], {
+    HINDSIGHT_API_LLM_1_PROVIDER: 'litellmrouter', HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}',
+  }).stdout);
+  assert.ok(indexed.missing.includes('HINDSIGHT_API_LLM_1_LITELLMROUTER_CONFIG'));
+  const name = 'HINDSIGHT_API_XAI_OAUTH_BASE_URL';
+  process.env[name] = 'http://127.0.0.1:1/v1';
+  try {
+    for (const field of ['HINDSIGHT_API_REFLECT_LLM_PROVIDER', 'HINDSIGHT_API_LLM_1_PROVIDER']) {
+      process.env[field] = 'XAI-OAUTH';
+      const before = generationRoute('chatgpt', new Set());
+      assert.ok(before.endpoints.includes(name));
+      delete process.env[field];
+      assert.notEqual(before.digest, generationRoute('chatgpt', new Set()).digest);
+    }
+  } finally {
+    delete process.env[name];
+    delete process.env.HINDSIGHT_API_REFLECT_LLM_PROVIDER;
+    delete process.env.HINDSIGHT_API_LLM_1_PROVIDER;
+  }
+});
+
+test('retain key alone keeps the installed budget and legacy command credentials stay visible', async () => {
+  const { memorySetup } = await import('../scripts/managed-memory.mjs');
+  const gemini = { provider: 'gemini', python };
+  const initial = memorySetup(gemini);
+  const key = 'HINDSIGHT_API_LLM_API_KEY';
+  const token = randomBytes(32).toString('hex');
+  process.env.HINDSIGHT_API_RETAIN_LLM_API_KEY = token;
+  try {
+    assert.equal(memorySetup(gemini).maxCompletion, initial.maxCompletion);
+    delete process.env.HINDSIGHT_API_RETAIN_LLM_API_KEY;
+    process.env[key] = token;
+    for (const [provider, route] of [['cursor', 'cursor-key'], ['CURSOR', 'cursor-key'], ['claude-code', 'claude-code-token']]) {
+      const legacy = memorySetup({ provider, python });
+      assert.equal(legacy.credential, key);
+      assert.equal(legacy.route, route);
+      assert.equal(legacy.provider, provider);
+      assert.ok(!legacy.message.includes(token));
+    }
+  } finally {
+    delete process.env[key];
+    delete process.env.HINDSIGHT_API_RETAIN_LLM_API_KEY;
+  }
+  const { run } = installation();
+  const conflict = run([...setupArgs, '--json', '--memory-provider', 'cursor'], { [key]: token });
+  assert.match(conflict.stdout + conflict.stderr, /cursor-key/);
+});
+
+test('a custom compatible route has no service default and a dedicated MiniMax pair survives review', async () => {
+  const { memorySetup, generationEnvironment } = await import('../scripts/managed-memory.mjs');
+  const key = randomBytes(32).toString('hex');
+  process.env.HINDSIGHT_API_LLM_API_KEY = key;
+  process.env.HINDSIGHT_API_LLM_BASE_URL = 'https://api.x.ai/v1';
+  try {
+    const proposed = memorySetup({ provider: 'openai', python });
+    assert.ok(proposed.requiresModel || proposed.defaultModel);
+    assert.equal(proposed.model, undefined);
+    assert.ok(memorySetup({ provider: 'OpenAI', python }).requiresModel);
+    assert.equal(memorySetup({ provider: 'openai', python, model: 'grok-4.5' }).model, 'grok-4.5');
+    process.env.HINDSIGHT_API_LLM_BASE_URL = 'http://127.0.0.1:1/v1';
+    const child = generationEnvironment({ provider: 'minimax', model: 'minimax-m3' });
+    assert.equal(child.HINDSIGHT_API_LLM_BASE_URL, process.env.HINDSIGHT_API_LLM_BASE_URL);
+    assert.ok(child.HINDSIGHT_API_LLM_API_KEY === key);
+  } finally {
+    delete process.env.HINDSIGHT_API_LLM_API_KEY;
+    delete process.env.HINDSIGHT_API_LLM_BASE_URL;
+  }
+});
+
+test('Anthropic federation stays on its authority for overrides and active fallback members', async () => {
+  const { memorySetup } = await import('../scripts/managed-memory.mjs');
+  const provider = 'anthropic-federation';
+  const input = {
+    ANTHROPIC_FEDERATION_RULE_ID: 'local input', ANTHROPIC_ORGANIZATION_ID: 'local input',
+    ANTHROPIC_IDENTITY_TOKEN_FILE: '/var/run/secrets/anthropic.com/token',
+    HINDSIGHT_API_RETAIN_LLM_BASE_URL: 'https://api.openai.com/v1',
+    HINDSIGHT_API_LLM_1_PROVIDER: 'anthropic', HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}',
+    HINDSIGHT_API_LLM_1_BASE_URL: 'https://api.openai.com/v1',
+  };
+  Object.assign(process.env, input);
+  try {
+    const review = memorySetup({ provider, python });
+    assert.ok(review.missing.includes('HINDSIGHT_API_RETAIN_LLM_API_KEY'));
+    assert.ok(review.missing.includes('HINDSIGHT_API_LLM_1_API_KEY'));
+    process.env.HINDSIGHT_API_RETAIN_LLM_BASE_URL = 'https://api.anthropic.com/v1';
+    process.env.HINDSIGHT_API_LLM_1_BASE_URL = 'https://api.anthropic.com';
+    assert.deepEqual(memorySetup({ provider, python }).missing, []);
+  } finally { for (const field of Object.keys(input)) delete process.env[field]; }
+});
+
+test('LiteLLM cannot inherit ambient Hub credentials or transfer a key between Hugging Face URLs', async () => {
+  const { generationEnvironment, memorySetup } = await import('../scripts/managed-memory.mjs');
+  const input = {
+    HF_API_BASE: 'http://127.0.0.1:1/v1', HF_TOKEN: randomBytes(32).toString('hex'),
+    HINDSIGHT_API_LLM_API_KEY: randomBytes(32).toString('hex'),
+    HINDSIGHT_API_RETAIN_LLM_MODEL: 'huggingface/http://127.0.0.1:1/v1',
+  };
+  Object.assign(process.env, input);
+  try {
+    const choice = { provider: 'litellm', model: 'huggingface/https://router.huggingface.co/v1', python };
+    const child = generationEnvironment(choice);
+    assert.equal(child.HF_API_BASE, undefined);
+    assert.ok(!child.HF_TOKEN);
+    assert.ok(memorySetup(choice).missing.includes('HINDSIGHT_API_RETAIN_LLM_API_KEY'));
+    delete process.env.HINDSIGHT_API_RETAIN_LLM_MODEL;
+    const prior = { provider: 'LiteLLM', model: choice.model };
+    assert.throws(() => memorySetup({ ...prior, model: input.HINDSIGHT_API_RETAIN_LLM_MODEL, python }, {}, prior),
+      /LiteLLM backend/);
+  } finally { for (const field of Object.keys(input)) delete process.env[field]; }
+});
+
+test('endpoint-valued LiteLLM models are named for approval without exposing private paths', () => {
+  const { run } = installation();
+  const model = 'huggingface/http://127.0.0.1:1/v1';
+  const review = run([...setupArgs, '--json', '--memory-provider', 'litellm', '--memory-model', model],
+    { HINDSIGHT_API_RETAIN_LLM_MODEL: model });
+  assert.equal(review.status, 0, review.stderr);
+  assert.ok(!review.stdout.includes('127.0.0.1:1/'));
+  const { endpoints } = JSON.parse(review.stdout);
+  assert.ok(endpoints.includes('HINDSIGHT_API_LLM_MODEL'));
+  assert.ok(endpoints.includes('HINDSIGHT_API_RETAIN_LLM_MODEL'));
+});
+
+test('scoped command credentials outrank a shell substitution and stay out of Eve', () => {
+  const { home } = installation();
+  writeFileSync(join(home, '.env'), 'JOBBER_CURSOR_API_KEY=' + randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { savedEnvironment, eveEnvironment } from './scripts/settings.mjs';
+    import { generationEnvironment } from './scripts/managed-memory.mjs';
+    const command = generationEnvironment({ provider: 'cursor-key' });
+    assert.ok(command.HINDSIGHT_API_LLM_API_KEY === savedEnvironment.JOBBER_CURSOR_API_KEY);
+    assert.ok(!generationEnvironment({ provider: 'anthropic' }).HINDSIGHT_API_LLM_API_KEY);
+    assert.ok(!eveEnvironment({}).JOBBER_CURSOR_API_KEY);
+  `], { env: { PATH: process.env.PATH, HOME: home, JOBBER_HOME: home, JOBBER_CURSOR_API_KEY: randomBytes(32).toString('hex') },
+  encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
 });

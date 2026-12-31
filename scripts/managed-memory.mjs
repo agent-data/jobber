@@ -27,6 +27,9 @@ export function managedPort(endpoint) {
   return Number(endpoint.port);
 }
 
+// LiteLLM accepts model IDs that contain a full inference endpoint.
+export const memoryModelLabel = model => model?.includes('://') ? 'private model URL' : model;
+
 const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
 
 // The configuration probe, approval screen and server must agree on each
@@ -64,6 +67,16 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   const endpoints = new Set();
   const shellInputs = new Set();
   generationSlots(provider, process.env, ({ prefix, target, base, key, connection, endpoint }) => {
+    const modelName = prefix + 'MODEL';
+    const model = modelName === 'HINDSIGHT_API_LLM_MODEL' ? hindsight.model ?? privateInput(modelName) : privateInput(modelName);
+    if (model?.includes('://')) {
+      route.add(modelName);
+      endpoints.add(modelName);
+    }
+    if (connection === 'xai-oauth' && privateInput('HINDSIGHT_API_XAI_OAUTH_BASE_URL')) {
+      route.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
+      endpoints.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
+    }
     if (endpoint && privateInput(endpoint) && !publicBase(connection, privateInput(endpoint)))
       endpoints.add(endpoint);
     // Private entry writes only to .env. Use the same inheritance decision
@@ -87,10 +100,6 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
       }
     }
   });
-  if (provider === 'xai-oauth' && privateInput('HINDSIGHT_API_XAI_OAUTH_BASE_URL')) {
-    route.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
-    endpoints.add('HINDSIGHT_API_XAI_OAUTH_BASE_URL');
-  }
   // A retrieval address can redirect a dedicated key too. Side overrides
   // inherit the main address only when absent. See docs/managed-memory.md.
   function retrieval(prefix, inherited) {
@@ -115,7 +124,8 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
   }
   if (hindsight.rerankerProvider?.toLowerCase() === 'openrouter') retrieval('HINDSIGHT_API_RERANKER_OPENROUTER_');
   // Compare managed routes across builds without persisting private URLs or keys.
-  const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name => [name, privateInput(name)]))) : undefined;
+  const digest = route.size ? hash('sha256', JSON.stringify([...route].sort().map(name =>
+    [name, name === 'HINDSIGHT_API_LLM_MODEL' ? hindsight.model ?? privateInput(name) : privateInput(name)]))) : undefined;
   return { digest, endpoints: [...endpoints], shellInputs };
 }
 
@@ -126,12 +136,18 @@ export function memoryProvider(chat) {
   return providers[chat]?.memory;
 }
 
+export const tokenVariant = { cursor: 'cursor-key', 'claude-code': 'claude-code-token' };
+
 export function memoryConnection(provider, input = privateInput) {
-  const target = memoryProviders[provider];
+  // Existing Hindsight CLI clients give a configured token precedence
+  // over login. Preserve the saved ID and show the actual access method.
+  const token = input(dedicated);
+  const keyed = token?.trim() && tokenVariant[provider?.toLowerCase()];
+  const target = memoryProviders[keyed || provider];
   const route = target?.id ?? provider;
   const client = target?.hindsight ?? provider;
   const base = input('HINDSIGHT_API_LLM_BASE_URL');
-  const separate = input(dedicated) !== undefined;
+  const separate = token !== undefined;
   if (!target) return { route, client, custom: true, credential: dedicated };
   if (target.nativeAuth && (base || separate))
     throw new Error('Remove HINDSIGHT_API_LLM_BASE_URL and HINDSIGHT_API_LLM_API_KEY or choose a separate memory connection for ' + target.name + '.');
@@ -141,7 +157,7 @@ export function memoryConnection(provider, input = privateInput) {
   // Hindsight address must not redirect a provider's shared key or listing.
   const server = target.auth === 'compatible' && target.base;
   const named = target.memoryURL ?? (target.prefix || server ? connectionURL(route, input) : undefined);
-  let endpoint = server && (base || separate) ? undefined : named;
+  let endpoint = server && (base || separate) || provider === 'minimax' && separate && base ? undefined : named;
   if (provider === 'azure') {
     const resource = input('AZURE_RESOURCE_NAME');
     if (resource && !createRequire(import.meta.url)('@ai-sdk/provider-utils').isValidHostnamePart(resource))
@@ -191,6 +207,12 @@ function childEnvironment({ provider, model, reasoning, embeddingsProvider, rera
   if (endpoint) memory.HINDSIGHT_API_LLM_BASE_URL = endpoint;
   memory.HINDSIGHT_API_LLM_PROVIDER = client;
   generationSlots(provider, memory, ({ base, key, connection, endpoint: inherited, endpointOwner }) => {
+    // LiteLLM can substitute both host and credential from the Hub's
+    // download environment. Preserve the local cache and token-file path.
+    if (connection === 'litellm') {
+      delete memory.HF_API_BASE;
+      delete memory.HF_TOKEN;
+    }
     // Hindsight 1.3.1 has no default for Volcano. Its OpenAI-compatible
     // client would otherwise send the Ark credential to the OpenAI API.
     if (connection === 'volcano' && (endpointOwner !== connection || !memory[inherited]?.trim()))
@@ -212,34 +234,38 @@ function authentication(info, key) {
   if (info.provider.toLowerCase() === 'chatgpt') return '';
   if (!info.needsKey) return memoryProviders[info.provider]?.instructions ?? 'Check the memory provider’s own authentication settings.';
   if (key && process.env[key]?.trim()) return `Credential present in ${key}.`;
-  if (memoryProviders[info.provider]?.nativeAuth) return `Before starting, set ${key} privately.`;
+  if (memoryProviders[info.provider]?.nativeAuth || memoryProviders[info.provider]?.generationOnly) return `Before starting, set ${key} privately.`;
   if (key === dedicated) return `Set ${dedicated} privately or remove its empty assignment.`;
   return `Before starting, set ${dedicated}${key ? ' or ' + key : ''} privately.`;
 }
 
 // Use the same installation as managed start. Never surface raw Python errors,
 // which can contain private configuration. See ../docs/managed-memory.md.
-export function readManagedGeneration(hindsight) {
+export function readManagedGeneration(hindsight, previous) {
   const { provider } = hindsight;
   const connection = memoryConnection(provider);
+  const env = childEnvironment(hindsight, connection);
+  if (provider.toLowerCase() === 'litellm' && previous?.provider?.toLowerCase() === 'litellm' && previous.model && hindsight.model &&
+      previous.model !== hindsight.model && env[dedicated]) env.JOBBER_PREVIOUS_LITELLM_MODEL = previous.model;
   const result = spawnSync(hindsight.python, ['-I', '-B', fileURLToPath(new URL('./hindsight-config.py', import.meta.url))], {
-    encoding: 'utf8', env: childEnvironment(hindsight, connection),
+    encoding: 'utf8', env,
   });
   const failure = new Error(`Cannot read managed Hindsight configuration with ${hindsight.python}. Check the installed Hindsight API, JOBBER_HINDSIGHT_PYTHON and provider settings or select JOBBER_HINDSIGHT_MODE=external.`);
   if (result.error || result.status !== 0 || result.signal) throw failure;
   let info;
   try { info = JSON.parse(result.stdout); } catch { throw failure; }
+  if (info?.backendChange) throw new Error('Changing the LiteLLM backend could send your saved key elsewhere. Remove ' + connection.credential + ' before changing backends, then set the new credential privately.');
   if (info?.invalidRouter) throw new Error('Set ' + info.invalidRouter + ' privately to valid Router JSON with a default group.');
   if (info?.provider !== connection.client || typeof info.model !== 'string' || !info.model.trim()) throw failure;
   if (!info.hasDefault && !info.explicitOnly) throw new Error(`No supported Hindsight selection for ${provider}. Set HINDSIGHT_API_LLM_PROVIDER to a supported memory provider and supply its credentials or use JOBBER_HINDSIGHT_MODE=external.`);
-  const target = memoryProviders[provider];
+  const target = memoryProviders[connection.route] ?? memoryProviders[provider];
   if (target?.nativeAuth) {
     for (const field of target.required) if (!privateInput(field)?.trim()) info.missing.push(field);
     if (target.key) info.hasKey = Boolean(privateInput(target.key)?.trim());
     if (provider === 'anthropic-federation' && !privateInput('ANTHROPIC_IDENTITY_TOKEN_FILE') && !privateInput('ANTHROPIC_IDENTITY_TOKEN'))
       info.missing.push('ANTHROPIC_IDENTITY_TOKEN_FILE');
   }
-  return { ...info, ...connection, provider, model: connection.client === 'litellmrouter' ? 'default' : hindsight.model ?? info.model,
+  return { ...info, ...connection, provider, model: connection.client.toLowerCase() === 'litellmrouter' ? 'default' : hindsight.model ?? info.model,
     needsKey: target?.nativeAuth ? Boolean(target.key) : info.needsKey || Boolean(target?.key && !target.optionalKey) };
 }
 
@@ -264,7 +290,7 @@ export function memoryReadiness(saved, launched) {
   return { source: launched ? 'launch' : 'settings', mode, authorization: 'unverified', generation: 'unverified', next };
 }
 
-export function memorySetup(hindsight, main) {
+export function memorySetup(hindsight, main, previous) {
   // Use the same Cloud check as the adapter that constructs memory at startup.
   // See ../docs/managed-memory.md#choosing-a-connection.
   if (hindsight.mode === 'external') return {
@@ -274,20 +300,22 @@ export function memorySetup(hindsight, main) {
   const provider = hindsight.provider ?? memoryProvider(main.provider);
   if (!provider) return { missing: ['memory-provider'],
     message: 'Choose a separate managed connection with --memory-provider or use --memory external.' };
-  const info = readManagedGeneration({ ...hindsight, provider });
-  const mapDefault = !hindsight.model && (info.prefix || ['openai', 'lmstudio'].includes(info.client) && provider !== info.client);
+  const info = readManagedGeneration({ ...hindsight, provider }, previous);
+  const client = info.client.toLowerCase();
+  const mapDefault = !hindsight.model && (info.prefix || ['openai', 'lmstudio'].includes(client) && provider.toLowerCase() !== client);
   // Some supported Hindsight routes inherit a generic model string even
   // though the provider has no default. Require the owner's actual ID.
-  const router = info.client === 'litellmrouter';
-  const requiresModel = !hindsight.model && !router && (info.client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly);
+  const router = client === 'litellmrouter';
+  const requiresModel = !hindsight.model && !router && (client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
+    info.custom && Boolean(privateInput('HINDSIGHT_API_LLM_BASE_URL')) && ['openai', 'openai-responses', 'lmstudio', 'minimax'].includes(client));
   const message = [
     router ? 'LiteLLM Router uses the default model group. Configure model_list with model_name "default" and its deployment credentials privately.' :
     requiresModel ? 'Choose an exact memory model with --memory-model for ' + provider + '.' :
     mapDefault && provider !== 'gateway' ? 'Check the installed default on ' + memoryProviders[provider].name + ' or choose --memory-model on this connection.' :
     mapDefault ? 'Resolve the installed default ' + info.model + ' in the public Gateway catalog or choose --memory-model with a complete Gateway ID.' :
-      `Managed Hindsight ${info.version} generation: ${provider} / ${info.model}${info.effort ? ' (' + info.effort + ')' : ''}.`,
+      `Managed Hindsight ${info.version} generation: ${provider} / ${memoryModelLabel(info.model)}${info.effort ? ' (' + info.effort + ')' : ''}.`,
     router || mapDefault || requiresModel ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
-    info.needsKey ? memoryProviders[provider]?.instructions : '',
+    info.needsKey ? (memoryProviders[info.route] ?? memoryProviders[provider])?.instructions : '',
     authentication(info, info.credential),
     ...info.overrides,
     info.chatgpt ? memoryPlan : '',
@@ -295,7 +323,7 @@ export function memorySetup(hindsight, main) {
     info.missing.length ? 'Before starting, configure matching ' + info.missing.join(', ') + '.' : '',
     'Access and inference are unverified.',
   ].filter(Boolean).join(' ');
-  return { provider, route: info.route, client: info.client, custom: info.custom, maxCompletion: info.maxCompletion,
+  return { provider, route: info.route, client, custom: info.custom, maxCompletion: info.maxCompletion,
     structuredOutputInPrompt: info.structuredOutputInPrompt,
     ...(requiresModel ? { requiresModel } : mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? info.credential ?? dedicated : memoryProviders[provider]?.optionalKey ? info.credential : undefined,

@@ -4,7 +4,7 @@ import { checkPrivate, replacePrivate, withSave } from '../models/private-files.
 import { home } from './runtime-record.mjs';
 import { join, resolve } from 'node:path';
 import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup } from './managed-memory.mjs';
+import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup, tokenVariant } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
 import { providers, memoryProviders } from '../models/connections.mjs';
@@ -65,7 +65,7 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     ['HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH', 'HINDSIGHT_API_XAI_OAUTH_BASE_URL',
       'HINDSIGHT_API_XAI_OAUTH_CLIENT_ID', 'HINDSIGHT_API_XAI_OAUTH_SCOPE'],
   ];
-  for (const target of Object.values(memoryProviders)) if (target.nativeAuth)
+  for (const target of Object.values(memoryProviders)) if (target.nativeAuth || target.generationOnly)
     grants.push(target.key ? [target.key, ...target.fields] : target.fields);
   for (const fields of grants) if (fields.some(name => saved[name]?.trim())) {
     for (const name of fields) {
@@ -143,7 +143,7 @@ export function memoryInputIssue(name, shellInputs) {
 export function eveEnvironment(hindsight = settings().values.hindsight) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(JOBBER_LINQ_|JOBBER_(?:ACTIVE_)?TELEGRAM_|TELEGRAM_(?:BOT_TOKEN|WEBHOOK_SECRET_TOKEN)$|LINQ_|HINDSIGHT_API_(?!KEY$|URL$))/.test(key)));
-  for (const target of Object.values(memoryProviders)) if (target.nativeAuth) {
+  for (const target of Object.values(memoryProviders)) if (target.nativeAuth || target.generationOnly) {
     for (const field of target.fields) delete env[field];
     if (target.key) delete env[target.key];
   }
@@ -380,7 +380,11 @@ export function setupCandidate(saved, selection, edits = {}, proposedConnections
     if (edits.memory) h.mode = edits.memory;
     if (edits['memory-url']) h.url = edits['memory-url'];
     if (edits['memory-provider'] && h.provider !== edits['memory-provider']) {
-      if (h.provider && (process.env.HINDSIGHT_API_LLM_API_KEY !== undefined || process.env.HINDSIGHT_API_LLM_BASE_URL))
+      const existing = process.env.HINDSIGHT_API_LLM_API_KEY !== undefined;
+      const keyed = tokenVariant[edits['memory-provider'].toLowerCase()];
+      if (keyed && existing && process.env.HINDSIGHT_API_LLM_PROVIDER !== edits['memory-provider'])
+        throw new Error('Remove HINDSIGHT_API_LLM_API_KEY before using sign-in, or select ' + keyed + ' for a dedicated credential.');
+      if (h.provider && (existing || process.env.HINDSIGHT_API_LLM_BASE_URL))
         throw new Error('A dedicated memory credential or endpoint belongs to the previous provider. Update its private settings together before switching.');
       h.provider = edits['memory-provider'];
       delete h.model;
@@ -425,7 +429,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     const { values } = settings(candidate);
     workspace = values.workspace;
     address = values.hindsight.url;
-    const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main);
+    const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main, saved.hindsight);
     if (!resolvedMemory && (memory.requiresModel || memory.missing?.includes('memory-provider'))) throw new Error(memory.message);
     if (!resolvedMemory && memory.defaultModel)
       throw new Error('Choose a qualified ' + memory.provider + ' model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');

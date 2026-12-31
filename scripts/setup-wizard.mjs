@@ -26,7 +26,7 @@ import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
 import { finished, guideConnections, phoneHeading } from './setup-connections.mjs';
-import { memoryConnection, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
+import { memoryConnection, memoryModelLabel, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, launchShell, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate } from './settings.mjs';
 
@@ -98,7 +98,7 @@ async function showReview(review, { notificationPreferences: draft, channel, che
   showModelIssues(review.modelReadiness);
   const { memory, services } = review;
   say('Memory         ' + (services.managed
-    ? 'Local Hindsight (CPU) · ' + [memory.provider, memory.model ?? 'provider default'].filter(Boolean).join(' / ')
+    ? 'Local Hindsight (CPU) · ' + [memory.provider, memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
     : 'External Hindsight · ' + memory.origin));
   if (services.managed && !services.hindsightInstalled && !memory.chatgpt)
     say('               Setup will check memory access after installation and ask for any missing key.');
@@ -199,10 +199,10 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   for (const line of view.notices) say(line);
   say('Chat           ' + models.main.provider + ' / ' + models.main.model);
   say('Memory         ' + (services.managed
-    ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memory.model : '')
-      : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memory.model : '')
+    ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memoryModelLabel(memory.model) : '')
+      : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memoryModelLabel(memory.model) : '')
     : 'External Hindsight · ' + memory.origin));
-  const target = memoryProviders[memory.provider];
+  const target = memoryProviders[memory.route] ?? memoryProviders[memory.provider];
   if (services.managed && target) {
     say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate key' :
       memory.provider === 'chatgpt' ? 'separate sign-in and plan permission' : target.access));
@@ -364,7 +364,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const pending = new Map();
     for (const name of view.endpoints) {
       const target = name === 'HINDSIGHT_API_URL' ? previewSettings(setupCandidate(saved, main, edits)).values.hindsight.url :
-        name === 'the new Hindsight provider' ? view.memory.provider : privateInput(name);
+        name === 'the new Hindsight provider' ? view.memory.provider :
+        name === 'HINDSIGHT_API_LLM_MODEL' ? view.memory.model : privateInput(name);
       if (!acceptedEndpoints.has(name) || acceptedEndpoints.get(name) !== target) pending.set(name, target);
     }
     if (!pending.size) return true;
@@ -569,7 +570,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const mode = process.env.JOBBER_HINDSIGHT_MODE;
     const initial = edits.memory ?? mode ?? saved.hindsight?.mode;
     const current = generationProvider();
-    const target = memoryProviders[current];
+    const connection = current && memoryConnection(current);
+    const target = current && (memoryProviders[connection.route] ?? memoryProviders[current]);
     const label = target?.name ?? current;
     const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
     const plan = mode !== 'external' && !externalAddress &&
@@ -588,7 +590,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         say('Software to install  ' + plan.install.join(', '));
       }
       if (current) {
-        const dedicated = memoryConnection(current).credential === 'HINDSIGHT_API_LLM_API_KEY';
+        const dedicated = connection.credential === 'HINDSIGHT_API_LLM_API_KEY';
         if (target?.instructions) say(target.instructions);
         say('Local memory sends conversation details and job evidence to ' + label +
           (dedicated ? ' using its own key.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
@@ -698,7 +700,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   }
 
   async function collectMemoryKey(memory, credentials) {
-    say('Hindsight needs a key for ' + memory.provider + (memory.model ? ' / ' + memory.model : '') + '.');
+    say('Hindsight needs a key for ' + memory.provider + (memory.model ? ' / ' + memoryModelLabel(memory.model) : '') + '.');
     say(credentialHelp[memory.credential] ?? 'Use the API key for your memory provider.');
     say('Enter it privately to save it in .env. Escape keeps earlier choices and pauses setup.');
     return credentials.collect(memory.credential);
@@ -759,7 +761,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     if (view.memory.model) {
       const installed = !configured && proposed === view.memory.model && view.memory.provider !== 'litellmrouter';
-      say('  Memory model   ' + view.memory.model + (installed ? ' (Hindsight default)' : ''));
+      say('  Memory model   ' + memoryModelLabel(view.memory.model) + (installed ? ' (Hindsight default)' : ''));
       say('Use Review or change settings to change the memory model.');
       if (!configured && !edits['memory-model']) edits['memory-model'] = view.memory.model;
     }

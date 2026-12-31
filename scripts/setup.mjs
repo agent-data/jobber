@@ -19,7 +19,7 @@ import { selection } from './models.mjs';
 import { privateInputs as readPrivateInputs, providerKeys } from './setup-credentials.mjs';
 import { configPath, defaults, directKeyIssue, envPath, home, memoryBinding, memoryKey, memoryInputIssue, previewSettings, readSettingsFile, settings, setupCandidate, setup } from './settings.mjs';
 import { servicePlan, prepareEnvironment } from './setup-services.mjs';
-import { memoryConnection, memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
+import { memoryConnection, memoryModelLabel, memoryPlan, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { checkMemorySignIn, signInSteps, usesEvePlan } from './setup-memory.mjs';
 import { startupProgress } from './setup-progress.mjs';
 import { run, runStage, runningSetup, startPrepared } from './setup-start.mjs';
@@ -125,7 +125,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
   const provider = values.hindsight.provider ?? memoryProvider(main.provider);
   if (!services.managed || services.hindsightInstalled || !provider)
-    Object.assign(memory, memorySetup(values.hindsight, main));
+    Object.assign(memory, memorySetup(values.hindsight, main, saved.hindsight));
   else {
     memory.provider = provider;
     memory.chatgpt = provider.toLowerCase() === 'chatgpt';
@@ -551,5 +551,6 @@ export async function runSetup(operation, values, completed) {
       prepare: (options, approveInstall, askMemory) => prepare(options, privateInputs, completed, approveInstall, askMemory), start });
   }
   const report = values.start ? await start() : values.apply ? await prepare(values, privateInputs, completed) : await inspect(values, privateInputs);
+  if (report.memory?.model) report.memory.model = memoryModelLabel(report.memory.model);
   console.log(JSON.stringify({ ...report, completed }, null, 2));
 }

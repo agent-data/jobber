@@ -2,6 +2,9 @@
 
 import json
 import os
+from contextlib import redirect_stdout
+from functools import cache
+from io import StringIO
 
 from hindsight_api import HindsightConfig, __version__
 from hindsight_api.config import DEFAULT_RERANKER_OPENROUTER_BASE_URL, PROVIDER_DEFAULT_MODELS
@@ -25,6 +28,53 @@ def check_router(value, prefix):
         isinstance(row, dict) and row.get("model_name") == "default" for row in deployments
     ):
         missing.append("HINDSIGHT_API_" + prefix.upper() + "LITELLMROUTER_CONFIG")
+
+
+# A LiteLLM model can select its own service even if the Hindsight
+# provider and URL are unchanged. Compare with the installed resolver
+# only when a credential could move. See docs/managed-memory.md.
+@cache
+def backend(model, base):
+    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+    # The resolver can print provider diagnostics, including private URLs.
+    with redirect_stdout(StringIO()):
+        from litellm import get_llm_provider
+        try:
+            resolved, provider, _, endpoint = get_llm_provider(model=model, api_base=base or None)
+            # Hugging Face accepts an endpoint in the model itself. Its
+            # HTTP adapter resolves the final URL after provider selection.
+            if provider == "huggingface":
+                from litellm import HuggingFaceChatConfig
+                endpoint = HuggingFaceChatConfig().get_complete_url(
+                    api_base=endpoint, api_key=None, model=resolved, optional_params={}, litellm_params={}
+                )
+        except Exception:
+            return None
+    return provider, endpoint
+
+
+def different_backend(before, after, base):
+    if before == after:
+        return False
+    current = backend(before, base)
+    return not current or current != backend(after, base)
+
+
+previous = os.getenv("JOBBER_PREVIOUS_LITELLM_MODEL")
+if previous and config.llm_api_key and different_backend(previous, config.llm_model, config.llm_base_url):
+    print(json.dumps({"backendChange": True}))
+    raise SystemExit
+
+
+def model_label(model):
+    return "private model URL" if model and "://" in model else model
+
+
+def foreign_federation(provider, endpoint):
+    # The Anthropic SDK binds the identity exchange to the API base.
+    # The official /v1 spelling has already been normalized by the launcher.
+    return (provider.lower() == "anthropic" and os.getenv("ANTHROPIC_FEDERATION_RULE_ID")
+            and endpoint and endpoint.rstrip("/") != "https://api.anthropic.com")
 
 
 chatgpt = required = False
@@ -51,24 +101,33 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     # Vision uses a single model only when explicitly configured.
     if operation == "vlm" and not (provider or model or url or key):
         continue
-    members, strategy = (), None
+    members, strategy, owner = (), None, prefix
     if operation != "vlm":
-        inherited, policy = chains.get(source, ((), None))
-        members = getattr(config, prefix + "members") or inherited
+        inherited, policy, inherited_owner = chains.get(source, ((), None, prefix))
+        members = getattr(config, prefix + "members")
+        if not members:
+            members, owner = inherited, inherited_owner
         strategy = getattr(config, prefix + "strategy") or policy
-        chains[operation] = members, strategy
+        chains[operation] = members, strategy, owner
         if members and (getattr(config, prefix + "members") or getattr(config, prefix + "strategy")):
-            choices = ", ".join(f"{m.provider} / {m.model}" for m in members)
+            choices = ", ".join(f"{m.provider} / {model_label(m.model)}" for m in members)
             mode = strategy.mode if strategy else "inactive without strategy"
             overrides.append(f"{operation or 'global'} chain ({mode}): {choices}")
     # Only retain reads item metadata. Other operations stay on the primary.
     # https://hindsight.ai/oss/developer/configuration#metadata-routing
-    if strategy and strategy.mode == "metadata":
-        used = {route.member for route in strategy.routes} if operation == "retain" else set()
-        members = [member for index, member in enumerate(members, 1) if index in used]
     providers = [target.lower()]
     if strategy:
-        providers.extend(m.provider.lower() for m in members)
+        used = None
+        if strategy.mode == "metadata":
+            used = {route.member for route in strategy.routes} if operation == "retain" else set()
+        for index, member in enumerate(members, 1):
+            if used is not None and index not in used:
+                continue
+            providers.append(member.provider.lower())
+            if foreign_federation(member.provider, member.base_url) and not member.api_key:
+                missing.append(f"HINDSIGHT_API_{owner.upper()}{index}_API_KEY")
+            if member.provider.lower() == "litellmrouter":
+                check_router(member.litellmrouter_config or config.llm_litellmrouter_config, f"{owner}{index}_")
     if target.lower() == "litellmrouter" and operation != "vlm" and (
         not operation or parent.lower() != "litellmrouter" or getattr(config, prefix + "litellmrouter_config")
     ):
@@ -88,14 +147,18 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     routes[operation] = target, model or parent_model, endpoint, bool(key) or parent_key or needs_key
     if not (provider or model or url or key):
         continue
-    overrides.append(f"{operation}: {target} / {model or parent_model}")
+    overrides.append(f"{operation}: {target} / {model_label(model or parent_model)}")
     if target.lower() in {"chatgpt", "litellmrouter"}:
         # Both discard the inherited key and URL. Other providers can
         # still inherit them, including children of this route. See managed-memory.md.
         continue
     env = "HINDSIGHT_API_" + prefix.upper()
-    if (target, endpoint) != (parent, parent_url) and (parent_key or needs_key) and not (key or "").strip():
-        missing.append(env + "API_KEY")
+    if not (key or "").strip():
+        different = (target.lower(), endpoint) != (parent.lower(), parent_url)
+        if not different and target.lower() == "litellm" and parent_key and model:
+            different = different_backend(parent_model, model, endpoint)
+        if (different and (parent_key or needs_key)) or foreign_federation(target, endpoint):
+            missing.append(env + "API_KEY")
     if target.lower() != "gemini" and target != parent and not (reset or url) and config.get_llm_base_url():
         missing.append(env + "BASE_URL")
 
@@ -157,9 +220,9 @@ if config.reranker_provider.lower() == "openrouter" and not os.getenv("HINDSIGHT
 
 print(json.dumps({
     "structuredOutputInPrompt": config.llm_structured_output_in_prompt,
-    "maxCompletion": None if (config.retain_llm_provider or config.retain_llm_model or
-                              config.retain_llm_base_url or config.retain_llm_api_key)
-                     else config.retain_max_completion_tokens,
+    "maxCompletion": config.retain_max_completion_tokens if (
+        routes["retain"][0].lower() == config.llm_provider.lower() and routes["retain"][1] == config.llm_model
+    ) else None,
     "version": __version__,
     "chatgpt": chatgpt,
     "chatgptRequired": required,
@@ -171,5 +234,5 @@ print(json.dumps({
     "hasDefault": config.llm_provider.lower() in PROVIDER_DEFAULT_MODELS,
     "explicitOnly": config.llm_provider.lower() == "litellmrouter" or is_custom_llm_provider(config.llm_provider),
     "overrides": overrides,
-    "missing": missing,
+    "missing": list(dict.fromkeys(missing)),
 }))
