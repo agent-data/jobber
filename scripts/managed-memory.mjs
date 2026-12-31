@@ -364,7 +364,7 @@ export function checkManagedLaunch(hindsight) {
     const { issue } = builtInModel();
     if (issue) throw new Error(issue + ' Run ' + command('setup') + ' to review built-in memory.');
   }
-  if (info.missingLlamaCpp) throw new Error('Built-in Hindsight needs the local-llm extra. Run ' + command('setup') + ' to prepare it or choose another memory provider.');
+  if (info.missingLlamaCpp) throw new Error('Built-in Hindsight needs the local-llm extra, including llama-cpp-python[server]. Run ' + command('setup') + ' to prepare it or choose another memory provider.');
   if (info.missing.length) throw new Error('Configure matching memory settings before starting: ' + info.missing.join(', '));
   if (info.needsKey && !info.hasKey) throw new Error(authentication(info, info.credential));
   return { chatgpt: info.chatgpt, llamacpp: info.llamacpp };
@@ -418,7 +418,7 @@ export function memorySetup(hindsight, main, previous) {
     'Access and inference are unverified.',
   ].filter(Boolean).join(' ');
   return { provider, route: info.route, client, llamacpp: info.llamacpp, custom: info.custom, maxCompletion: info.maxCompletion,
-    structuredOutputInPrompt: info.structuredOutputInPrompt,
+    missingLlamaCpp: info.missingLlamaCpp, structuredOutputInPrompt: info.structuredOutputInPrompt,
     ...(requiresModel ? { requiresModel } : mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? info.credential ?? dedicated : memoryProviders[provider]?.optionalKey ? info.credential : undefined,
     optionalKey: Boolean(memoryProviders[provider]?.optionalKey), missing: info.missing };
