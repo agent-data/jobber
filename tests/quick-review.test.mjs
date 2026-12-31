@@ -80,6 +80,19 @@ test('a cancelled decision propagates the original reason instead of recording a
 
 test('Gateway priority follows the requested speed into quick review', () => {
   assert.equal(quickDecision({ ...throughGateway, speed: 'fast' }).providerOptions?.gateway?.serviceTier, 'priority');
-  assert.equal(quickDecision({ ...throughGateway, speed: 'standard' }).providerOptions?.gateway, undefined);
-  assert.equal(quickDecision(throughGateway).providerOptions?.gateway, undefined);
+  assert.deepEqual(quickDecision({ ...throughGateway, speed: 'standard' }).providerOptions.gateway, { has: ['structured-output'] });
+  assert.deepEqual(quickDecision(throughGateway).providerOptions.gateway, { has: ['structured-output'] });
+});
+
+test('only language-model quick reviews ask each gateway for support on the chosen route', async () => {
+  const { nativeSelection } = await import('../models/native.mjs');
+  const router = { ...main, provider: 'openrouter', model: 'google/gemini-2.5-flash-lite' };
+  const priority = { ...throughGateway, speed: 'fast' };
+  assert.deepEqual(quickDecision(priority).providerOptions.gateway,
+    { serviceTier: 'priority', has: ['structured-output'] });
+  assert.deepEqual(quickDecision(router).providerOptions.openrouter, { provider: { require_parameters: true } });
+  assert.deepEqual(nativeSelection(priority).modelOptions.providerOptions.gateway, { serviceTier: 'priority' });
+  assert.equal(nativeSelection(router).modelOptions, undefined);
+  assert.deepEqual(quickDecision(main).providerOptions, { openai: { store: false } });
+  assert.equal(quickDecision(specialist).providerOptions, undefined);
 });
