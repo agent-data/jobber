@@ -363,7 +363,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     useModel(picked.choice);
     if (changed) {
       const credential = providerKeys[main.provider];
-      if (credential && !directKeyIssue(credential)) await key(credential);
+      if (credential && !providers[main.provider].optionalKey && !directKeyIssue(credential)) await key(credential);
       if (suggested && !saved.hindsight?.provider && !process.env.HINDSIGHT_API_LLM_PROVIDER) {
         delete edits['memory-model'];
         if (main.provider === 'gateway' && edits.memory === 'managed')

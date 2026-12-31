@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { isCancel, password } from '@clack/prompts';
-import { configPath, savedGenerationKey, environmentSource, memoryBinding, settings, connectionBases, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
+import { configPath, savedGenerationKey, environmentSource, memoryBinding, settings, connectionFields, directKeyIssue, envPath, home, fromShell, memoryInputIssue, readSettingsFile } from './settings.mjs';
 import { configuredDestinations, destinationCredentials, notificationSettings } from '../notifications/destination.mjs';
 
 import { privateInput, setPrivateInput } from '../models/direct-endpoints.mjs';
@@ -83,8 +83,9 @@ export function privateInputs() {
     const changed = names.filter(name => pending.has(name));
     const fields = Object.create(null);
     for (const name of changed) {
-      const base = connectionBases[name];
-      if (base && fromShell(base) && privateInput(base)) fields[base] = privateInput(base);
+      for (const field of connectionFields[name] ?? []) {
+        if (fromShell(field) && privateInput(field)) fields[field] = privateInput(field);
+      }
       fields[name] = pending.get(name).value;
     }
     // The next process applies saved connection precedence again. Never
@@ -142,7 +143,7 @@ export function privateInputs() {
       if (!fields.has(name) && !linqCredential(name) && !/^JOBBER_TELEGRAM_(?:[A-Z0-9_]+_)?(?:BOT_TOKEN|WEBHOOK_SECRET|WEBHOOK_URL)$/.test(name) && (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ||
           !configuredDestinations(notificationSettings(readSettingsFile().notifications)).some(item => destinationCredentials(item).includes(name))))
         throw new Error('Choose a supported private input from setup’s credentials. Follow manualInputs at their original source.');
-      if (fromShell(name) && !(wizard && Object.hasOwn(connectionBases, name))) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
+      if (fromShell(name) && !(wizard && Object.hasOwn(connectionFields, name))) throw new Error(`Your shell sets ${name} and overrides the file. Unset it before replacing the saved value.`);
       if (!replace && privateInput(name)?.trim()) throw new Error(`${name} is already saved. Use --replace to change it.`);
       if (stdin ? process.stdin.isTTY : !(process.stdin.isTTY && process.stderr.isTTY))
         throw new Error('Run this in your own terminal, or use --stdin with a private single-line file.');

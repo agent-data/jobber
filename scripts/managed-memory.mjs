@@ -3,7 +3,7 @@ import { command } from './setup-commands.mjs';
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { providers } from '../models/native.mjs';
+import { memoryProviders, providers } from '../models/connections.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
@@ -39,7 +39,8 @@ function generationSlots(provider, env, visit) {
     const connection = (env[target] || parent?.connection || provider).toLowerCase();
     const reset = resetOnProvider && env[target];
     const endpoint = env[base] ? base : reset ? undefined : parent?.endpoint;
-    const item = { prefix, target, base, key, connection, endpoint };
+    const endpointOwner = env[base] ? connection : reset ? undefined : parent?.endpointOwner;
+    const item = { prefix, target, base, key, connection, endpoint, endpointOwner };
     visit(item);
     return item;
   }
@@ -115,21 +116,24 @@ export function generationRoute(provider, processKeys, hindsight = {}) {
 
 // Jobber stores a billing route. Only the Hindsight child needs the
 // compatible client name and endpoint for Vercel. No key crosses routes.
-const gatewayBase = 'https://ai-gateway.vercel.sh/v1';
+const gatewayBase = providers.gateway.memoryURL;
 export function memoryProvider(chat) {
   return providers[chat]?.memory ?? chat;
 }
 
 export function memoryConnection(provider, input = privateInput) {
-  const route = provider === 'gemini' ? 'google' : provider;
-  const target = providers[route];
+  const target = memoryProviders[provider];
+  const route = target?.id ?? provider;
   const base = input('HINDSIGHT_API_LLM_BASE_URL');
   if (provider === 'gateway') {
     if (base && base.replace(/\/$/, '') !== gatewayBase || input(dedicated) !== undefined)
       throw new Error('Check HINDSIGHT_API_LLM_BASE_URL and HINDSIGHT_API_LLM_API_KEY before sharing Gateway. Keep a dedicated compatible connection with --memory-provider openai or clear its overrides.');
     return { route, credential: target.key };
   }
-  if (!target || provider === 'chatgpt') return { route, custom: !target };
+  // A raw Hindsight name does not authorize the chat credential. In
+  // particular, legacy zai has no approved pairing with the standard API.
+  if (!target?.client || target.hindsight !== provider || provider === 'chatgpt')
+    return { route, custom: !target?.client };
   const custom = !publicBase(route, base);
   const chatOnly = target.base && !publicBase(route, input(target.base));
   const own = custom || chatOnly || input(dedicated) !== undefined;
@@ -150,7 +154,11 @@ export function generationEnvironment({ provider, model, reasoning, embeddingsPr
   if (knowledgeEmbeddingsProvider) memory.HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER = knowledgeEmbeddingsProvider;
   if (provider === 'gateway') memory.HINDSIGHT_API_LLM_BASE_URL = gatewayBase;
   memory.HINDSIGHT_API_LLM_PROVIDER = provider === 'gateway' ? 'openai' : provider;
-  generationSlots(provider, memory, ({ base, key, connection, endpoint }) => {
+  generationSlots(provider, memory, ({ base, key, connection, endpoint, endpointOwner }) => {
+    // Hindsight 1.3.1 has no default for Volcano. Its OpenAI-compatible
+    // client would otherwise send the Ark credential to the OpenAI API.
+    if (connection === 'volcano' && (endpointOwner !== connection || !memory[endpoint]?.trim()))
+      throw new Error('Set ' + base + ' to the Volcano Engine Ark address for this credential.');
     if (connection === 'gemini' && memory[base])
       throw new Error(`Hindsight Gemini uses the Google API directly and ignores ${base}. Remove that override or choose another memory provider and matching key.`);
     if (provider === 'gateway' && connection === 'openai' && base !== endpoint &&

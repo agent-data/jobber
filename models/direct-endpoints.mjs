@@ -11,6 +11,13 @@ export function publicBase(provider, base) {
 // once at process startup, never around a request. Keep generic variables
 // safe for Codex and give only the explicit SDK instance the custom pair.
 // See docs/model-controls.md#custom-openai-connections.
+// Empty inherited fields shield absent AWS redirects from Eve's project
+// files. The Bedrock SDK treats an empty endpoint as an actual URL, so
+// restore absence at startup before any client reads it. See provider-connections.md.
+for (const field of ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL']) {
+  if (process.env[field] === '') delete process.env[field];
+}
+
 let custom;
 export function configureOpenAI() {
   const { OPENAI_BASE_URL, OPENAI_API_KEY } = process.env;

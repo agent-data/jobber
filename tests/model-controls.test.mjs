@@ -264,3 +264,13 @@ test('a concurrent main edit survives Keep and a deep picker following main', as
     assert.deepEqual(show(home).effective.main, change);
   }
 });
+
+test('a main picker refuses a changed quick override before updating the reviewed settings', async t => {
+  const home = installation(t);
+  const { readModelSettings, updateModelSettings, updateSettings } = await import('../models/settings.mjs');
+  const reviewed = readModelSettings();
+  updateSettings(saved => ({ ...saved, models: { ...saved.models, quick: specialist } }));
+  assert.throws(() => updateModelSettings('main', switched, reviewed), /changed while the picker/);
+  assert.deepEqual(show(home).effective.main, reviewed.main);
+  assert.deepEqual(show(home).effective.quick, specialist);
+});

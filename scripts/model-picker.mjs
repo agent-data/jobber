@@ -1,9 +1,7 @@
 import { choiceList } from './choice-list.mjs';
-import { openai, chatgpt } from 'eve/models/openai';
-import { anthropic } from 'eve/models/anthropic';
 import catalog from '../models/public-catalog.json' with { type: 'json' };
 import { withListedCapacity } from './model-readiness.mjs';
-import { providers } from '../models/native.mjs';
+import { providers, eveDefault } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { accountProgress, login } from './chatgpt-login.mjs';
@@ -141,10 +139,9 @@ async function search(io, inventory, memory, broader, current) {
   // Only public Eve factories supply a recommendation. A base slug is
   // different from a priority ID. See docs/model-controls.md.
   const provider = inventory.provider;
-  const factory = { openai, chatgpt, anthropic }[provider];
   const saved = memory?.model ?? (current?.provider === provider ? current.model : undefined);
   const retained = rows.find(row => row.id === saved);
-  const preferred = !memory && !retained && factory ? factory().modelId : undefined;
+  const preferred = !memory && !retained ? eveDefault(provider) : undefined;
   const start = retained ?? rows.find(row => row.id === preferred);
   const options = rows.map(row => [row, row.name + (row.id === preferred ? ' (Eve default)' : ''),
     [row.id !== row.name ? row.id : '', row.details].filter(Boolean).join(' · ')]);
@@ -174,7 +171,7 @@ async function browse(io, provider, options, current) {
   let inventory = entry?.inventory;
   for (;;) {
     if (action === 'refresh' || action === 'replace') {
-      if (target.scope === 'account' && !plan) await beforeList?.(credential, action === 'replace');
+      if (target.scope === 'account' && credential && !route.optionalKey && !plan) await beforeList?.(credential, action === 'replace');
       if (plan) lists.invalidate(credential);
       entry = await lists.refresh(target, async () => {
         if (plan && memory) return memoryList(io.signal);
@@ -215,9 +212,9 @@ async function browse(io, provider, options, current) {
         ['all', 'Browse all models · some may be incompatible']] : []),
       ['refresh', (error ? 'Retry ' : entry ? 'Refresh ' : 'List ') + list],
       ...(plan && !memory && !lists.signedIn ? [] : [['exact', 'Enter a model ID']]),
-      ...(error?.temporary && !inventory && !plan ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
+      ...(error?.temporary && !inventory && !plan && catalog.providers[provider] ? [['backup', 'Browse dated public Models.dev list · access unverified']] : []),
       ...(route.publicList && target.scope === 'public' ? [['account', 'List account models with ' + credential]] : []),
-      ...(beforeList && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
+      ...(beforeList && credential && !plan && target.scope === 'account' ? [['replace', 'Replace key and list models']] : []),
       ['back', memory ? 'Back to memory' : 'Back to providers'],
     ];
     action = await choiceList(title, choices, io);

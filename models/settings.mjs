@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { checkPrivate, replacePrivate, withSave } from './private-files.mjs';
-import { nativeSelection } from './native.mjs';
+import { validateModelAdapter } from './native.mjs';
 
 // Eve 1.27's portable syntax; availability/mapping remains provider-owned.
 // https://eve.dev/docs/agent-config#reasoning-effort
@@ -107,6 +107,7 @@ export function updateModelSettings(role, selection, reviewed) {
     const next = typeof selection === 'function' ? selection(current) : selection;
     const usesMain = role === 'deep' && (current?.followMain || next.followMain);
     if (reviewed && (!isDeepStrictEqual(reviewed[role], current) ||
+        (role === 'main' && !isDeepStrictEqual(reviewed.quick, models.quick)) ||
         (usesMain && !isDeepStrictEqual(reviewed.main, models.main))))
       throw new Error('The selection changed while the picker was open. Reopen it to review the saved choice.');
     models[role] = next.provider && current?.provider === next.provider && current.model === next.model
@@ -114,10 +115,10 @@ export function updateModelSettings(role, selection, reviewed) {
     return { ...saved, models };
   });
 }
-export function validateModelSettings(candidate) {
+export function validateModelSettings(candidate, { review = false } = {}) {
   const after = modelsFromSettings(candidate);
-  nativeSelection(after.main);
-  if (after.deep.followMain !== true) nativeSelection(after.deep);
+  validateModelAdapter(after.main, review);
+  if (after.deep.followMain !== true) validateModelAdapter(after.deep, review);
   return after;
 }
 export function updateSettings(prepare) {

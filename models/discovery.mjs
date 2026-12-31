@@ -173,6 +173,8 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
     throw new ModelDiscoveryError('Choose a credential for this provider.');
   if (credential !== 'HINDSIGHT_API_LLM_API_KEY' && route.base && !publicBase(provider, privateInput(route.base)))
     throw new ModelDiscoveryError('Custom ' + route.base + ' configured. Public discovery is disabled. Enter an exact model ID.');
+  if (!Object.hasOwn(endpoints, provider))
+    throw new ModelDiscoveryError('No listing configured for this connection. Enter an exact model ID.');
   const url = new URL(endpoints[provider]);
   const headers = {};
   if (scope === 'public') {

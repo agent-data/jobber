@@ -17,7 +17,7 @@ const setupOptions = { help: { ...flag, short: 'h' }, json: flag, ...modelOption
 const descriptions = {
   help: 'Show help (-h) before opening private settings.',
   json: 'Review without changes unless you request an action. Print one JSON result.',
-  provider: 'Main connection (chatgpt, openai, anthropic, google, openrouter or gateway).',
+  provider: 'Main connection ID. See docs/provider-connections.md.',
   speed: 'Gateway speed (standard or fast). Fast requests priority and can cost more.',
   model: 'Exact main model ID. Include the provider prefix for Gateway.',
   reasoning: 'Reasoning effort for this selection.',
@@ -36,7 +36,7 @@ const descriptions = {
   memory: 'Required Hindsight service (managed or external).',
   'memory-url': 'Hindsight API URL without credentials.',
   'memory-model': 'Exact generation model for the managed Hindsight provider.',
-  'memory-provider': 'Managed generator (chatgpt, openai, anthropic, gemini, openrouter, gateway or another installed Hindsight provider).',
+  'memory-provider': 'Managed generation connection. See docs/provider-connections.md.',
   'memory-login': 'Check Hindsight ChatGPT sign-in and plan permission, then offer login. Use alone in a private terminal after preparation.',
   timezone: 'IANA time zone for scheduling.',
   credential: 'Save one named credential privately as plaintext in .env. Never pass its value as an argument.',

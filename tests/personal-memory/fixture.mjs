@@ -68,7 +68,7 @@ export async function startFixture(t, stage, { development = false, memory = tru
   config.hindsight.url = env.HINDSIGHT_API_URL;
   writeFileSync(path('.jobber-build/config.json'), JSON.stringify(config));
   config.models.main = main;
-  writeFileSync(path('config.json'), JSON.stringify(config));
+  writeFileSync(path('config.json'), JSON.stringify(config), { mode: 0o600 });
 
   await stage?.({ root, env });
   const cli = 'node_modules/eve/bin/eve.js';

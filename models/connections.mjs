@@ -1,0 +1,182 @@
+import { directBases, privateInput } from './direct-endpoints.mjs';
+
+// One identity per service, protocol and access method. Memory IDs are
+// Jobber settings. Only Hindsight's launcher needs the underlying client.
+// See docs/provider-connections.md for authorization and upgrade checks.
+function sdk(name, module, factory, key, url, options = {}) {
+  return { name, client: '@ai-sdk/' + module, factory, key, url, ...options };
+}
+
+function lite(prefix) {
+  return { hindsight: 'litellm', prefix: prefix + '/' };
+}
+
+function aws(id, name, module, factory, options = {}) {
+  const claude = module === 'anthropic-aws';
+  const key = claude ? 'ANTHROPIC_AWS_API_KEY' : 'AWS_BEARER_TOKEN_BEDROCK';
+  const required = claude ? ['AWS_REGION', 'ANTHROPIC_AWS_WORKSPACE_ID'] : ['AWS_REGION'];
+  const fields = module === 'amazon-bedrock' || module === 'amazon-bedrock/anthropic'
+    ? ['AWS_ENDPOINT_URL_BEDROCK_RUNTIME', 'AWS_ENDPOINT_URL'] : [];
+  const common = { catalog: claude ? 'manual' : 'bedrock', ...options };
+  return {
+    [id]: sdk(name, module, factory, undefined, undefined, {
+      ...common, auth: 'profile', access: 'AWS profile', required: [...required, 'AWS_PROFILE'],
+      fields: [...fields, 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE'],
+    }),
+    [id + '-key']: sdk(name, module, factory, key, undefined, { ...common, auth: 'aws-key', required, fields }),
+  };
+}
+
+function vertex(name, suffix, factory, options = {}) {
+  return sdk(name, 'google-vertex' + suffix, factory, undefined, undefined, {
+    auth: 'adc', access: 'Google Cloud credentials', catalog: 'vertexai',
+    required: ['GOOGLE_VERTEX_PROJECT', 'GOOGLE_VERTEX_LOCATION'], fields: ['GOOGLE_APPLICATION_CREDENTIALS'], ...options,
+  });
+}
+
+function compatible(name, key, url, hindsight, options = {}) {
+  return sdk(name, 'openai-compatible', 'createOpenAICompatible', key, url,
+    { auth: 'compatible', catalog: 'openai', hindsight, ...options });
+}
+
+function server(name, prefix, url, hindsight, options = {}) {
+  const base = prefix + '_BASE_URL';
+  return compatible(name, prefix + '_API_KEY', url, hindsight, {
+    base, required: url ? [] : [base], optionalKey: true, access: 'Server and optional API key', ...options,
+  });
+}
+
+function signIn(name, hindsight) {
+  return { name, hindsight, access: 'Hindsight sign-in' };
+}
+
+const routes = {
+  openai: { name: 'OpenAI', client: 'eve/models/openai', helper: 'openai', key: 'OPENAI_API_KEY',
+    base: 'OPENAI_BASE_URL', url: directBases.openai, catalog: 'openai', snapshot: 'openai', hindsight: 'openai' },
+  anthropic: { name: 'Anthropic', aliases: ['Claude'], client: 'eve/models/anthropic', helper: 'anthropic', key: 'ANTHROPIC_API_KEY',
+    base: 'ANTHROPIC_BASE_URL', url: directBases.anthropic, catalog: 'anthropic', snapshot: 'anthropic', hindsight: 'anthropic' },
+  gateway: { name: 'Vercel AI Gateway', client: 'gateway', key: 'AI_GATEWAY_API_KEY', url: 'https://ai-gateway.vercel.sh/v1',
+    catalog: 'gateway', publicList: true, snapshot: 'vercel', hindsight: 'openai', memoryURL: 'https://ai-gateway.vercel.sh/v1' },
+  chatgpt: { name: 'ChatGPT', access: 'Sign in', client: 'eve/models/openai', helper: 'chatgpt', catalog: 'chatgpt', hindsight: 'chatgpt' },
+  google: { name: 'Google Gemini', client: '@ai-sdk/google', factory: 'createGoogle', key: 'GOOGLE_GENERATIVE_AI_API_KEY',
+    url: 'https://generativelanguage.googleapis.com/v1beta', catalog: 'google', snapshot: 'google', memory: 'gemini', hindsight: 'gemini' },
+  openrouter: { name: 'OpenRouter', client: '@openrouter/ai-sdk-provider', method: 'chat', factory: 'createOpenRouter', key: 'OPENROUTER_API_KEY',
+    url: 'https://openrouter.ai/api/v1', catalog: 'openrouter', publicList: true, snapshot: 'openrouter', hindsight: 'openrouter' },
+  groq: sdk('Groq', 'groq', 'createGroq', 'GROQ_API_KEY', 'https://api.groq.com/openai/v1',
+    { catalog: 'openai', snapshot: 'groq', hindsight: 'groq' }),
+  deepseek: sdk('DeepSeek', 'deepseek', 'createDeepSeek', 'DEEPSEEK_API_KEY', 'https://api.deepseek.com',
+    { catalog: 'openai', snapshot: 'deepseek', hindsight: 'deepseek' }),
+  fireworks: sdk('Fireworks AI', 'fireworks', 'createFireworks', 'FIREWORKS_API_KEY', 'https://api.fireworks.ai/inference/v1',
+    { catalog: 'fireworks', snapshot: 'fireworks-ai', hindsight: 'fireworks' }),
+  minimax: sdk('MiniMax', 'minimax', 'createMiniMax', 'MINIMAX_API_KEY', 'https://api.minimax.io/anthropic/v1',
+    { snapshot: 'minimax', hindsight: 'minimax', memoryURL: 'https://api.minimax.io/v1' }),
+  // The installed Hindsight default for legacy "zai" uses the Coding Plan.
+  // Use a separate saved identity so an existing grant cannot move.
+  zai: sdk('Z.AI', 'zai', 'createZai', 'ZAI_API_KEY', 'https://api.z.ai/api/paas/v4',
+    { aliases: ['GLM'], snapshot: 'zai', memory: 'zai-api', hindsight: 'zai', memoryURL: 'https://api.z.ai/api/paas/v4' }),
+  xai: sdk('xAI Grok', 'xai', 'createXai', 'XAI_API_KEY', 'https://api.x.ai/v1',
+    { catalog: 'openai', snapshot: 'xai', hindsight: 'openai', memoryURL: 'https://api.x.ai/v1' }),
+  meta: sdk('Meta', 'meta', 'createMeta', 'META_API_KEY', 'https://api.meta.ai/v1',
+    { aliases: ['Muse'], catalog: 'openai', snapshot: 'meta', hindsight: 'meta' }),
+  mistral: sdk('Mistral AI', 'mistral', 'createMistral', 'MISTRAL_API_KEY', 'https://api.mistral.ai/v1',
+    { catalog: 'openai', snapshot: 'mistral', ...lite('mistral') }),
+  togetherai: sdk('Together AI', 'togetherai', 'createTogetherAI', 'TOGETHER_API_KEY', 'https://api.together.xyz/v1',
+    { auth: 'key', catalog: 'togetherai', snapshot: 'togetherai', memoryURL: 'https://api.together.ai/v1', ...lite('together_ai') }),
+  cohere: sdk('Cohere', 'cohere', 'createCohere', 'COHERE_API_KEY', 'https://api.cohere.com/v2',
+    { catalog: 'cohere', snapshot: 'cohere', memoryURL: 'https://api.cohere.com/v2/chat', ...lite('cohere_chat') }),
+  perplexity: sdk('Perplexity', 'perplexity', 'createPerplexity', 'PERPLEXITY_API_KEY', 'https://api.perplexity.ai',
+    { snapshot: 'perplexity', ...lite('perplexity') }),
+  deepinfra: sdk('DeepInfra', 'deepinfra', 'createDeepInfra', 'DEEPINFRA_API_KEY', 'https://api.deepinfra.com/v1',
+    { catalog: 'deepinfra', snapshot: 'deepinfra', memoryURL: 'https://api.deepinfra.com/v1/openai', ...lite('deepinfra') }),
+  alibaba: sdk('Alibaba Cloud Model Studio', 'alibaba', 'createAlibaba', 'ALIBABA_API_KEY',
+    'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    { aliases: ['Qwen', 'DashScope'], base: 'ALIBABA_BASE_URL', catalog: 'openai', snapshot: 'alibaba', ...lite('dashscope') }),
+  baseten: sdk('Baseten', 'baseten', 'createBaseten', 'BASETEN_API_KEY', 'https://inference.baseten.co/v1',
+    { catalog: 'openai', snapshot: 'baseten', ...lite('baseten') }),
+  cerebras: sdk('Cerebras', 'cerebras', 'createCerebras', 'CEREBRAS_API_KEY', 'https://api.cerebras.ai/v1',
+    { catalog: 'openai', snapshot: 'cerebras', ...lite('cerebras') }),
+  huggingface: sdk('Hugging Face', 'huggingface', 'createHuggingFace', 'HUGGINGFACE_API_KEY', 'https://router.huggingface.co/v1',
+    { access: 'Access token', catalog: 'openai', snapshot: 'huggingface', memoryURL: 'https://router.huggingface.co/v1', ...lite('huggingface') }),
+  moonshotai: sdk('Moonshot AI', 'moonshotai', 'createMoonshotAI', 'MOONSHOT_API_KEY', 'https://api.moonshot.ai/v1',
+    { aliases: ['Kimi'], catalog: 'openai', snapshot: 'moonshotai', ...lite('moonshot') }),
+  tencent: sdk('Tencent Cloud TokenHub', 'tencent', 'createTencent', 'TENCENT_TOKENHUB_API_KEY', 'https://tokenhub-intl.tencentcloudmaas.com/v1',
+    { catalog: 'openai', ...lite('tencent') }),
+  gmicloud: sdk('GMI Cloud', 'gmicloud', 'createGmicloud', 'GMI_CLOUD_APIKEY', 'https://api.gmi-serving.com/v1',
+    { catalog: 'openai', hindsight: 'openai', memoryURL: 'https://api.gmi-serving.com/v1' }),
+  subquadratic: sdk('SubQ', 'subquadratic', 'createSubquadratic', 'SUBQUADRATIC_API_KEY', 'https://api.subq.ai/v1',
+    { aliases: ['Subquadratic'], catalog: 'openai', hindsight: 'openai', memoryURL: 'https://api.subq.ai/v1' }),
+  ...aws('bedrock', 'Amazon Bedrock', 'amazon-bedrock', 'createAmazonBedrock', { hindsight: 'bedrock' }),
+  ...aws('bedrock-anthropic', 'Amazon Bedrock Claude', 'amazon-bedrock/anthropic', 'createAmazonBedrockAnthropic'),
+  ...aws('bedrock-mantle', 'Amazon Bedrock Mantle', 'amazon-bedrock/mantle', 'createBedrockMantle'),
+  ...aws('bedrock-mantle-responses', 'Amazon Bedrock Mantle Responses', 'amazon-bedrock/mantle', 'createBedrockMantle', { method: 'responses' }),
+  ...aws('anthropic-aws', 'Claude Platform on AWS', 'anthropic-aws', 'createAnthropicAws'),
+  vertexai: vertex('Google Vertex AI', '', 'createGoogleVertex', { hindsight: 'vertexai' }),
+  'vertexai-anthropic': vertex('Google Vertex AI Claude', '/anthropic', 'createGoogleVertexAnthropic'),
+  'vertexai-maas': vertex('Google Vertex AI MaaS', '/maas', 'createGoogleVertexMaas'),
+  'vertexai-xai': vertex('Google Vertex AI xAI', '/xai', 'createGoogleVertexXai'),
+  'vertexai-key': sdk('Google Vertex AI', 'google-vertex', 'createGoogleVertex', 'GOOGLE_VERTEX_API_KEY',
+    'https://aiplatform.googleapis.com/v1/publishers/google', { access: 'Express API key', auth: 'express' }),
+  azure: sdk('Azure OpenAI', 'azure', 'createAzure', 'AZURE_API_KEY', undefined,
+    { access: 'Deployment API key', required: ['AZURE_RESOURCE_NAME'], catalog: 'azure', hindsight: 'openai' }),
+  'azure-entra': sdk('Azure OpenAI', 'azure', 'createAzure', undefined, undefined, {
+    access: 'Microsoft Entra via Azure CLI', auth: 'entra', required: ['AZURE_RESOURCE_NAME'],
+    fields: ['AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_CONFIG_DIR'], catalog: 'azure',
+  }),
+  ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama' }),
+  lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio'),
+  'llama-server': server('llama.cpp server', 'LLAMA_SERVER', 'http://localhost:8080/v1', 'lmstudio'),
+  custom: server('Custom server (OpenAI-compatible)', 'JOBBER_CUSTOM', undefined, 'lmstudio'),
+  'open-responses': sdk('Open Responses server', 'open-responses', 'createOpenResponses', 'OPEN_RESPONSES_API_KEY',
+    undefined, { base: 'OPEN_RESPONSES_URL', required: ['OPEN_RESPONSES_URL'], optionalKey: true,
+      access: 'Endpoint URL and optional API key', auth: 'open-responses' }),
+  'ollama-cloud': compatible('Ollama Cloud', 'OLLAMA_CLOUD_API_KEY', 'https://ollama.com/v1', 'ollama-cloud'),
+  atlas: compatible('Atlas Cloud', 'ATLAS_API_KEY', 'https://api.atlascloud.ai/v1', 'atlas'),
+  requesty: compatible('Requesty', 'REQUESTY_API_KEY', 'https://router.requesty.ai/v1', 'requesty'),
+  'requesty-eu': compatible('Requesty EU', 'REQUESTY_EU_API_KEY', 'https://router.eu.requesty.ai/v1', 'requesty',
+    { memoryURL: 'https://router.eu.requesty.ai/v1' }),
+  volcano: compatible('Volcano Engine', 'VOLCANO_API_KEY', undefined, 'volcano',
+    { aliases: ['ByteDance', 'Doubao', 'Ark'], base: 'VOLCANO_BASE_URL', required: ['VOLCANO_BASE_URL'], catalog: 'manual' }),
+
+  // The server owns these clients, permissions and defaults. In particular
+  // a subscription grant is never interchangeable with the service's API key.
+  'openai-responses': { name: 'OpenAI Responses', hindsight: 'openai-responses', key: 'OPENAI_API_KEY',
+    url: directBases.openai, catalog: 'openai', snapshot: 'openai' },
+  llamacpp: { name: 'llama.cpp (built into Hindsight)', access: 'Local model file', hindsight: 'llamacpp' },
+  litellm: { name: 'LiteLLM', access: 'Backend credentials', hindsight: 'litellm' },
+  litellmrouter: { name: 'LiteLLM Router', access: 'Router configuration', hindsight: 'litellmrouter' },
+  'opencode-go': { name: 'OpenCode Go', access: 'Plan API key', hindsight: 'opencode-go', url: 'https://opencode.ai/zen/go/v1' },
+  'openai-codex': signIn('OpenAI Codex', 'openai-codex'),
+  'claude-code': signIn('Claude Code', 'claude-code'),
+  cursor: signIn('Cursor', 'cursor'),
+  antigravity: signIn('Google Antigravity', 'antigravity'),
+  'github-copilot': signIn('GitHub Copilot', 'github-copilot'),
+  nous: signIn('Nous', 'nous'),
+  'xai-oauth': signIn('SuperGrok', 'xai-oauth'),
+};
+
+export const connections = Object.fromEntries(Object.entries(routes).map(([id, route]) => {
+  const { required = [], fields = [], base, hindsight } = route;
+  return [id, {
+    id, aliases: [], access: 'API key', catalog: 'manual', required,
+    ...(hindsight ? { memory: id } : {}), ...route,
+    fields: [...new Set([...fields, ...required, ...(base ? [base] : [])])],
+  }];
+}));
+export const providers = Object.fromEntries(Object.entries(connections).filter(([, route]) => route.client));
+export const providerNames = Object.keys(providers);
+export const providerKeys = Object.fromEntries(Object.values(providers)
+  .filter(route => route.key).map(route => [route.id, route.key]));
+export const memoryProviders = Object.fromEntries(Object.values(connections)
+  .filter(route => route.memory).map(route => [route.memory, route]));
+
+export function connectionURL(id, input = privateInput) {
+  const { base, url } = connections[id];
+  return (base && input(base)?.trim()) || url;
+}
+
+// In-process catalog identity only. Keep secrets out of the key. Invalidate
+// matching credential slots on edits, even if the destination stayed put.
+export function connectionIdentity(id, input = privateInput) {
+  const route = connections[id];
+  return JSON.stringify([id, connectionURL(id, input), ...route.fields.filter(field => field !== route.base).map(input)]);
+}

@@ -9,6 +9,7 @@ import { telegramKeys } from './telegram-account.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { modelSettingsReport, validateModelSettings } from '../models/settings.mjs';
+import { providers } from '../models/connections.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { chatGptSetup } from './chatgpt-login.mjs';
 import { command, featureFlags, reviewCommand } from './setup-commands.mjs';
@@ -106,7 +107,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     result.credentials = { AGENT_DATA_API_KEY: privateInputs.source('AGENT_DATA_API_KEY') };
     if (typeof key === 'string') {
       result.credentials[key] = privateInputs.source(key);
-      if (!privateInput(key)?.trim()) missing.push(key);
+      if (!providers[options.provider].optionalKey && !privateInput(key)?.trim()) missing.push(key);
       const issue = directKeyIssue(key);
       if (issue) {
         manualInputs.push(key);
@@ -120,7 +121,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   result.modelReadiness = await modelReadiness(choices, { proposedMain: !isDeepStrictEqual(current, main) });
   // Keep setup's validation before any private input is saved. A rejected
   // provider ID should still leave the other roles visible.
-  try { validateModelSettings(candidate); }
+  try { validateModelSettings(candidate, { review: true }); }
   catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
   const provider = values.hindsight.provider ?? memoryProvider(main.provider);
   if (!services.managed || services.hindsightInstalled)
@@ -149,12 +150,15 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   if (phones.length && (options.json || overview.connections.some(item => item.listenerMode === 'local'))) notices.push('Starting can register Linq subscriptions for messages and reactions. Stopping can remove owned subscriptions. If registration is uncertain, compare the private listener receipt with Linq before retrying. See docs/linq.md.');
 
   const keys = new Set();
-  for (const model of [models.main, models.quick, models.deep]) {
-    if (!model || model.provider === 'chatgpt') continue;
-    if (!Object.hasOwn(providerKeys, model.provider))
-      throw new Error('Choose an installed provider (ChatGPT, OpenAI, Anthropic, Google, OpenRouter or Gateway). Other direct connections require an SDK and adapter.');
-    keys.add(providerKeys[model.provider]);
+  const chatFields = new Set();
+  const chat = new Set(Object.values(models).filter(Boolean).map(choice => choice.provider));
+  for (const id of chat) {
+    if (!Object.hasOwn(providers, id)) throw new Error('Choose an installed model provider.');
+    const { key, required, optionalKey } = providers[id];
+    if (key && (!optionalKey || privateInput(key)?.trim())) keys.add(key);
+    for (const field of required) chatFields.add(field);
   }
+  for (const field of chatFields) if (!privateInput(field)?.trim()) missing.push(field);
   if (options.json && usesEvePlan(models)) notices.push(chatGptSetup);
   const priority = Object.keys(models).filter(role => models[role]?.speed === 'fast' ||
     (models[role]?.provider === 'chatgpt' && models[role].model.trim().endsWith('-fast')));
@@ -190,12 +194,14 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (searchIssue) throw new Error(searchIssue);
     if (process.env.AGENT_DATA_BASE_URL) endpoints.push('AGENT_DATA_BASE_URL');
   }
-  for (const direct of ['openai', 'anthropic']) {
-    const key = providerKeys[direct];
-    const issue = directKeyIssue(key);
-    if (issue && privateInput(key)?.trim()) throw new Error(issue);
-    const name = direct.toUpperCase() + '_BASE_URL';
-    if (keys.has(key) && !publicBase(direct, privateInput(name))) endpoints.push(name);
+  for (const { id, key, fields } of Object.values(providers)) {
+    if (!fields.length) continue;
+    const issue = key && privateInput(key)?.trim() && directKeyIssue(key);
+    if (issue) throw new Error(issue);
+    if (!chat.has(id) && !keys.has(key)) continue;
+    for (const field of fields) {
+      if (field.includes('URL') && !publicBase(id, privateInput(field)) && !endpoints.includes(field)) endpoints.push(field);
+    }
   }
   for (const name of generationEndpoints) if (!endpoints.includes(name)) endpoints.push(name);
   // An external server receives conversation data even without an API key.
@@ -210,6 +216,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   const advice = [];
   for (const name of missing) {
     const issue = directKeyIssue(name) ?? memoryInputIssue(name, generationShellInputs) ??
+      (chatFields.has(name) ? 'Set ' + name + ' for the selected model connection and repeat setup.' : undefined) ??
       (memory.missing?.includes(name) && 'Set ' + name + ' for the selected memory service before continuing.');
     if (issue) {
       manualInputs.push(name);

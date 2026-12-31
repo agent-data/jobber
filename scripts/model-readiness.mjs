@@ -1,6 +1,5 @@
 import { command } from './setup-commands.mjs';
 import { readFileSync, statSync } from 'node:fs';
-import { quickDecision } from '../agent/lib/quick.ts';
 import { nativeSelection } from '../models/native.mjs';
 
 // Use the sidecar from the packaged server, never a newer picker list or
@@ -56,9 +55,10 @@ export async function withListedCapacity(choice, contextWindow) {
 
 const setupChoice = `Check --provider and --model in the same setup review or choose a compatible model with ${command('setup')}.`;
 
-function checkQuick(choice, issue, proposed) {
+async function checkQuick(choice, issue, proposed) {
   if (issue) return { status: 'blocked', next: issue };
   try {
+    const { quickDecision } = await import('../agent/lib/quick.ts');
     quickDecision(choice);
     return { status: 'adapter-constructed' };
   } catch {
@@ -68,7 +68,7 @@ function checkQuick(choice, issue, proposed) {
 
 export async function modelReadiness({ effective, saved, quickIssue, quickSource }, { proposedMain = false } = {}) {
   const build = { scope: 'checkout', inspection: 'unverified' };
-  const base = { build, authorization: 'unverified', inference: 'unverified', quick: checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
+  const base = { build, authorization: 'unverified', inference: 'unverified', quick: await checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
   const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : `Rebuild while stopped with ${command('build')}.`;
   if (buildMissing()) {
     build.inspection = 'pending-build';

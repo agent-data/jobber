@@ -1,6 +1,6 @@
 import { confirm } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
-import { connectionBases, envPath } from './settings.mjs';
+import { connectionFields, envPath } from './settings.mjs';
 import { credentialHelp } from './setup-guidance.mjs';
 import { ask, cancel, chooseExplicit, output, say, section } from './setup-prompts.mjs';
 
@@ -46,7 +46,7 @@ export async function accountKey(inputs, name, service, replace = false) {
     say('Jobber uses agent-data to find current job openings.');
   }
   const label = service + ' API key';
-  const base = connectionBases[name];
+  const base = connectionFields[name]?.find(field => field.includes('URL') && privateInput(field));
   const address = base && privateInput(base);
   const custom = address && (search ? address.replace(/\/$/, '') !== 'https://agent-data.motie.dev'
     : !publicBase(name.split('_')[0].toLowerCase(), address));
@@ -56,7 +56,7 @@ export async function accountKey(inputs, name, service, replace = false) {
   for (;;) {
     const reuse = !replace && source === 'environment' && privateInput(name)?.trim() &&
       await ask(confirm({ output, message: 'Use your existing ' + label + '? [Y/n]', initialValue: true }));
-    if (!custom && !reuse) say(credentialHelp[name]);
+    if (!custom && !reuse && credentialHelp[name]) say(credentialHelp[name]);
     if (!await inputs.collect(name, { wizard: true, message: label, reuse, replace: true })) throw cancel;
     if (search && custom) say('Custom agent-data server. Access remains unchecked.');
     if (!search || custom || await checkSearchKey() !== 'replace') return;

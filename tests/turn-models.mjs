@@ -5,10 +5,11 @@ import test from 'node:test';
 import { first, main } from './model-catalog.mjs';
 import { startFixture } from './personal-memory/fixture.mjs';
 
-// A real Eve session. Cancel both turns at model.requested, before inference.
+// A real Eve session. Cancel all turns at model.requested, before inference.
 // Route identity comes from the active selection, never a normalized model ID.
 test('an active Eve turn keeps the direct route after a switch to Gateway', async t => {
   const gateway = { provider: 'gateway', model: first.slug, reasoning: main.reasoning };
+  const groq = { provider: 'groq', model: 'openai/gpt-oss-120b', reasoning: main.reasoning };
   const { client } = await startFixture(t, ({ root }) => {
     writeFileSync(join(root, 'agent/hooks/observe.ts'), `
       import { defineHook } from 'eve/hooks';
@@ -19,7 +20,8 @@ test('an active Eve turn keeps the direct route after a switch to Gateway', asyn
           ctx.cancel('Stop before inference.');
           const id = ctx.turn?.id;
           const before = turnSelection(id);
-          const saved = updateModelSettings('main', ${JSON.stringify(gateway)});
+          const saved = updateModelSettings('main', before.provider === 'openai'
+            ? ${JSON.stringify(gateway)} : ${JSON.stringify(groq)});
           ctx.emitData('model-switch', { before, saved: saved.effective.main, after: turnSelection(id), quick: quickSelection(id) });
         },
       } });
@@ -37,5 +39,7 @@ test('an active Eve turn keeps the direct route after a switch to Gateway', asyn
   const { session, delivery } = await client.sessions.create({ message: 'Check the selected model.' });
   assert.deepEqual(await observe(delivery), { before: main, saved: gateway, after: main, quick: main });
   assert.deepEqual(await observe(await session.send('Check the next turn.')),
-    { before: gateway, saved: gateway, after: gateway, quick: gateway });
+    { before: gateway, saved: groq, after: gateway, quick: gateway });
+  assert.deepEqual(await observe(await session.send('Check a direct SDK client.')),
+    { before: groq, saved: groq, after: groq, quick: groq });
 });

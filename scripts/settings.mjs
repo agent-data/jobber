@@ -7,7 +7,7 @@ import { configureOpenAI, directBases, openAIEnvironment, privateInput, publicBa
 import { generationRoute, managedPort, memoryConnection, memoryProvider, memorySetup } from './managed-memory.mjs';
 import { connectionChanges, selectedConnections } from './connections.mjs';
 import { notificationSettings } from '../notifications/destination.mjs';
-import { providers } from '../models/native.mjs';
+import { providers } from '../models/connections.mjs';
 import { modelDefaults, modelsFromSettings, validateModelSettings } from '../models/settings.mjs';
 
 export { home };
@@ -21,10 +21,12 @@ export const fromShell = key => processKeys.has(key);
 // Resolve each selected account with its own endpoint before creating any
 // adapters. A saved standard key has an implicit standard URL. A later shell
 // must not redirect it. See docs/storage.md#private-input and node:util.parseEnv.
-export const connectionBases = {
-  ...Object.fromEntries(Object.values(providers).filter(route => route.key).map(route => [route.key, route.base])),
-  AGENT_DATA_API_KEY: 'AGENT_DATA_BASE_URL',
-};
+export const connectionFields = { AGENT_DATA_API_KEY: ['AGENT_DATA_BASE_URL'] };
+// One credential can feed several native protocols. Retain every field
+// that could redirect any of them, including the AWS-wide fallback.
+for (const { key, fields } of Object.values(providers)) {
+  if (key) connectionFields[key] = [...new Set([...(connectionFields[key] ?? []), ...fields])];
+}
 // Hindsight receives an API key only for its approved full service URL.
 // Native file overrides keep their meaning. A wizard binding is private
 // credential metadata, never an override of the owner's editable address.
@@ -48,10 +50,10 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
     memoryBinding.address = saved.JOBBER_HINDSIGHT_KEY_URL ?? saved.HINDSIGHT_API_URL ??
       readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
   }
-  for (const [key, base] of Object.entries(connectionBases)) {
+  for (const [key, fields] of Object.entries(connectionFields)) {
     if (!saved[key]?.trim()) continue;
     processKeys.delete(key);
-    if (base) {
+    for (const base of fields) {
       processKeys.delete(base);
       delete process.env[base];
     }
@@ -90,12 +92,15 @@ process.env.JOBBER_QUICK_MODEL_SET = String(process.env.JOBBER_QUICK_MODEL !== u
 // Eve's account transport. A private prompt always writes to the file.
 export function directKeyIssue(key) {
   const provider = Object.keys(directBases).find(name => key === name.toUpperCase() + '_API_KEY');
-  const base = connectionBases[key];
-  if (!base || !privateInput(base) || (key === 'AGENT_DATA_API_KEY' && !fromShell(key))) return;
-  const standard = provider ? publicBase(provider, privateInput(base))
-    : privateInput(base).replace(/\/$/, '') === 'https://agent-data.motie.dev';
-  if (!standard && fromShell(key) !== fromShell(base))
-    return `Set ${base} and ${key} together in the same private environment. Supply both in your shell or remove both shell overrides and use Jobber’s private .env. Then repeat your review.`;
+  const search = key === 'AGENT_DATA_API_KEY';
+  if (search && !fromShell(key)) return;
+  for (const field of connectionFields[key] ?? []) {
+    const value = privateInput(field);
+    if (!value || fromShell(key) === fromShell(field)) continue;
+    if (provider && publicBase(provider, value)) continue;
+    if (search && value.replace(/\/$/, '') === 'https://agent-data.motie.dev') continue;
+    return `Set ${field} and ${key} together in the same private environment. Supply both in your shell or remove both shell overrides and use Jobber’s private .env. Then repeat your review.`;
+  }
 }
 
 export function memoryInputIssue(name, shellInputs) {
@@ -134,6 +139,15 @@ export function eveEnvironment(hindsight = settings().values.hindsight) {
     const issue = directKeyIssue(key);
     if (issue) throw new Error(issue);
     env[base] ??= standard;
+  }
+  // Keep Eve project files from supplying a key or redirecting a local
+  // server after Jobber has resolved an intentionally keyless connection.
+  for (const [key, fields] of Object.entries(connectionFields)) {
+    if (key === 'AGENT_DATA_API_KEY' || key === 'OPENAI_API_KEY' || key === 'ANTHROPIC_API_KEY') continue;
+    const issue = env[key] && directKeyIssue(key);
+    if (issue) throw new Error(issue);
+    for (const field of fields) env[field] ??= '';
+    env[key] ??= '';
   }
   // Pin absent values too. Eve can reload project files after launch.
   const custom = !publicBase('openai', env.OPENAI_BASE_URL);
