@@ -17,6 +17,12 @@ A saved choice pairs one service and access method with the provider’s exact m
 
 [Built-in llama.cpp](managed-memory.md#built-in-llamacpp) runs inside managed Hindsight for memory generation only. Use the existing server connection for chat with a llama.cpp server you already run.
 
+## Choose a QuiverAI model
+
+Use a [QuiverAI project key](https://docs.quiver.ai/developers/guides/arrow-2-5-migration#check-access) with `catalog_read` to [list models](https://docs.quiver.ai/api-reference/models/list-models). The key also needs access to the model and the [`open_responses` operation](https://docs.quiver.ai/api-reference/introduction#responses-api). Models listed only for SVG operations stay in **Browse all models**.
+
+For chat, [choose a separate quick review model](model-controls.md#change-a-selection) first. The [pinned adapter](https://github.com/vercel/ai/blob/5d87b5fc94f9fb35bb86dd8889ae6727b85759d8/packages/quiverai/src/quiverai-model-catalog.ts#L69-L111) supports tools but [omits the quick review schema](https://github.com/vercel/ai/blob/5d87b5fc94f9fb35bb86dd8889ae6727b85759d8/packages/open-responses/src/responses/open-responses-language-model.ts#L313-L331). [Ordinary choices](../tests/model-eligibility.test.mjs) still include eligible QuiverAI models for deep review. Exact entry remains available. Choose a separate [memory connection](managed-memory.md).
+
 ## Keep access tied to the destination
 
 Save the key and destination together in the same private environment. Jobber pairs a private key with its saved fields before starting Eve. The launcher also protects missing fields because [Eve loads project files later](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117). The [launch comparison](../scripts/activation.mjs) checks changed credentials and effective references without writing their values to the receipt. A keyless server’s address still matters. An unchanged keyless connection can stay running.

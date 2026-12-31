@@ -58,7 +58,7 @@ test('ordinary SDK clients accept native IDs offline without routing through Gat
     cohere: 'command-a-03-2025', deepinfra: '01-ai/Yi-34B-Chat', deepseek: 'deepseek-flash',
     fireworks: 'accounts/fireworks/models/deepseek-v3', gmicloud: 'Qwen/Qwen3.8-Max', groq: 'openai/gpt-oss-120b',
     huggingface: 'meta-llama/Llama-3.1-8B-Instruct', meta: 'muse-wonder-1.0', minimax: 'minimax-m3',
-    mistral: 'magistral-medium-latest', moonshotai: 'moonshot-v1-8k', perplexity: 'perplexity/sonar',
+    mistral: 'magistral-medium-latest', moonshotai: 'moonshot-v1-8k', perplexity: 'perplexity/sonar', quiverai: 'arrow-2',
     subquadratic: 'subq-snap-1.3', tencent: 'glm-5.3-flash', togetherai: 'moonshotai/Kimi-K2.5',
     xai: 'grok-4.6', zai: 'glm-5.3',
   };
@@ -205,9 +205,10 @@ test('discovery uses the selected catalog operation and credential, including ke
     process.env.COHERE_API_KEY = 'cohere input';
     process.env.FIREWORKS_API_KEY = 'fireworks input';
     process.env.XAI_API_KEY = 'xai input';
+    process.env.QUIVERAI_API_KEY = 'quiver input';
     process.env.HINDSIGHT_API_LLM_API_KEY = 'memory input';
     process.env.OLLAMA_CLOUD_API_KEY = 'other service';
-    for (const provider of ['xai', 'cohere', 'fireworks', 'ollama'])
+    for (const provider of ['xai', 'cohere', 'fireworks', 'quiverai', 'ollama'])
       await discoverModels(provider).catch(() => {});
     await discoverModels('xai', { credential: 'HINDSIGHT_API_LLM_API_KEY' }).catch(() => {});
     await discoverModels('xai', { credential: 'OPENAI_API_KEY' }).catch(() => {});
@@ -217,6 +218,7 @@ test('discovery uses the selected catalog operation and credential, including ke
     ['https://api.x.ai/v1/models', 'Bearer xai input', 'manual'],
     ['https://api.cohere.com/v1/models?page_size=1000', 'Bearer cohere input', 'manual'],
     ['https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200', 'Bearer fireworks input', 'manual'],
+    ['https://api.quiver.ai/v1/models', 'Bearer quiver input', 'manual'],
     ['http://localhost:11434/api/tags', null, 'manual'],
     ['https://api.x.ai/v1/models', 'Bearer memory input', 'manual'],
   ]);

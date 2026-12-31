@@ -92,6 +92,8 @@ const routes = {
     { catalog: 'cohere', snapshot: 'cohere', memoryURL: 'https://api.cohere.com/v2/chat', ...lite('cohere_chat') }),
   perplexity: sdk('Perplexity', 'perplexity', 'createPerplexity', 'PERPLEXITY_API_KEY', 'https://api.perplexity.ai',
     { catalog: 'perplexity' }),
+  quiverai: sdk('QuiverAI', 'quiverai', 'createQuiverAI', 'QUIVERAI_API_KEY', 'https://api.quiver.ai/v1',
+    { aliases: ['Arrow'], base: 'QUIVERAI_BASE_URL', catalog: 'quiverai', supportsStructuredOutputs: false }),
   deepinfra: sdk('DeepInfra', 'deepinfra', 'createDeepInfra', 'DEEPINFRA_API_KEY', 'https://api.deepinfra.com/v1',
     { catalog: 'deepinfra', snapshot: 'deepinfra', memoryURL: 'https://api.deepinfra.com/v1/openai', ...lite('deepinfra') }),
   alibaba: sdk('Alibaba Cloud Model Studio', 'alibaba', 'createAlibaba', 'ALIBABA_API_KEY',

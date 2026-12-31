@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { datedCatalog, languageModels, modelLimit } from '../models/discovery.mjs';
+import { datedCatalog, languageModels, modelLimit, withCapabilities } from '../models/discovery.mjs';
 
 function listed(provider, id, role, memory) {
   const inventory = datedCatalog(provider);
@@ -15,6 +15,18 @@ test('a direct model with tools but no schema is an ordinary main choice only wi
   assert.equal(listed('openai', id, 'quick'), false);
   assert.equal(listed('openai', id, 'chat'), true);
   assert.equal(listed('openai', id, 'deep'), true);
+});
+
+test('QuiverAI’s Responses adapter supports chat with a separate quick model and deep review', async () => {
+  const { quiveraiModelCapabilities } = await import('@ai-sdk/quiverai');
+  const { provider, modelId, endpoints } = quiveraiModelCapabilities('arrow-2');
+  assert.equal(endpoints.responses.capabilities.tools.usage, true);
+  assert.equal(endpoints.responses.capabilities.objectGeneration, false);
+  const row = withCapabilities(provider, { id: modelId });
+  assert.match(modelLimit(provider, row, 'main'), /structured output for quick review/);
+  assert.match(modelLimit(provider, row, 'quick'), /structured output for quick review/);
+  assert.equal(modelLimit(provider, row, 'chat'), undefined);
+  assert.equal(modelLimit(provider, row, 'deep'), undefined);
 });
 
 test('quick review and memory accept a structured text model without chat tools', () => {

@@ -35,6 +35,8 @@ export function describe(row) {
 const indexes = new Map();
 export function withCapabilities(provider, fields) {
   const route = connections[provider];
+  // The QuiverAI adapter omits the requested schema for every ID.
+  if (route?.supportsStructuredOutputs === false) fields = { ...fields, structured: false };
   if (!route?.snapshot || privateEndpoint(route)) return fields;
   provider = route.snapshot;
   if (!catalog.providers[provider]) return fields;
@@ -105,6 +107,10 @@ function model(route, row) {
     fields.structured = row.supports_output_json_schema;
     if (row.context_window > 0) fields.contextWindow = row.context_window;
     if (row.max_output_tokens > 0) fields.maxOutput = row.max_output_tokens;
+  } else if (method === 'quiverai') {
+    // The same catalog includes SVG-only models. Responses accepts caller tools.
+    fields.text = row.supported_operations?.includes('open_responses');
+    fields.tools = fields.text;
   } else if (method === 'fireworks') {
     if (row.kind === 'EMBEDDING_MODEL') fields.text = false;
     fields.tools = row.supportsTools;
