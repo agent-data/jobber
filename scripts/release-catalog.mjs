@@ -13,18 +13,21 @@ const catalog = JSON.parse(content);
 const text = z.string().trim().min(1).regex(/^[^\p{Cc}\p{Cf}]+$/u);
 const rate = z.number().nonnegative().optional();
 const row = z.object({
-  id: text, name: text, modalities: z.object({ output: z.array(text) }).optional(),
+  id: text, name: text, type: text.optional(), modalities: z.object({ output: z.array(text) }).optional(),
   tool_call: z.boolean().optional(), structured_output: z.boolean().optional(),
   limit: z.object({ output: rate }).optional(),
   cost: z.object({ input: rate, output: rate }).optional(),
 });
+// Embeddings, transcriptions and rankings may advertise text output.
+// Only known service types rule out ordinary language generation.
+const otherTypes = new Set(['embedding', 'reranking', 'transcription', 'image', 'video', 'speech', 'realtime']);
 const providers = {};
 for (const { snapshot: provider } of Object.values(connections)) {
   if (!provider || providers[provider]) continue;
   const records = catalog[provider]?.models;
   if (!records) throw new Error('Missing Models.dev provider ' + provider);
   providers[provider] = z.array(row).nonempty().parse(Object.values(records)).map(item => ({
-    id: item.id, name: item.name, text: item.modalities?.output.includes('text'),
+    id: item.id, name: item.name, text: otherTypes.has(item.type) ? false : item.modalities?.output.includes('text'),
     tools: item.tool_call, structured: item.structured_output, maxOutput: item.limit?.output,
     input: item.cost?.input, output: item.cost?.output,
   })).sort((a, b) => a.id.localeCompare(b.id));

@@ -21,9 +21,9 @@ export async function modelCommand(args) {
   const [operation, ...rest] = args;
   if (operation === 'login' && rest.length === 0) return login();
   if (operation === 'list') {
-    const { values } = parseArgs({ args: rest, options: { provider: modelOptions.provider, search: { type: 'string' } } });
-    if (!values.provider) throw new Error('Use models list --provider PROVIDER [--search TEXT].');
-    const list = signal => listModels(values.provider, values.search, signal);
+    const { values } = parseArgs({ args: rest, options: { provider: modelOptions.provider, role: { type: 'string' }, search: { type: 'string' } } });
+    if (!values.provider) throw new Error('Use models list --provider PROVIDER [--role main|deep|all] [--search TEXT].');
+    const list = signal => listModels(values.provider, values.search, signal, values.role);
     const plan = values.provider === 'chatgpt';
     const result = plan ? await accountProgress('Reading ChatGPT account models', list) : await list();
     if (result.status === 'unavailable') throw new Error(plan ? result.next + ' ' + loginStep : result.next);
@@ -35,7 +35,7 @@ export async function modelCommand(args) {
     const { modelPicker } = await import('./model-picker.mjs');
     return modelPicker();
   }
-  if (operation !== 'set') throw new Error('Use models login for ChatGPT, models list --provider PROVIDER [--search TEXT], models pick, models show, or models set --role main|deep --provider PROVIDER --model MODEL --reasoning EFFORT. For deep review, use --role deep --follow-main.');
+  if (operation !== 'set') throw new Error('Use models login for ChatGPT, models list --provider PROVIDER [--role main|deep|all] [--search TEXT], models pick, models show, or models set --role main|deep --provider PROVIDER --model MODEL --reasoning EFFORT. For deep review, use --role deep --follow-main.');
   const { values } = parseArgs({ args: rest, allowPositionals: false, options: {
     ...modelOptions, role: { type: 'string' }, 'follow-main': { type: 'boolean' },
   } });

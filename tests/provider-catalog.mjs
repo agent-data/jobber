@@ -93,9 +93,35 @@ test('an explicit Gateway default retry can recover after a refused connection',
       assert.equal(reports.length, 1);
       assert.equal(lists.get(target).error.temporary, true);
     } finally { restore(); }
-    await findGatewayDefault(lists, memory);
-    assert.ok(lists.get(target).inventory?.models.length);
+    // The installed OpenAI-compatible client can reduce the retain budget.
+    // Use a configured value above GPT-5 nano's listed output ceiling.
+    const key = 'HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS';
+    const prior = process.env[key];
+    try {
+      process.env[key] = '150000';
+      const configured = memorySetup({ provider: 'gateway', mode: 'managed', python: process.env.JOBBER_HINDSIGHT_PYTHON });
+      assert.equal(configured.maxCompletion, 150000);
+      const chosen = await findGatewayDefault(lists, configured);
+      const row = lists.get(target).inventory.models.find(row => row.id === chosen);
+      assert.equal(chosen, 'openai/' + configured.defaultModel);
+      assert.ok(row.maxOutput < configured.maxCompletion);
+    } finally {
+      if (prior === undefined) delete process.env[key];
+      else process.env[key] = prior;
+    }
   });
+
+for (const provider of ['requesty', 'requesty-eu']) {
+  test(provider + ' preserves published text, tool, schema and size limits', async () => {
+    const inventory = await discoverModels(provider, { scope: 'public' });
+    const independent = languageModels(inventory, 'deep')
+      .find(row => row.tools && row.structured === false && row.contextWindow > 0 && row.maxOutput > 0);
+    assert.ok(independent?.contextWindow > 0 && independent.maxOutput > 0);
+    assert.ok(!languageModels(inventory, 'main').includes(independent));
+    assert.ok(inventory.models.some(row => row.tools === false));
+    assert.ok(inventory.models.some(row => row.text === false));
+  });
+}
 
 // Separate opt-in public reads. Names, limits and prices come from live rows.
 // No owner key or private account should be available in this test shell.
@@ -109,7 +135,7 @@ for (const provider of ['gateway', 'openrouter']) {
     lists.invalidate(credential);
     assert.equal(lists.get(target), undefined);
     const { default: tool } = await import('../agent/tools/model_settings.ts');
-    const listing = modelListing(inventory);
+    const listing = modelListing(inventory, undefined, 'chat');
     const { type, value } = tool.toModelOutput(listing);
     assert.equal(type, 'json');
     assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 48_000);
@@ -131,6 +157,26 @@ for (const provider of ['gateway', 'openrouter']) {
     assert.match(lite.details, /\$0\.1 .*\$0\.4/);
     assert.ok(inventory.models.some(row => row.id === image));
     assert.equal(chat.some(row => row.id === image), false);
+    if (provider === 'gateway') {
+      const { modelCommand } = await import('../scripts/models.mjs');
+      const search = chat.find(row => row.structured === false).id;
+      const contains = result => result.models.some(row => row.id === search);
+      const request = role => tool.execute(tool.inputSchema.parse({ operation: 'list', provider, search, role }));
+      const command = ['list', '--provider', provider, '--search', search];
+      assert.equal(contains(await request()), false);
+      assert.equal(contains(await modelCommand([...command, '--role', 'deep'])), true);
+      assert.equal(contains(await request('deep')), true);
+      assert.equal(contains(await modelCommand(command)), false);
+      const prior = process.env.JOBBER_QUICK_MODEL;
+      try {
+        process.env.JOBBER_QUICK_MODEL = 'gpt-4.1';
+        assert.equal(contains(await request()), true);
+        assert.equal(contains(await modelCommand(command)), true);
+      } finally {
+        if (prior === undefined) delete process.env.JOBBER_QUICK_MODEL;
+        else process.env.JOBBER_QUICK_MODEL = prior;
+      }
+    }
     if (provider === 'openrouter')
       assert.ok(languageModels(inventory, 'memory').some(row => row.id === image));
   });

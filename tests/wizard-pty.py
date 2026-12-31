@@ -115,6 +115,17 @@ if sys.argv[1:] == ["models"]:
         assert "› ○ Claude Sonnet 5 (Eve default)".encode() in shown
         assert b"Enter a model ID" in shown and shown.count(b"Reading Anthropic") == 1
         assert b"Memory service" not in shown
+    # GPT-5.4 Pro supports chat tools without native schema on the direct
+    # OpenAI route. Exercise the real backup and the same model both ways.
+    browse = [(b"Model provider", find_provider(openai)), (b"OpenAI API key", b"local input\r"),
+              (b"Browse dated", down * 2 + mark), (b"Chat model", b"gpt-5.4-pro")]
+    _, broad = wizard(browse + [(b"No matching models.", down * 2 + mark),
+                                (b"All models", b"gpt-5.4-pro" + down),
+                                (b"GPT-5.4 Pro", b"\x1b")])
+    assert b"No structured output for quick review" in broad and broad.count(b"Reading OpenAI") == 1
+    _, chat = wizard(browse + [(b"GPT-5.4 Pro", down + mark), (b"Memory service", b"\x1b")],
+                     env=dict(os.environ, JOBBER_QUICK_MODEL="gpt-4.1"))
+    assert b"No structured output for quick review" not in chat and chat.count(b"Reading OpenAI") == 1
     sys.exit(0)
 
 if sys.argv[1:] == ["first"]:

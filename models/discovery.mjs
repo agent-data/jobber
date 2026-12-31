@@ -1,3 +1,4 @@
+import { quickSource, readModelSettings } from './settings.mjs';
 import { languageModels } from './eligibility.mjs';
 export { languageModels, modelLimit } from './eligibility.mjs';
 import catalog from './public-catalog.json' with { type: 'json' };
@@ -151,9 +152,18 @@ function model(route, row) {
     }
   } else if (method === 'ollama') {
     if (row.remote_host || row.remote_model) fields.cloud = true;
+  } else if (provider === 'requesty' || provider === 'requesty-eu') {
+    fields.text = row.supports_output_text;
+    fields.tools = row.supports_tool_calling;
+    fields.structured = row.supports_output_json_schema;
+    if (row.context_window > 0) fields.contextWindow = row.context_window;
+    if (row.max_output_tokens > 0) fields.maxOutput = row.max_output_tokens;
   } else if (method === 'fireworks') {
+    if (row.kind === 'EMBEDDING_MODEL') fields.text = false;
     fields.tools = row.supportsTools;
     fields.contextWindow = row.contextLength;
+  } else if (method === 'togetherai') {
+    if (['image', 'embedding', 'moderation', 'rerank', 'audio', 'transcribe', 'video'].includes(row.type)) fields.text = false;
   } else if (method === 'cohere') {
     fields.text = row.endpoints?.includes('chat');
     fields.contextWindow = row.context_length;
@@ -189,6 +199,7 @@ function catalogURL(route) {
   // alongside the compatible /v1 endpoint. See docs/model-controls.md.
   const path = url.pathname.replace(/\/$/, '');
   switch (route.catalog) {
+    case 'perplexity': url.pathname = '/v1/models'; break;
     case 'ollama': url.pathname = path.replace(/\/v1$/, '') + '/api/tags'; break;
     case 'cohere': url.pathname = '/v1/models'; url.searchParams.set('page_size', '1000'); break;
     case 'fireworks': url.pathname = '/v1/accounts/fireworks/models'; url.searchParams.set('pageSize', '200'); break;
@@ -264,6 +275,8 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
       if (!Array.isArray(rows)) throw malformed();
       if (result.request_context_availability?.http?.status === 'unavailable')
         throw new ModelDiscoveryError('Gateway reports no HTTP access. Check your team configuration, verification and credit.');
+      if (route.catalog === 'gateway' && result.catalog_status === 'partial')
+        throw new ModelDiscoveryError('Gateway returned an incomplete team catalog. Retry the list or enter an exact ID.');
       for (const row of rows) models.push(model(route, row));
       if (cursor == null || cursor === '') break;
       if (!safe(cursor) || cursors.has(cursor)) throw malformed();
@@ -288,17 +301,31 @@ export async function gatewayDefault(id, inventory, signal = AbortSignal.timeout
   return languageModels(inventory, 'memory', memory).find(row => slugs.has(row.id));
 }
 
-export function modelListing(inventory, search) {
+export function modelListing(inventory, search, role = 'main') {
   const query = search?.toLowerCase();
-  const models = languageModels(inventory).filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
+  const choices = role === 'all' ? inventory.models : languageModels(inventory, role);
+  const models = choices.filter(row => !query || `${row.id} ${row.name}`.toLowerCase().includes(query));
   const priced = models.some(row => row.input != null || row.output != null);
   return { ...inventory, models, ...(priced ? { pricing: 'Base USD per million tokens (input / output). Rates may vary.' } : {}), access: 'Listing only. Account access and inference are unverified.' };
 }
 
-export async function listModels(provider, search, signal) {
+export const listingRoles = ['main', 'deep', 'all'];
+
+function listingRole(role) {
+  if (!listingRoles.includes(role)) throw new Error('List models for main, deep or all.');
+  if (role !== 'main') return role;
+  let saved;
+  try { saved = readModelSettings(); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return quickSource(saved) === 'main' ? 'main' : 'chat';
+}
+
+export async function listModels(provider, search, signal, role = 'main') {
+  const effective = listingRole(role);
   try {
-    const inventory = await discoverModels(provider, { signal });
-    return modelListing(inventory, search);
+    const release = connections[provider]?.catalog === 'manual' && datedCatalog(provider);
+    const inventory = release || await discoverModels(provider, { signal });
+    return modelListing(inventory, search, effective);
   } catch (error) {
     if (!(error instanceof ModelDiscoveryError)) throw error;
     return { provider, status: 'unavailable', next: error.message };
