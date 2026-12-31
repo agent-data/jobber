@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { languageModels } from '../models/discovery.mjs';
-import catalog from '../models/public-catalog.json' with { type: 'json' };
+import { datedCatalog, languageModels, modelLimit } from '../models/discovery.mjs';
 
 function listed(provider, id, role, memory) {
-  const models = catalog.providers[provider];
-  assert.ok(models.some(row => row.id === id), 'Check the released catalog for ' + id);
-  return languageModels({ provider, models }, role, memory).some(row => row.id === id);
+  const inventory = datedCatalog(provider);
+  assert.ok(inventory.models.some(row => row.id === id), 'Check the released catalog for ' + id);
+  return languageModels(inventory, role, memory).some(row => row.id === id);
 }
 
 test('a direct model with tools but no schema is an ordinary main choice only with independent quick review', () => {
@@ -36,4 +35,22 @@ test('memory compares output room on clients that send the retain budget without
   assert.equal(listed('google', id, 'chat'), true);
   // Hindsight's OpenAI-compatible client caps the gpt-4.1 family at 32000.
   assert.equal(listed('openai', 'gpt-4.1', 'memory', { client: 'openai', maxCompletion: 64000 }), true);
+});
+
+test('MiniMax stays selectable when the SDK can encode the decision as a JSON tool', () => {
+  const inventory = datedCatalog('minimax');
+  const row = inventory.models.find(item => item.id === 'MiniMax-M4');
+  assert.equal(row.tools, true);
+  assert.equal(row.structured, false);
+  assert.ok(languageModels(inventory, 'main').includes(row));
+  assert.ok(languageModels(inventory, 'quick').includes(row));
+  // The managed client uses a separate OpenAI-compatible route.
+  assert.match(modelLimit('minimax', row, 'memory'), /structured output for memory/);
+});
+
+test('a LiteLLM schema in the prompt changes only memory eligibility', () => {
+  const id = 'north-mini-code-1-0';
+  assert.equal(listed('cohere', id, 'memory'), false);
+  assert.equal(listed('cohere', id, 'memory', { structuredOutputInPrompt: true }), true);
+  assert.equal(listed('cohere', id, 'main'), false);
 });
