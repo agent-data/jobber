@@ -185,6 +185,12 @@ const routes = {
 
 };
 
+// The setup editor saves these as paths. The removal preview must
+// protect the same references even if they belong only to memory.
+export function connectionPath(name) {
+  return name === vertexAccount || /(?:^|_)CLOUDSDK_CONFIG$|_(?:FILE|DIRECTORY|DIR|CREDENTIALS|PATH)$/.test(name);
+}
+
 // Hindsight has its own Vertex selectors. Keep any further references
 // private to memory so changing chat cannot retarget an existing service.
 export function memoryField(name) {

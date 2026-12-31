@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { savedDestinations } from '../notifications/destination.mjs';
+import { connections, connectionPath } from '../models/connections.mjs';
 import { checkPrivate } from '../models/private-files.mjs';
 import { app, administration, evidence, tools, generatedFiles, identity, inspect,
   linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve, writer, reserveWriter } from './generated-files.mjs';
@@ -135,11 +136,13 @@ export class UninstallInputIssue extends Error {}
 
 // See docs/storage.md#uninstall-preview. Only resolve known roots. A link
 // outside a removal tree can put the owner's actual files inside that tree.
-function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
+function sharedStorage({ saved, savedEnvironment, launchShell, standard, values, runtime }) {
   const user = homedir();
   const defaultGrant = join(user, '.hindsight/chatgpt');
   const paths = new Set(['.codex', '.claude', '.claude.json', '.agents/skills', '.config',
-    '.cache/huggingface', '.openclaw', '.hermes'].map(path => join(user, path)));
+    '.cache/huggingface', '.openclaw', '.hermes', '.aws', '.aws/config', '.aws/credentials', '.aws/login/cache',
+    '.azure', '.config/gcloud/application_default_credentials.json', '.hindsight/models', '.hindsight/xai_oauth.json'
+  ].map(path => join(user, path)));
   paths.add(defaultGrant);
   const grant = value => {
     // Hindsight 1.3.1 strips whitespace before Path.expanduser(). The
@@ -154,11 +157,15 @@ function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
   const selectedGrant = grant(process.env.HINDSIGHT_API_LLM_CHATGPT_HOME);
   const savedGrant = grant(savedEnvironment.HINDSIGHT_API_LLM_CHATGPT_HOME);
   paths.add(selectedGrant).add(savedGrant);
-  for (const env of [process.env, savedEnvironment]) {
-    for (const key of ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME',
-      'OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'HERMES_HOME', 'HF_HOME', 'HF_TOKEN_PATH'])
-      if (env[key]) paths.add(env[key]);
-  }
+  const references = new Set(['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME',
+    'OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'HERMES_HOME', 'HF_HOME', 'HF_TOKEN_PATH',
+    'HINDSIGHT_API_LLM_CODEX_HOME', 'HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH', 'HINDSIGHT_API_LLM_CLAUDE_CODE_SETTINGS']);
+  for (const { fields, memoryFields } of Object.values(connections))
+    for (const name of [...fields, ...memoryFields]) if (connectionPath(name)) references.add(name);
+  // A saved cloud grant can mask a different shell path before uninstall
+  // starts. Keep both locations without reading credentials or model files.
+  for (const env of [launchShell, savedEnvironment])
+    for (const key of references) if (env[key]) paths.add(env[key]);
   for (const { assistant } of saved.connections ?? []) {
     if (!assistant?.profile) continue;
     paths.add(assistant.profile);
@@ -186,12 +193,14 @@ function sharedStorage({ saved, savedEnvironment, standard, values, runtime }) {
   }
 
   const roots = new Set();
-  for (const path of paths) {
-    const absolute = isAbsolute(path) ? path : home + sep + path;
-    if (path.startsWith('~/')) roots.add(join(user, path.slice(2)));
+  function addRoot(absolute) {
     roots.add(resolve(absolute));
     try { roots.add(realpathSync.native(absolute)); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  for (const path of paths) {
+    if (path.startsWith('~/')) addRoot(user + path.slice(1));
+    addRoot(isAbsolute(path) ? path : home + sep + path);
   }
   return {
     protects(path) {
@@ -361,7 +370,7 @@ export async function removalPlan({ full, checkSignIn = full }, reservation) {
   const { copy, command } = selectedInstallation();
   const runtime = runtimeRecord();
   const { stop, login, pendingLinq } = await serviceReview(runtime);
-  const { readSettingsFile, previewSettings, defaults, savedEnvironment } = await import('./settings.mjs');
+  const { readSettingsFile, previewSettings, defaults, savedEnvironment, launchShell } = await import('./settings.mjs');
   const saved = readSettingsFile();
   const { values } = previewSettings(saved);
   const standard = defaults();
@@ -371,7 +380,7 @@ export async function removalPlan({ full, checkSignIn = full }, reservation) {
     if (matchingLauncher(command)) remove.push({ path: launcher, label: 'Jobber command' });
     else keep.push({ path: launcher, label: 'Changed or unverified command' });
   }
-  const { protects, grantConflict } = sharedStorage({ saved, savedEnvironment, standard, values, runtime });
+  const { protects, grantConflict } = sharedStorage({ saved, savedEnvironment, launchShell, standard, values, runtime });
   reviewApplication({ copy, full, values, runtime, data, keep, remove, reservation, protects });
   reviewPrivateFiles({ full, standard, values, runtime, data, keep, remove, protects });
   for (const item of [...remove]) {

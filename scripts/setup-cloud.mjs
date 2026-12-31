@@ -1,6 +1,6 @@
 import { text } from '@clack/prompts';
 import { resolve } from 'node:path';
-import { memoryField } from '../models/connections.mjs';
+import { connectionPath, memoryField } from '../models/connections.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { separateCloud } from './managed-memory.mjs';
 import { ask, approve, output, say } from './setup-prompts.mjs';
@@ -30,7 +30,7 @@ function references(route, read) {
   for (const name of route.fields) {
     const value = read(name);
     if (!value) continue;
-    fields[name] = name === 'CLOUDSDK_CONFIG' || /(_FILE|_DIRECTORY|_DIR|_CREDENTIALS)$/.test(name) ? resolve(value) : value;
+    fields[name] = connectionPath(name) ? resolve(value) : value;
   }
   return fields;
 }

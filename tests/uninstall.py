@@ -279,6 +279,52 @@ def prepare_events(owner, app):
     return default, extra
 
 
+def shared_model_paths(owner, launcher):
+    """Check path ownership through the real preview without opening any credentials."""
+    private = owner / ".jobber"
+    workspace = private / "workspace"
+    note = workspace / "notification-preferences.md"
+    original = note.read_bytes()
+    alias = owner / "shared folder"
+    if not alias.exists():
+        alias.symlink_to(workspace)
+    target = alias / note.name
+    saved = private / ".env"
+    before = saved.read_bytes()
+
+    def preview(**settings):
+        result = subprocess.check_output([launcher, "uninstall", "--full", "--dry-run"], cwd=owner,
+            env=dict(HOME=str(owner), PATH=os.environ["PATH"], EVE_TELEMETRY_DISABLED="1", **settings), text=True)
+        assert str(target) not in result and note.read_bytes() == original
+        return result.split("Delete permanently", 1)[1].split("── Keep", 1)
+
+    # An unrelated sibling must leave the normal removal decision intact.
+    delete, _ = preview(AWS_CONFIG_FILE=str(owner / "workspace.conf"))
+    assert str(workspace) in delete
+    for name in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_LOGIN_CACHE_DIRECTORY",
+                 "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR",
+                 "JOBBER_MEMORY_AWS_CONFIG_FILE", "JOBBER_MEMORY_AWS_SHARED_CREDENTIALS_FILE",
+                 "JOBBER_MEMORY_AWS_LOGIN_CACHE_DIRECTORY", "JOBBER_MEMORY_GOOGLE_APPLICATION_CREDENTIALS",
+                 "JOBBER_MEMORY_CLOUDSDK_CONFIG",
+                 "HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY", "ANTHROPIC_IDENTITY_TOKEN_FILE",
+                 "HINDSIGHT_API_LLAMACPP_MODEL_PATH", "HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH",
+                 "HINDSIGHT_API_LLM_CLAUDE_CODE_SETTINGS", "HINDSIGHT_API_LLM_CODEX_HOME"):
+        path = alias if name.endswith(("_DIR", "_DIRECTORY", "_CONFIG", "_HOME")) else target
+        delete, keep = preview(**{name: str(path)})
+        assert str(workspace) in keep and str(workspace) not in delete, name
+
+    # Neither a different saved path nor a higher-precedence value may
+    # hide the other location from the removal preview.
+    try:
+        for stored, shell in [(target, saved), (saved, target)]:
+            saved.write_bytes(before + f'\nGOOGLE_APPLICATION_CREDENTIALS="{stored}"\n'.encode())
+            delete, keep = preview(GOOGLE_APPLICATION_CREDENTIALS=str(shell))
+            assert str(workspace) in keep and str(workspace) not in delete
+    finally:
+        saved.write_bytes(before)
+    print("Provider references protected both saved and terminal paths in full previews.")
+
+
 def shared_paths(owner, launcher):
     """Review one real workspace under independent selections, then retain it through Full."""
     private = owner / ".jobber"
@@ -388,6 +434,7 @@ def check_full(owner, app, install, options, terminal, env=None):
         files.extend([original, additional])
         if not downloaded:
             check_unavailable_login(owner, launcher, terminal)
+            shared_model_paths(owner, launcher)
             note = shared_paths(owner, launcher)
             preference = home / "workspace/notification-preferences.md"
             files.remove(preference)
