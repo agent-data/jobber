@@ -228,7 +228,7 @@ An entered Hindsight API key carries its full service URL privately in the same 
 
 ### Installation size
 
-**On Apple silicon with local memory, plan for about 8 GB free.** In a macOS 15.5 test, the built app, Python environment, retrieval models and PostgreSQL binaries occupied about 3.1 GB together. A separate [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory) used about 2.3 GB. The estimate leaves room for runtimes, downloads and temporary files. Peak disk use during a clean install remains unmeasured. Allow extra space for search history, additional copies and any local language models.
+**On Apple silicon with local memory, plan for about 8 GB free.** On macOS 15.5, the built checkout with [model clients](provider-connections.md#installation-and-checks) occupied about 410 MB. Including the Python environment, retrieval models and PostgreSQL binaries brought the total to about 3.2 GB. A separate [uv cache](https://docs.astral.sh/uv/concepts/cache/#cache-directory) used about 2.3 GB. The estimate leaves room for runtimes, downloads and temporary files. Peak disk use during a clean install remains unmeasured. Allow extra space for search history, additional copies and any local language models.
 
 [Built-in memory generation](managed-memory.md#built-in-llamacpp) adds an optional CPU package and, if you approve the default download, roughly 3.46 GB for a separate GGUF file. Hindsight keeps this file and its server log in `~/.hindsight/models/` outside the Jobber home.
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 
@@ -284,4 +285,9 @@ test('saved Bedrock keys remain on their reviewed region and ignore later shell 
     console.log(output);
   `);
   assert.deepEqual(result, ['https://bedrock-runtime.us-east-1.amazonaws.com', true]);
+});
+
+test('the model guide lists the current choices, access methods and both role IDs', () => {
+  const guide = execFileSync(process.execPath, ['scripts/provider-guide.mjs'], { encoding: 'utf8' });
+  assert.equal(guide, readFileSync('docs/model-providers.md', 'utf8'));
 });

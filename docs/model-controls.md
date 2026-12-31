@@ -1,6 +1,12 @@
 # Choose Jobber’s model
 
-Use [guided setup](../README.md#get-started) to choose a connection and model. Sign in or list available models when prompted. You can also enter an exact model ID. Jobber uses the main choice for conversation, scheduled work and both reviews by default. Review the separate [memory model](managed-memory.md) before starting.
+Find your [provider and access method](model-providers.md), then open [setup](../README.md#get-started). Choose the connection first. Search for a model or enter its exact ID. Jobber uses this model for conversation, scheduled work and both job reviews by default.
+
+- With an [eligible ChatGPT plan](#connect-an-eligible-chatgpt-plan), sign in separately for chat and memory. For Anthropic, enter a workspace key once if both roles use the same account.
+- To use [Amazon Bedrock or Vertex AI](provider-connections.md#use-a-cloud-account-after-login) without a model API key, select your AWS profile or Google Cloud credentials. Cloud usage can still cost money.
+- For [local Ollama](#connect-an-existing-server), start the server and install a tool-capable local model first. Check whether it uses the cloud before sharing private data.
+
+Review the suggested [memory model](managed-memory.md#choosing-a-connection). If your connection only handles chat, choose another one for memory or connect a Hindsight service you run separately. An [agent-data key](../README.md#requirements) is still required for job search.
 
 Use the [installed command or its full path](terminal.md#return-from-any-folder) from any folder. The [npm commands](https://docs.npmjs.com/cli/v11/configuring-npm/folders/#more-information) below require the selected checkout, Node 24+, npm and the same `JOBBER_HOME`.
 
@@ -58,7 +64,7 @@ The saved choice is shared across Jobber. Running turns keep their selected mode
 
 Jobber resolves the override from the shell first, then the private home `.env`. [Eve 1.27 start](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/cli/run.ts#L246-L257) and dev can load project files later. [Node skips undefined environment values](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options). Jobber passes an explicit presence flag and pins the base URL for each supplied direct key because [Eve protects inherited keys](https://github.com/vercel/eve/blob/bd0675e1ea9dce68eddf63a6c2763963d7da9b9c/packages/eve/src/internal/development-environment.ts#L93-L117). Keep custom direct endpoints and keys together in one source. Project files cannot add a legacy quick selection. CLI reports describe the invoking environment. Restart after changing an environment setting.
 
-If a conversation cannot respond, use the terminal. Set `PROVIDER` to the [connection ID](provider-connections.md) you use, such as `chatgpt`, `groq`, `xai` or `gateway`. Choose your own search text, model ID and reasoning effort.
+If a conversation cannot respond, use the terminal. Set `PROVIDER` to the [chat connection ID](model-providers.md) you use, such as `chatgpt`, `groq`, `xai` or `gateway`. Choose your own search text, model ID and reasoning effort.
 
 ```sh
 npm run models -- show

@@ -82,7 +82,7 @@ Jobber gets postings through [agent-data](https://agent-data.dev/), so your assi
 
 | | What you’ll need |
 | --- | --- |
-| **Model access** | An eligible **ChatGPT subscription** or an API key for a provider such as OpenAI, Anthropic, Google Gemini, OpenRouter or Vercel AI Gateway. [Model options](docs/model-controls.md) |
+| **Model access** | An eligible **ChatGPT subscription** or an API key for a provider such as OpenAI, Anthropic, Google Gemini, OpenRouter or Vercel AI Gateway. You can also use local Ollama, an AWS profile for Bedrock or Google Cloud credentials for Vertex AI without a model API key. [Model options](docs/model-controls.md) |
 | **Job search** | A separate [agent-data API key](https://agent-data.motie.dev/settings/account#api-key) to search job boards and read postings. [agent-data pricing](https://agent-data.dev/pricing/) |
 | **Computer** | macOS, Linux or Windows (WSL2) with Bash, Git and curl. Plan for about 8 GB free with local memory on Apple silicon. Local memory retrieval runs on CPU by default. [System requirements](docs/storage.md#installation-size) |
 

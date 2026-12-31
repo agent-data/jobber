@@ -17,7 +17,9 @@ For an interruption, use the [printed command](../../../docs/storage.md#review-a
 | Jobber cannot verify the PostgreSQL bootstrap password | Preserve the instance. Check the selected home and [database recovery steps](../../../docs/storage.md#postgresql-password-and-recovery) privately. |
 | A database is running outside the runtime record | Inspect its instance path and process identity. Resolve ownership instead of adopting or killing an unrelated database. |
 | The recorded runtime is incomplete | Check `jobber status` privately. Use the normal stop command for recorded Jobber services before restarting. |
-| Credentials appear present but a request fails | Check the provider error category and credential source privately. Presence is not authentication. |
+| A model list is empty or unavailable | [Check the connection and role](../../../docs/model-controls.md#provider-discovery-and-exact-ids). For a [local server](../../../docs/model-controls.md#connect-an-existing-server), check its address and installed models, then refresh. |
+| A cloud account fails after login | Check the [saved profile, region or project and sign-in](../../../docs/provider-connections.md#use-a-cloud-account-after-login). Retry with the intended account. |
+| Credentials appear present but a request fails | Check the provider error and credential source privately. [Review the affected role](../../../docs/model-controls.md#check-a-model-or-repair-a-blocked-choice) before changing a shared key. |
 | A local Linq listener failed to start | After any software repair, [check ownership and restart](../../../docs/linq.md#start-stop-and-restart) with approval. Check sending separately. |
 | OpenCode can call Jobber but misses updates | Verify the [Events watch](opencode-notifications.md#subscribe-to-updates) in the intended session. Check reconnect time and prompt size. Ordinary MCP calls create no subscription. |
 | Linq replies work but updates are missing | Check the selected line and direct chat separately from the listener. Follow [first contact or repair](../../../docs/linq.md#choose-your-direct-chat). |
