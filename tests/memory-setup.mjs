@@ -1001,3 +1001,35 @@ test('installed cloud clients resolve the selected profile, ADC project, key and
     assert.ok(!JSON.stringify(changed).includes('work'));
   `], { env });
 });
+
+test('built-in generation uses the installed Hindsight default, CPU settings and explicit download choice', async () => {
+  const { home, run } = installation();
+  const args = ['setup', '--json', '--provider', main.provider, '--model', main.model, '--memory-provider', 'llamacpp'];
+  const { services, memory } = JSON.parse(run(args, { HINDSIGHT_API_LLAMACPP_MODEL_PATH: '' }).stdout);
+  assert.equal(memory.model, installedDefault('llamacpp'));
+  const { cachedFile, defaultRepo, defaultFile } = await import('../scripts/llamacpp.mjs');
+  const installed = execFileSync(python, ['-I', '-B', '-c',
+    'from hindsight_api.engine.providers import llamacpp_llm as ll; print(ll.DEFAULT_LLAMACPP_HF_REPO, ll.DEFAULT_LLAMACPP_HF_FILENAME, ll.MODELS_DIR / ll.DEFAULT_LLAMACPP_HF_FILENAME)'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, HF_HUB_OFFLINE: '1' } });
+  assert.equal(installed.trim(), [defaultRepo, defaultFile, cachedFile].join(' '));
+  assert.deepEqual(services.install, [], 'A custom environment belongs to the owner.');
+  if (!services.localLLM) assert.match(services.issue, /local-llm.*custom environments/);
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { execFileSync } from 'node:child_process';
+    import { checkManagedLaunch, generationEnvironment } from './scripts/managed-memory.mjs';
+    const h = { python: process.env.JOBBER_HINDSIGHT_PYTHON, provider: 'llamacpp', model: process.argv[1] };
+    assert.throws(() => checkManagedLaunch(h), /Choose a GGUF/);
+    process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH = '';
+    const env = generationEnvironment(h);
+    if (process.argv[2] === 'absent') assert.throws(() => checkManagedLaunch(h), /local-llm/);
+    else assert.equal(checkManagedLaunch(h), false);
+    execFileSync(h.python, ['-I', '-B', '-c',
+      'from hindsight_api.config import HindsightConfig; c=HindsightConfig.from_env(); assert c.llamacpp_gpu_layers==0 and c.llamacpp_model_path is None and c.skip_llm_verification'],
+      { env });
+    process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH = '~/missing.gguf';
+    assert.throws(() => checkManagedLaunch(h), /GGUF file not found/);
+  `, memory.model, services.packages['llama-cpp-python'] ? 'installed' : 'absent'],
+  { env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python } });
+  assert.equal(result.status, 0, result.stderr.toString());
+});

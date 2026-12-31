@@ -1,12 +1,13 @@
 import { choiceList } from './choice-list.mjs';
 import { editCloud } from './setup-cloud.mjs';
+import { editServer } from './setup-server.mjs';
 import { accountKey } from './setup-account.mjs';
 import { existsSync } from 'node:fs';
 import { readNotificationPreferences } from '../notifications/preferences.mjs';
 import { showModelReadiness } from './model-readiness.mjs';
 import { MultiLinePrompt } from '@clack/core';
 import { confirm, password, text } from '@clack/prompts';
-import { approve, approveDownloads, ask, cancel, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, section, showSoftware } from './setup-prompts.mjs';
+import { approve, approveDownloads, ask, cancel, channelCheck, choose, chooseExplicit, connectionSummary, output, pickFeatures, say, section, showSoftware } from './setup-prompts.mjs';
 import { credentialHelp, heartbeatGuidance, privateEntry } from './setup-guidance.mjs';
 import { languageModels, privateEndpoint } from '../models/discovery.mjs';
 import { quickSource } from '../models/settings.mjs';
@@ -22,12 +23,13 @@ import { linqCredential, linqInputs } from './linq-settings.mjs';
 import { prepareLinqSetup } from './linq-setup.mjs';
 import { setupBot } from './telegram-setup.mjs';
 import { telegramKeys } from './telegram-account.mjs';
-import { providers, providerKeys, memoryProviders, memoryField } from '../models/connections.mjs';
+import { providers, providerKeys, memoryProviders, memoryField, serverURL } from '../models/connections.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { canOpenTerminal } from './terminal.mjs';
 import { openTerminal, scheduleWarning } from './setup-start.mjs';
 import { finished, guideConnections, phoneHeading } from './setup-connections.mjs';
 import { memoryConnection, memoryModelLabel, memoryProvider, supportsManagedAddress } from './managed-memory.mjs';
+import { modelPath, cachedFile, defaultFile, defaultRepo, defaultBytes, fileIssue, ggufPath } from './llamacpp.mjs';
 import { servicePlan } from './setup-services.mjs';
 import { defaultNotificationPreferences, defaults, directKeyIssue, home, launchShell, hindsightAddressIssue, previewSettings, readSettingsFile, setupCandidate } from './settings.mjs';
 
@@ -99,11 +101,12 @@ async function showReview(review, { notificationPreferences: draft, channel, che
   showModelIssues(review.modelReadiness);
   const { memory, services } = review;
   say('Memory         ' + (services.managed
-    ? 'Local Hindsight (CPU) · ' + [memory.provider, memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
+    ? 'Local Hindsight (CPU) · ' + [memory.provider, services.builtin ? 'GGUF file' : memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
     : 'External Hindsight · ' + memory.origin));
-  if (services.managed && !services.hindsightInstalled && !memory.chatgpt)
+  if (services.builtin?.message) say(services.builtin.message);
+  if (services.managed && !services.hindsightInstalled && !memory.chatgpt && !services.builtin)
     say('               Setup will check memory access after installation and ask for any missing key.');
-  if (services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
+  if (!services.builtin && services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
   if (memory.missing?.length) say('Memory needs ' + memory.missing.join(', ') + '.');
   if (memory.chatgpt && !memory.chatgptRequired)
     say('Other configured providers may handle memory and charge separately.');
@@ -180,6 +183,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   say('');
   if (downloads.length) say('Software to install  ' + downloads.join(', '));
   if (services.issue) say(services.issue);
+  if (services.builtin?.message) say(services.builtin.message);
   if (services.torchBackend) say('Allow several GB for CPU memory. See technical details for estimates.');
   else if (downloads.length) for (const line of services.guidance) if (line.startsWith('The pg0 package alone')) say(line);
   if (Object.values(view.credentials).includes('entered')) say('Jobber saves keys in plaintext in your private .env.');
@@ -199,16 +203,20 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   say('Chat           ' + models.main.provider + ' / ' + models.main.model);
+  const chat = providers[models.main.provider];
+  if (chat?.optionalKey && chat.base) say('Chat server    ' + (URL.parse(serverURL(chat))?.origin ?? 'address needed'));
   say('Memory         ' + (services.managed
     ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memoryModelLabel(memory.model) : '')
-      : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memoryModelLabel(memory.model) : '')
+      : 'Local Hindsight (CPU) · ' + memory.provider + (services.builtin ? ' / GGUF file' : memory.model ? ' / ' + memoryModelLabel(memory.model) : '')
     : 'External Hindsight · ' + memory.origin));
   const target = memoryProviders[memory.route] ?? memoryProviders[memory.provider];
   if (services.managed && target) {
-    say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate key' :
+    if (target.optionalKey && target.base)
+      say('Memory server  ' + (URL.parse(serverURL(target, memory.credential))?.origin ?? 'address needed'));
+    say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate connection' :
       memory.provider === 'chatgpt' ? 'separate sign-in and plan permission' : target.access));
     if (target.instructions) say(target.instructions);
-    if (memory.provider !== 'gateway' && !memory.custom && memory.model) {
+    if (memory.provider !== 'gateway' && !services.builtin && !memory.custom && memory.model) {
       const creator = lists.matching(memory.route, memory.credential)?.models.find(row => row.id === memory.model)?.creator;
       if (creator) say('Memory creator ' + creator);
     }
@@ -227,7 +235,8 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
     if (view.login.selected) say('Login can resume paid work. Save the required connections privately. Login may lack terminal environment variables.');
   } else say(view.login.reason + ' ' + view.login.next);
   if (nextAction === 'install') {
-    say('After installation, choose the memory model and whether to start Jobber.');
+    say(services.builtin ? 'After installation, review your settings and choose whether to start Jobber.' :
+      'After installation, choose the memory model and whether to start Jobber.');
     return 'Install software';
   }
   if (nextAction === 'input' || nextAction === 'review') return 'Setup';
@@ -382,10 +391,17 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   let suggested = true;
   // Use the same confirmed connection for the catalog and the eventual
   // selection. Remote grants and optional server keys have separate owners.
-  async function prepareAccess(route, { memory } = {}) {
+  async function prepareAccess(route, { memory, edit } = {}) {
     if (route.cloud && !memory?.custom) {
       const previous = saved.hindsight?.mode === 'external' || independent ? undefined : memoryProviders[saved.hindsight?.provider];
       return editCloud(route, { inputs, key, memory, chat: providers[main?.provider], existing: previous, lists });
+    }
+    if (route.optionalKey && route.base) {
+      const chatUses = [main, saved.models?.deep, saved.models?.quick].some(choice => choice?.provider === route.id);
+      const shared = !memory && route.memory && saved.hindsight?.provider === route.memory &&
+        (process.env.JOBBER_HINDSIGHT_MODE ?? edits.memory ?? saved.hindsight.mode) === 'managed' &&
+        generationProvider() === route.memory && memoryConnection(route.memory).credential === route.key;
+      return editServer(route, { inputs, lists, memory, shared, chatUses, edit });
     }
     if (memory?.custom || route.optionalKey || privateEndpoint(route) || route.catalog === 'gateway') return;
     const credential = memory?.credential ?? route.key;
@@ -555,7 +571,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     // A single private input name can represent different accounts. Drop
     // only its unsaved value before inspecting or browsing the new route.
     const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
-    inputs.discard([dedicated]);
+    if (provider?.toLowerCase() !== 'llamacpp') inputs.discard([modelPath]);
+    if (draftProvider) inputs.discard([dedicated, 'HINDSIGHT_API_LLM_BASE_URL']);
     lists.invalidate(dedicated);
     draftProvider = provider;
     // Ask on selection, before Hindsight can inherit a direct shell key.
@@ -566,8 +583,46 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const { credential } = connection;
       if (target && !independent && (target.required.length || target.optionalKey))
         await prepareAccess(target, { memory: connection, lists });
-      if (credential && credential === target?.key && inputs.source(credential) === 'environment' &&
+      if (credential && !target?.optionalKey && credential === target?.key && inputs.source(credential) === 'environment' &&
           privateInput(credential)?.trim()) await key(credential);
+    }
+  }
+  async function chooseGGUF() {
+    for (;;) {
+      const cached = existsSync(cachedFile);
+      const previous = privateInput(modelPath);
+      const choice = await chooseExplicit('Built-in memory model', [
+        ['file', 'Use an existing GGUF file'],
+        ...(previous && previous !== cachedFile ? [['keep', 'Keep the configured GGUF file']] : []),
+        cached ? ['cache', 'Use cached ' + defaultFile] :
+          ['check', 'Check download size on Hugging Face for ' + defaultFile],
+        ['back', 'Back to memory settings'],
+      ]);
+      if (choice === 'back') return false;
+      if (choice === 'check') {
+        const bytes = await channelCheck('Checking the default GGUF size', signal => defaultBytes(signal).catch(() => undefined));
+        if (!bytes) {
+          say('Cannot confirm the current download size. Check your network, HF_ENDPOINT and HF_HUB_OFFLINE, then retry or use your own file.');
+          continue;
+        }
+        say('Hindsight will download ' + defaultFile + ' from ' + defaultRepo + ' on Hugging Face.');
+        say((bytes / 1e9).toFixed(2) + ' GB · ' + bytes + ' bytes · at first use for memory generation, possibly during background work.');
+        say('Hindsight stores it in ~/.hindsight/models and reuses it while present.');
+        if (!await ask(approve('Allow this first-use download?'))) continue;
+        inputs.stage({ [modelPath]: '' });
+        return true;
+      }
+      const value = choice === 'cache' ? cachedFile : choice === 'keep' ? previous :
+        await ask(password({ output, message: 'GGUF file path (masked). Use an absolute path or ~/…',
+          validate: path => path?.startsWith('/') || path?.startsWith('~/') ? undefined : 'Enter an absolute path or ~/…' }));
+      const path = ggufPath(value);
+      const issue = fileIssue(path);
+      if (issue) {
+        say(issue);
+        continue;
+      }
+      inputs.stage({ [modelPath]: path });
+      return true;
     }
   }
   const externalAddress = process.env.HINDSIGHT_API_URL && !supportsManagedAddress(URL.parse(process.env.HINDSIGHT_API_URL));
@@ -581,7 +636,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const label = target?.name ?? current;
     const candidate = { ...saved, hindsight: { ...saved.hindsight, mode: 'external' } };
     const plan = mode !== 'external' && !externalAddress &&
-      servicePlan({ ...previewSettings(candidate).values.hindsight, mode: 'managed' });
+      servicePlan({ ...previewSettings(candidate).values.hindsight, mode: 'managed', provider: current });
     const problem = externalAddress ? 'Change or unset HINDSIGHT_API_URL to run Hindsight locally.' : plan?.memoryIssue;
     const local = mode !== 'external' && !problem;
     const needsInstall = local && plan.install.length > 0;
@@ -598,8 +653,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (current) {
         const dedicated = connection.credential === 'HINDSIGHT_API_LLM_API_KEY';
         if (target?.instructions) say(target.instructions);
-        say('Local memory sends conversation details and job evidence to ' + label +
-          (dedicated ? ' using its own key.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
+        if (plan.builtin) {
+          if (plan.issue || plan.builtin.message) say(plan.issue ?? plan.builtin.message);
+        } else say('Local memory sends conversation details and job evidence to ' + label +
+          (dedicated ? ' using its own connection.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
         if (current === 'chatgpt' && needsInstall) say('Hindsight needs its own permission to use your ChatGPT plan.');
         if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
       }
@@ -611,12 +668,17 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       service = await ask(choiceList('Memory service', [
         ...(local ? [['managed', localLabel]] : []),
         ...(mode === 'managed' ? [] : [['external', 'Use an existing Hindsight service']]),
+        ...(plan?.builtin ? [['gguf', 'Change GGUF file or download choice']] : []),
         ...(current && changeable ? [['change', 'Change memory settings']] : []),
         ...(local ? [['details', 'View installation details']] : []),
         ...(local && initialSetup && current ? [['defer', 'Save and finish later']] : []),
       ], { output, focus: local ? initial : 'external' }));
       if (service !== 'details') break;
       for (const line of plan.guidance) say(line);
+    }
+    if (service === 'gguf') {
+      await chooseGGUF();
+      return memory(initialSetup);
     }
     if (service === 'external') {
       edits.memory = 'external';
@@ -640,6 +702,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     // An uncommitted suggestion follows chat. Saved and deliberate choices
     // stay independent, including after a later change to the chat account.
     if (current && (service === 'managed' || service === 'defer')) {
+      if (plan.builtin && plan.issue) {
+        if (plan.issue === plan.builtin.issue) await chooseGGUF();
+        else say(plan.issue);
+        return memory(initialSetup);
+      }
       edits.memory = 'managed';
       delete edits['memory-url'];
       resolveMemory = true;
@@ -647,10 +714,14 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     let provider = await ask(pickProvider({ memory: true, output, current }));
     if (provider === 'back') return memory(initialSetup);
-    edits.memory = 'managed';
-    delete edits['memory-url'];
     if (provider === 'other') provider = (await ask(text({ output, message: 'Exact Hindsight provider name',
       validate: value => value?.trim() ? undefined : 'Enter a provider name.' }))).trim();
+    if (provider.toLowerCase() === 'llamacpp') {
+      provider = 'llamacpp';
+      if (!await chooseGGUF()) return memory(initialSetup);
+    }
+    edits.memory = 'managed';
+    delete edits['memory-url'];
     suggested = false;
     resolveMemory = true;
     if (provider !== current) delete edits['memory-model'];
@@ -659,6 +730,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (initialSetup) return memory(true);
   }
   async function changeMemoryModel(view) {
+    if (view.services.builtin) return chooseGGUF();
     const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
     const shared = view.memory.route === main.provider && !view.memory.custom &&
       view.memory.credential === providerKeys[main.provider] && main.provider !== 'chatgpt';
@@ -713,6 +785,18 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     return credentials.collect(memory.credential);
   }
 
+  function resumeSavedDraft() {
+    prepared = true;
+    saved = readSettingsFile();
+    for (const name of Object.keys(edits)) delete edits[name];
+    Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
+  }
+  async function retryMemory(result) {
+    say(result.next);
+    say('Your chat settings are saved. Review installation again or choose another memory service.');
+    return await choose('Retry or change memory', [['review', 'Review memory settings'], ['pause', 'Finish later']]) === 'review';
+  }
+
   // Save before downloading. The shared writer preserves the absence of
   // an answer to later questions. See docs/managed-memory.md.
   async function initialMemory(change = false) {
@@ -722,7 +806,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     const inspect = () => review({ ...edits, memoryOnly: true });
     let view = await inspect();
     if (!view.checklistPending) return;
-    if (view.services.managed && (view.downloads.length || view.missing.includes('memory-provider')) && !choice) {
+    if (view.services.managed && (view.downloads.length || view.services.builtin?.issue || view.missing.includes('memory-provider')) && !choice) {
       choice = await memory(true);
       await bindMemoryDraft();
       view = await inspect();
@@ -744,16 +828,15 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
-      if (!['memory-ready', 'memory-model'].includes(result.status)) return unfinished(result);
-      prepared = true;
-      saved = readSettingsFile();
-      for (const name of Object.keys(edits)) delete edits[name];
-      Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
+      if (!['memory-ready', 'memory-model', 'memory-install-failed'].includes(result.status)) return unfinished(result);
+      resumeSavedDraft();
       view = result;
     }
     if (view.services.managed && (view.downloads.length || choice === 'defer')) {
       const pending = await saveMemory(choice === 'defer');
       if (pending) return pending;
+      if (view.status === 'memory-install-failed')
+        return await retryMemory(view) ? initialMemory(true) : paused('Memory setup paused.', 'incomplete');
     }
     if (!view.services.managed) {
       say('✓ Existing Hindsight service · Its operator manages memory generation.');
@@ -768,7 +851,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     }
     if (view.memory.model) {
       const installed = !configured && proposed === view.memory.model && view.memory.provider !== 'litellmrouter';
-      say('  Memory model   ' + memoryModelLabel(view.memory.model) + (installed ? ' (Hindsight default)' : ''));
+      if (view.services.builtin) say(view.services.builtin.message);
+      else say('  Memory model   ' + memoryModelLabel(view.memory.model) + (installed ? ' (Hindsight default)' : ''));
       say('Use Review or change settings to change the memory model.');
       if (!configured && !edits['memory-model']) edits['memory-model'] = view.memory.model;
     }
@@ -963,7 +1047,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       }
       if (action === 'keys') {
         const names = new Set([...Object.keys(view.credentials), ...view.destinations.flatMap(item => item.credentials), 'HINDSIGHT_API_KEY']);
-        const options = [...names].filter(name => !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
+        const options = [...names].filter(name => name !== modelPath && !name.startsWith('JOBBER_TELEGRAM_') && !linqCredential(name) &&
           !Object.values(providers).some(route => route.cloud &&
             (route.fields.includes(name) || route.memoryFields.includes(name) && name !== memoryField(route.key))) &&
           (inputs.source(name) !== 'environment' || Object.values(providerKeys).includes(name)
@@ -985,16 +1069,17 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.
-      if (result.status === 'memory-model' || (result.status === 'prepared' && view.nextAction === 'install')) {
-        prepared = true;
-        saved = readSettingsFile();
+      if (result.status === 'memory-install-failed' || result.status === 'memory-model' ||
+          (result.status === 'prepared' && view.nextAction === 'install')) {
+        resumeSavedDraft();
         botChecks.clear();
         lineChecks.clear();
-        for (const name of Object.keys(edits)) delete edits[name];
-        Object.assign(edits, { connectionSource: saved, channel: [], deferredPhones });
         preparedVisits = visiting;
         preparedApprovals = [...approvals].filter(([id]) => visiting.has(id));
-        afterInstall = result;
+        if (result.status === 'memory-install-failed') {
+          if (!await retryMemory(result)) return paused('Memory setup paused.', 'incomplete');
+          await memory();
+        } else afterInstall = result;
         continue;
       }
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');

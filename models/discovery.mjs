@@ -3,7 +3,7 @@ import { languageModels } from './eligibility.mjs';
 export { languageModels, modelLimit } from './eligibility.mjs';
 import catalog from './public-catalog.json' with { type: 'json' };
 import { privateInput, publicBase } from './direct-endpoints.mjs';
-import { connections, connectionURL, providers } from './connections.mjs';
+import { connections, serverURL, ollamaCloud, providers } from './connections.mjs';
 import { chatGptRecovery } from './chatgpt.mjs';
 
 import { ModelDiscoveryError, page, safe, malformed } from './discovery-request.mjs';
@@ -87,7 +87,18 @@ function model(route, row) {
       fields.effort = row.reasoning_options?.find(option => option.type === 'effort')?.values;
     }
   } else if (method === 'ollama') {
-    if (row.remote_host || row.remote_model) fields.cloud = true;
+    if (row.remote_host || row.remote_model || ollamaCloud(id)) {
+      fields.cloud = true;
+      fields.structured = false;
+    } else if (Array.isArray(row.capabilities) && row.capabilities.length) {
+      fields.text = row.capabilities.includes('completion');
+      fields.tools = row.capabilities.includes('tools');
+    }
+  } else if (provider === 'llama-server') {
+    fields.text = row.architecture?.output_modalities?.includes('text');
+  } else if (provider === 'ollama-cloud') {
+    fields.cloud = true;
+    fields.structured = false;
   } else if (provider === 'requesty' || provider === 'requesty-eu') {
     fields.text = row.supports_output_text;
     fields.tools = row.supports_tool_calling;
@@ -126,8 +137,8 @@ export function privateEndpoint(route) {
   return !url || Boolean(actual && !publicBase(id, actual) && actual.replace(/\/$/, '') !== url);
 }
 
-function catalogURL(route) {
-  const base = route.optionalKey ? connectionURL(route.id) : route.url;
+function catalogURL(route, credential) {
+  const base = route.optionalKey ? serverURL(route, credential) : route.url;
   const url = URL.parse(base);
   if (!url || !['https:', 'http:'].includes(url.protocol) || url.search || url.hash || url.username || url.password)
     throw new ModelDiscoveryError('Check the server address before listing models.');
@@ -199,7 +210,7 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
       throw error;
     }
   }
-  const url = catalogURL(route);
+  const url = catalogURL(route, credential);
   const headers = {};
   if (scope === 'account') {
     const name = credential ?? route.key;

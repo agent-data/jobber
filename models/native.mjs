@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { openAIEnvironment, privateInput } from './direct-endpoints.mjs';
 import { profileCredentials, azureToken } from './cloud.mjs';
-import { providers, providerNames, connectionURL, connectionIdentity } from './connections.mjs';
+import { providers, providerNames, connectionURL, connectionIdentity, ollamaCloud } from './connections.mjs';
 export * from './connections.mjs';
 
 // Node 24+ loads these synchronous package exports on first use. Keep
@@ -17,7 +17,7 @@ export function eveDefault(provider) {
 // Never allow an unrelated bearer key to win over a selected profile or
 // application-default credential. Both SDKs consult the environment for
 // omitted keys. The installed factories treat an explicit empty key as off.
-function clientOptions(route) {
+function clientOptions(route, id) {
   const apiKey = route.key && privateInput(route.key);
   function requiredKey() {
     if (!apiKey?.trim()) throw new Error('Set ' + route.key + ' for this connection.');
@@ -26,7 +26,8 @@ function clientOptions(route) {
   switch (route.auth) {
     case 'compatible':
       return { name: route.id, baseURL: connectionURL(route.id),
-        apiKey: route.optionalKey ? apiKey : requiredKey, includeUsage: true };
+        apiKey: route.optionalKey ? apiKey : requiredKey, includeUsage: true,
+        supportsStructuredOutputs: route.supportsStructuredOutputs && !(route.catalog === 'ollama' && ollamaCloud(id)) };
     case 'open-responses':
       return { name: route.id, url: connectionURL(route.id), apiKey };
     case 'profile':
@@ -58,12 +59,12 @@ function clientOptions(route) {
 // A provider keeps its own credential cache and renewal. Reuse one per
 // sign-in and protocol, never across a change of reference or location.
 const sessions = new Map();
-function providerClient(route, sdk) {
-  if (!route.cloud || route.key) return sdk[route.factory](clientOptions(route));
+function providerClient(route, sdk, id) {
+  if (!route.cloud || route.key) return sdk[route.factory](clientOptions(route, id));
   const identity = connectionIdentity(route.id);
   const current = sessions.get(route.id);
   if (identity === current?.identity) return current.client;
-  const client = sdk[route.factory](clientOptions(route));
+  const client = sdk[route.factory](clientOptions(route, id));
   sessions.set(route.id, { identity, client });
   return client;
 }
@@ -75,7 +76,7 @@ function languageModel(route, id) {
     const model = sdk[route.helper](id);
     return route.id === 'openai' ? directOpenAI(model) : model;
   }
-  const provider = providerClient(route, sdk);
+  const provider = providerClient(route, sdk, id);
   return provider[route.method ?? 'languageModel'](route.id === 'google' ? id.replace(/^models\//, '') : id);
 }
 

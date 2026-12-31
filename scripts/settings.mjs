@@ -30,7 +30,9 @@ export function inputSource(name, shell) {
 export const connectionFields = { AGENT_DATA_API_KEY: ['AGENT_DATA_BASE_URL'] };
 // One credential can feed several native protocols. Retain every field
 // that could redirect any of them, including the AWS-wide fallback.
-for (const { key, fields } of Object.values(providers)) {
+const serverBases = {};
+for (const { key, fields, optionalKey, base } of Object.values(providers)) {
+  if (optionalKey && base) serverBases[key] = base;
   if (key) connectionFields[key] = [...new Set([...(connectionFields[key] ?? []), ...fields])];
 }
 // Hindsight receives an API key only for its approved full service URL.
@@ -42,7 +44,9 @@ export function memoryKey(url) {
 }
 export function savedGenerationKey(provider, env) {
   const { credential = 'HINDSIGHT_API_LLM_API_KEY' } = memoryConnection(provider, name => env[name]);
-  return env[credential]?.trim() ? credential : undefined;
+  const target = memoryProviders[provider];
+  const server = target?.optionalKey && target.base && (env.HINDSIGHT_API_LLM_BASE_URL || env[target.base]);
+  return env[credential]?.trim() || server ? credential : undefined;
 }
 
 export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
@@ -55,6 +59,10 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
       delete process.env[name];
     }
   }
+  // Keep a saved GGUF choice through restart. Even an empty value is a
+  // deliberate request for Hindsight’s default rather than another file.
+  if (Object.hasOwn(saved, 'HINDSIGHT_API_LLAMACPP_MODEL_PATH'))
+    processKeys.delete('HINDSIGHT_API_LLAMACPP_MODEL_PATH');
   if (saved.HINDSIGHT_API_KEY?.trim()) {
     processKeys.delete('HINDSIGHT_API_KEY');
     processKeys.delete('HINDSIGHT_API_URL');
@@ -63,9 +71,13 @@ if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
       readSettingsFile().hindsight?.url ?? defaults().hindsight.url;
   }
   for (const [key, fields] of Object.entries(connectionFields)) {
-    // An explicit empty server key belongs to its saved address too.
-    if (!saved[key]?.trim() && !(saved[key] === '' && fields.some(field => saved[field]) &&
-        Object.values(providers).some(route => route.optionalKey && route.key === key))) continue;
+    // Keep keyless servers keyless on restart. For older files with
+    // only a base, an entire shell pair can still select another server.
+    if (!saved[key]?.trim()) {
+      const base = serverBases[key];
+      if (!base || !saved[base] || (saved[key] !== '' && fromShell(base))) continue;
+      delete process.env[key];
+    }
     processKeys.delete(key);
     for (const base of fields) {
       processKeys.delete(base);

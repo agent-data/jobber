@@ -56,6 +56,18 @@ test('the setup wizard handles provider choice, discovery, memory and connection
   assert.equal(existsSync(home), false);
 });
 
+test('server setup supports offline entry, retry, cancellation and a private keyless choice', t => {
+  const { env } = installation({ TERM: 'xterm-256color', NO_COLOR: '1' });
+  walkthrough(t, env, 'servers');
+});
+
+test('a chat-only server edit preserves the managed memory credential and address at relaunch', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env } = installation({ TERM: 'xterm-256color', NO_COLOR: '1', JOBBER_HINDSIGHT_PYTHON: python });
+  walkthrough(t, env, 'server-edit');
+});
+
 test('the client exercise rejects a user profile outside its disposable home', () => {
   const qa = mkdtempSync(join(tmpdir(), 'jobber-qa-'));
   const other = mkdtempSync(join(tmpdir(), 'jobber-external-'));
@@ -85,6 +97,13 @@ test('Claude access needs an explicit mark and deferral leaves the client alone'
   walkthrough(t, env, 'assistant-defer');
   assert.equal(existsSync(join(env.HOME, '.claude.json')), false);
   assert.equal(existsSync(join(env.HOME, '.claude', 'skills', 'jobber')), false);
+});
+
+test('a missing GGUF and unavailable size check let the owner return to the original chat connection', t => {
+  const { env, setup } = installation({ TERM: 'xterm-256color' });
+  const { services } = JSON.parse(setup('--json').stdout);
+  if (services.memoryIssue) return t.skip(services.memoryIssue);
+  walkthrough(t, env, 'memory-builtin');
 });
 
 test('a separate memory account offers terminal key consent before and after installation', t => {

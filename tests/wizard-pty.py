@@ -89,6 +89,45 @@ os.environ.update(NODE_USE_ENV_PROXY="1", HTTPS_PROXY="http://127.0.0.1:1",
 down = b"\x1b[B"
 up = b"\x1b[A"
 checked = "◼ ".encode()
+if sys.argv[1:] == ["servers"]:
+    # An exact ID is a local form input. No inference or inventory required.
+    root = Path(os.environ["JOBBER_HOME"])
+    custom = [(b"Model provider", find_provider(b"custom server")),
+              (b"Server address", b"http://127.0.0.1:1/private-path/v1\r"),
+              (b"Optional server key", b"local input\r"),
+              (b"List models on this server", down + mark),
+              (b"Exact model ID", b"gpt-oss:20b\r")]
+    _, shown = wizard(custom + [(b"Memory service", b"\x1b")])
+    assert b"Reading Custom" not in shown and not (root / ".env").exists()
+    stopped = [(b"Model provider", find_provider(b"Ollama (Local")),
+               (b"Server address", b"http://127.0.0.1:1/v1\r"),
+               (b"Optional server key", b"\r"),
+               (b"List models on this server", mark),
+               (b"Retry models", mark), (b"Retry models", down * 2 + mark),
+               (b"Server address", b"\x1b")]
+    # A different server must never see the existing key, and Back must
+    # restore the original destination for another visit to this provider.
+    shell = dict(os.environ, JOBBER_CUSTOM_BASE_URL="http://localhost:1234/v1", JOBBER_CUSTOM_API_KEY="local input")
+    _, shown = wizard(custom[:3] + [(b"Back to providers", up + mark),
+                                    (b"Model provider", find_provider(b"custom server")),
+                                    (b"Server address", b"\r"),
+                                    (b"Use the existing key", b"\x1b")], env=shell, step_timeout=4)
+    first, _, revisited = shown.rpartition(b"Model provider")
+    assert b"Use the existing key" not in first and b"localhost:1234" in revisited
+    _, shown = wizard(stopped)
+    assert shown.count(b"Could not reach http://127.0.0.1:1") == 2
+    assert b"ollama serve" in shown and b"No models found" not in shown
+    assert not (root / ".env").exists()
+    _, shown = wizard(custom + [(b"Save and finish later", up + mark),
+                                 (b"Approve these destinations", b"y")], exit_code=0)
+    assert b"Reading Custom" not in shown
+    saved = json.loads((root / "config.json").read_text())
+    assert saved["models"]["main"]["provider"] == "custom" and saved["hindsight"]["provider"] == "custom"
+    assert "private-path" not in str(saved) and "local input" not in str(saved)
+    server = (root / ".env").read_text()
+    assert "127.0.0.1:1/private-path/v1" in server and "local input" in server
+    sys.exit(0)
+
 if sys.argv[1:] == ["provider"]:
     for columns in ("60", "80"):
         _, shown = wizard([(b"Model provider", b"\r"), (b"Press Space", b"gro"),
@@ -777,6 +816,27 @@ if sys.argv[1:] == ["startup-unavailable"]:
     assert b"Jobber session " not in shown
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-builtin"]:
+    # Existing search and model controls. The real proxy refuses all public
+    # metadata lookups. Do not download a model or touch a provider account.
+    root = Path(os.environ["JOBBER_HOME"])
+    env = dict(os.environ, HOME=str(root.parent), NO_COLOR="1")
+    env.pop("JOBBER_HINDSIGHT_PYTHON", None)
+    select_builtin = [*direct, (b"Memory service", down * 2 + mark),
+                      (b"Provider for memory generation", find_provider(b"llama.cpp (built into Hindsight)"))]
+    _, shown = wizard([*select_builtin, (b"Built-in memory model", mark),
+                       (b"GGUF file path", b"/private-path/missing.gguf\r"),
+                       ((b"GGUF file not found", b"Back to memory settings"), down + mark),
+                       ((b"Cannot confirm the current download size", b"Back to memory settings"), up + mark),
+                       (b"Memory service", up + mark)], env=env, exit_code=0, step_timeout=20)
+    assert b"google_gemma-4-E2B-it-Q4_K_M.gguf" in shown
+    assert b"Downloading" not in shown
+    saved = json.loads((root / "config.json").read_text())
+    assert saved["models"]["main"]["model"] == "gpt-4.1"
+    assert saved["hindsight"]["provider"] == "openai"
+    assert "LLAMACPP" not in (root / ".env").read_text()
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-back"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()
@@ -955,6 +1015,37 @@ if sys.argv[1:] == ["memory-consent"]:
     _, result = wizard(choose + [(b"Approve these destinations", b"y")], env=env, exit_code=0)
     assert b"Settings saved" in result and b"agent-data API key" not in result
     assert (root / "config.json").exists() and (root / ".env").exists()
+    sys.exit(0)
+
+if sys.argv[1:] == ["server-edit"]:
+    # Start from actual setup with one shared Ollama connection. The
+    # refusal proxy above keeps the agent-data check on loopback.
+    root = Path(os.environ["JOBBER_HOME"])
+    root.mkdir(mode=0o700)
+    file = root / ".env"
+    file.write_text('OLLAMA_BASE_URL=http://127.0.0.1:11111/private-path/v1\nOLLAMA_API_KEY="local input"\n')
+    file.chmod(0o600)
+    subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--provider", "ollama", "--model", "gpt-oss:20b"])
+    _, result = wizard([*search_key, skip, change, (b"Change provider or model", b"\r"),
+                        (b"Model provider", find_provider(b"Ollama (Local")),
+                        (b"Server address", b"http://127.0.0.1:11434/v1\r"),
+                        (b"Optional server key", b"\r"),
+                        (b"Change chat only", mark), (b"List models on this server", down + mark),
+                        (b"Exact model ID", b"gpt-oss:20b\r"), later,
+                        (b"Approve these destinations", b"y")], exit_code=0, step_timeout=30)
+    assert b"Settings saved" in result and b"Reading Ollama" not in result
+    assert b"Chat server    http://127.0.0.1:11434" in result and b"Memory server  http://127.0.0.1:11111" in result
+    subprocess.check_call(["node", "--input-type=module", "-e", """
+        import { eveEnvironment, settings } from './scripts/settings.mjs';
+        import { generationEnvironment } from './scripts/managed-memory.mjs';
+        import assert from 'node:assert/strict';
+        const chat = eveEnvironment();
+        const memory = generationEnvironment(settings().values.hindsight);
+        assert.equal(chat.OLLAMA_BASE_URL, 'http://127.0.0.1:11434/v1');
+        assert.ok(!chat.OLLAMA_API_KEY);
+        assert.equal(memory.HINDSIGHT_API_LLM_BASE_URL, 'http://127.0.0.1:11111/private-path/v1');
+        assert.ok(memory.HINDSIGHT_API_LLM_API_KEY === 'local input');
+    """])
     sys.exit(0)
 
 if sys.argv[1:] == ["memory-manual"]:

@@ -5,10 +5,13 @@ import { existsSync, lstatSync } from 'node:fs';
 import { machine } from 'node:os';
 import { dirname, join } from 'node:path';
 import { processIdentity } from './process-identity.mjs';
+import { builtInModel } from './llamacpp.mjs';
 import { defaults, home } from './settings.mjs';
 import { platformEnvironment, uvExecutable } from './service-environment.mjs';
 
 const versions = { 'hindsight-api': '1.3.1', 'pg0-embedded': '0.18.1' };
+const localLLM = 'hindsight-api-slim[local-llm]==' + versions['hindsight-api'];
+const cpuWheels = 'https://abetlen.github.io/llama-cpp-python/whl/cpu/llama-cpp-python/';
 // Keep consent independent of the display text in services.install. Symbol
 // keys stay out of the public JSON. https://tc39.es/ecma262/#sec-serializejsonobject
 const requirements = Symbol('service requirements');
@@ -32,7 +35,24 @@ for name in sys.argv[1:]:
     packages[name] = dist.version
     if name == "pg0-embedded":
         binary = str(dist.locate_file("pg0/bin/pg0"))
-print(json.dumps(dict(python=sys.version.split()[0], pythonArchitecture=platform.machine(), packages=packages, binary=binary)))
+info = dict(python=sys.version.split()[0], pythonArchitecture=platform.machine(), packages=packages, binary=binary)
+# uv pip check does not check extras. Read their active requirements without
+# importing llama_cpp, loading native code or touching the model.
+if "llama-cpp-python" in packages:
+    from packaging.requirements import Requirement
+    from importlib.util import find_spec
+    def ready(name, extra):
+        for raw in distribution(name).requires or []:
+            req = Requirement(raw)
+            if req.marker and req.marker.evaluate({"extra": extra}) and not req.marker.evaluate({"extra": ""}):
+                if distribution(req.name).version not in req.specifier:
+                    return False
+        return True
+    try:
+        info["localLLM"] = find_spec("llama_cpp") is not None and ready("hindsight-api-slim", "local-llm") and ready("llama-cpp-python", "server")
+    except PackageNotFoundError:
+        info["localLLM"] = False
+print(json.dumps(info))
 `;
 
 function read(file, args, env = platformEnvironment()) {
@@ -73,6 +93,9 @@ function installationGuidance(hindsight, plan) {
     }[host];
     if (wheel) lines.push('The pg0 package alone on PyPI is ' + wheel + '.');
   }
+  if (plan.builtin?.message) lines.push(plan.builtin.message);
+  if (plan[requirements].pins.includes(localLLM))
+    lines.push('Built-in memory generation adds the llama.cpp CPU wheel and server dependencies. No generation model downloads during installation.');
   if (plan.install.length)
     lines.push('Download traffic and peak disk use are unknown. Cached files can reduce downloads. See docs/storage.md#installation-size.');
   if (plan.managed && !plan.memoryIssue) {
@@ -120,6 +143,7 @@ function wheelIssue(plan) {
 // packages or fetching Python. https://docs.astral.sh/uv/pip/inspection/
 export function servicePlan(hindsight) {
   const managed = hindsight.mode === 'managed';
+  const builtin = managed && hindsight.provider?.toLowerCase() === 'llamacpp';
   const binary = process.env.PG0_EXECUTABLE;
   const requested = [...(managed ? ['hindsight-api'] : []), ...(managed || !binary ? ['pg0-embedded'] : [])];
   const work = { uv: false, python: false, environment: false, pins: [] };
@@ -137,7 +161,7 @@ export function servicePlan(hindsight) {
     const python = hindsight.python;
     const custom = python !== defaults().hindsight.python;
     if (existsSync(python)) {
-      const metadata = read(python, ['-I', '-B', '-c', probe, ...Object.keys(versions)]);
+      const metadata = read(python, ['-I', '-B', '-c', probe, ...Object.keys(versions), ...(builtin ? ['llama-cpp-python'] : [])]);
       if (!metadata) plan.issue ??= 'Check the selected Python executable in JOBBER_HINDSIGHT_PYTHON.';
       else Object.assign(plan, JSON.parse(metadata));
       if (plan.uv && read(uv, [...offline, 'pip', 'check', '--python', python]) === undefined)
@@ -157,6 +181,13 @@ export function servicePlan(hindsight) {
       const pin = name + '==' + versions[name];
       if (custom || plan.packages[name]) plan.issue ??= `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
       else work.pins.push(pin);
+    }
+    if (builtin && !plan.localLLM) {
+      if (custom) plan.issue ??= 'Your selected Python needs ' + localLLM + ' with llama-cpp-python[server]. Install it there yourself or choose another memory provider. Jobber leaves custom environments unchanged.';
+      else {
+        work.pins.push(localLLM);
+        if (!plan.packages['llama-cpp-python']) work.pins.push('llama-cpp-python==0.3.38');
+      }
     }
     if (work.pins.includes('hindsight-api==' + versions['hindsight-api'])) {
       plan.torchBackend = 'cpu';
@@ -191,7 +222,12 @@ export function servicePlan(hindsight) {
     if (plan.basePython) plan.reuse.push('Python 3.12 (' + plan.pythonArchitecture + ')');
     if (plan.python) plan.reuse.push('Python ' + plan.python);
     if (managed && plan.hindsightInstalled) plan.reuse.push('Hindsight ' + plan.packages['hindsight-api']);
+    if (plan.localLLM) plan.reuse.push('llama-cpp-python ' + plan.packages['llama-cpp-python']);
     if (plan.pg0) plan.reuse.push(plan.pg0);
+  }
+  if (builtin) {
+    plan.builtin = builtInModel();
+    plan.issue ??= plan.builtin.issue;
   }
   plan.guidance = installationGuidance(hindsight, plan);
   return plan;
@@ -226,9 +262,11 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
     // uv can include entire registry URLs and transport errors. Keep its
     // diagnostics off the screen and describe the observed cause instead.
     const result = spawnSync(uvExecutable(), interactive ? ['--quiet', ...args] : args,
-      { env, encoding: 'utf8', stdio: interactive ? ['ignore', 'ignore', 'pipe'] : 'ignore' });
+      { env, encoding: 'utf8', stdio: interactive || plan.builtin ? ['ignore', 'ignore', 'pipe'] : 'ignore' });
     if (result.status !== 0) {
       const detail = /connection refused/i.test(result.stderr) ? 'Connection refused. Check your network and proxy settings.'
+        : /llama[-_]cpp[-_]python/i.test(result.stderr) && /no compatible wheels|no wheels|matching wheels|compatible wheel/i.test(result.stderr)
+          ? 'No compatible llama.cpp CPU wheel was resolved. Check platform support and access to the wheel index, or select another memory provider.'
         : /no solution found/i.test(result.stderr) ? 'uv could not resolve the required packages. Check platform and package availability.'
         : 'Check platform compatibility, network and disk space.';
       throw new Error(message + ' failed (' + (result.error?.code ?? result.signal ?? result.status) + '). ' +
@@ -254,7 +292,10 @@ export function prepareEnvironment(hindsight, plan, completed, { interactive = f
   const packages = plan[requirements].pins;
   if (packages.length) {
     const backend = plan.torchBackend ? ['--torch-backend=cpu', '--only-binary', 'torch', '--only-binary', 'torchvision'] : [];
-    run(['--no-python-downloads', 'pip', 'install', '--python', python, '--only-binary', 'pg0-embedded', ...backend, ...packages], 'Installing ' + packages.join(', '));
+    // Use the maintainer's CPU wheel listing only for this extra. Never
+    // turn a missing wheel into an unreviewed native build.
+    const cpu = packages.includes(localLLM) ? ['--only-binary', 'llama-cpp-python', '--find-links', cpuWheels] : [];
+    run(['--no-python-downloads', 'pip', 'install', '--python', python, '--only-binary', 'pg0-embedded', ...backend, ...cpu, ...packages], 'Installing ' + packages.join(', '));
     completed.push(...packages);
     console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
   }
