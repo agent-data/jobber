@@ -7,28 +7,41 @@ const require = createRequire(import.meta.url);
 const label = value => typeof value === 'string' && require('@ai-sdk/provider-utils').isValidHostnamePart(value);
 
 function failure(error, route) {
-  if (error instanceof ModelDiscoveryError) return error;
-  const status = error?.$metadata?.httpStatusCode ?? error?.response?.status;
+  const listed = error instanceof ModelDiscoveryError;
+  if (listed && ![401, 403].includes(error.status)) return error;
+  const status = listed ? error.status : error?.$metadata?.httpStatusCode ?? error?.response?.status;
+  // Keep page()'s redacted status and request ID. Never echo SDK text.
+  const guidance = message => new ModelDiscoveryError((listed ? error.message + ' ' : '') + message, false, status);
   const code = error?.name;
   // AWS exposes the sign-in action through its credential provider error.
   // Only show our own instructions. SDK details can contain private paths.
   if (route.auth === 'profile' && code === 'CredentialsProviderError') {
     if (/aws sso login/i.test(error.message))
       return new ModelDiscoveryError('The AWS SSO session is missing or expired. Run aws sso login --profile PROFILE for the configured SSO profile, then retry.');
+    if (/^Failed to load token from |^Your session has expired\. Please reauthenticate|^Unable to refresh credentials because of a change in your password|re-authenticate using .?aws login/i.test(error.message))
+      return new ModelDiscoveryError('Check the AWS login cache and profile. Run aws login --profile PROFILE for the login profile if needed, then retry.');
     if (/Could not resolve credentials using profile/.test(error.message))
       return new ModelDiscoveryError('AWS profile missing or incomplete. Check the profile and shared files with aws configure list-profiles, then retry.');
     return new ModelDiscoveryError('AWS could not load this profile. Check its credential source, role and sign-in, then retry.');
   }
-  if (route.auth === 'entra' && code === 'CredentialUnavailableError')
-    return new ModelDiscoveryError('Check Azure CLI availability, tenant and subscription. Renew your own sign-in with az login if needed, then retry.');
-  if (status === 403 && !['ExpiredTokenException', 'ExpiredToken'].includes(code))
-    return new ModelDiscoveryError('Permission denied for this model list. Check the account, location and listing permission. Inference requires separate permission.');
-  if (status === 401 || ['ExpiredTokenException', 'ExpiredToken'].includes(code))
-    return new ModelDiscoveryError('Credentials rejected or expired. Renew the selected sign-in or replace the key, then retry.');
-  if (route.auth === 'adc' && !status)
-    return new ModelDiscoveryError(input('GOOGLE_APPLICATION_CREDENTIALS')
-      ? 'Check the file selected by GOOGLE_APPLICATION_CREDENTIALS and renew its access, then retry.'
-      : 'Check Google Application Default Credentials. If needed, gcloud auth application-default login replaces the shared local sign-in.');
+  const expired = ['ExpiredTokenException', 'ExpiredToken'].includes(code);
+  if (status === 403 && !expired)
+    return guidance('Check the selected account, location and listing permission. Inference requires separate permission.');
+  if (route.auth === 'entra' && (status === 401 || code === 'CredentialUnavailableError'))
+    return guidance('Check Azure CLI availability, tenant and subscription. Renew your own sign-in with az login if needed, then retry.');
+  if (route.auth === 'adc') {
+    // A failed OAuth refresh can return HTTP 400 before any list request.
+    // https://developers.google.com/identity/protocols/oauth2#expiration
+    const oauth = error?.response?.data;
+    if (!status || status === 401 || oauth?.error === 'invalid_grant' || oauth?.error_subtype === 'invalid_rapt')
+      return guidance(input('GOOGLE_APPLICATION_CREDENTIALS')
+        ? 'Check the file selected by GOOGLE_APPLICATION_CREDENTIALS and renew its access, then retry.'
+        : 'Check Google Application Default Credentials. If needed, gcloud auth application-default login replaces the shared local sign-in.' +
+          (input('CLOUDSDK_CONFIG') ? ' Use the same CLOUDSDK_CONFIG directory.' : ''));
+  }
+  if (status === 401 || expired)
+    return guidance(route.key ? 'Check or replace the selected API key, then retry.'
+      : 'Check the selected AWS profile and renew its credential source, then retry.');
   return new ModelDiscoveryError('Cloud model list unavailable. Check the selected account, location and connection, then retry.',
     status >= 500 || status === 408 || ['TimeoutError', 'ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED'].includes(code));
 }

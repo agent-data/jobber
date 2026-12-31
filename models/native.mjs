@@ -49,7 +49,9 @@ function clientOptions(route, id) {
         location: privateInput('GOOGLE_VERTEX_LOCATION') };
     case 'entra':
       return { resourceName: privateInput('AZURE_RESOURCE_NAME'),
-        tokenProvider: azureToken('https://cognitiveservices.azure.com/.default') };
+        // The adapter builds /openai/v1/responses. Microsoft specifies
+        // this scope for that endpoint. See docs/provider-connections.md.
+        tokenProvider: azureToken('https://ai.azure.com/.default') };
     default:
       if (route.cloud === 'azure') return { resourceName: privateInput('AZURE_RESOURCE_NAME'), apiKey: requiredKey };
       return { apiKey, ...(route.base && { baseURL: connectionURL(route.id) }) };

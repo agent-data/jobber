@@ -70,7 +70,8 @@ test('the selected provider keeps its original cloud destination through dispatc
   const requests = inspect(`
     const seen = [];
     globalThis.fetch = async (url, init) => {
-      seen.push(new URL(url).origin);
+      const request = new URL(url);
+      seen.push(request.origin + (request.hostname.endsWith('.openai.azure.com') ? request.pathname : ''));
       throw new DOMException('Stop before dispatch.', 'AbortError');
     };
     const { nativeSelection } = await import('./models/native.mjs');
@@ -87,7 +88,7 @@ test('the selected provider keeps its original cloud destination through dispatc
     }).catch(error => { if (error.name !== 'AbortError') throw error; });
     console.log(JSON.stringify(seen));
   `);
-  assert.deepEqual(requests, ['https://bedrock-runtime.us-west-2.amazonaws.com', 'https://your-resource-name.openai.azure.com']);
+  assert.deepEqual(requests, ['https://bedrock-runtime.us-west-2.amazonaws.com', 'https://your-resource-name.openai.azure.com/openai/v1/responses']);
 });
 
 test('managed memory scopes profile and ADC references to the selected service and honors independent settings', () => {
@@ -204,4 +205,41 @@ test('saving cloud references cannot silently displace a separate terminal memor
     assert.match(message, /memory/);
     assert.doesNotMatch(message, /local input|private-path/);
   }
+});
+
+test('Azure v1 inference and deployment listing request their own scopes before invoking the CLI', () => {
+  const scopes = inspect(`
+    import { createRequire } from 'node:module';
+    const { AzureCliCredential } = createRequire(import.meta.url)('@azure/identity');
+    const seen = [];
+    AzureCliCredential.prototype.getToken = async scope => {
+      seen.push(...[scope].flat());
+      throw new DOMException('Stop before the CLI.', 'AbortError');
+    };
+    Object.assign(process.env, { AZURE_RESOURCE_NAME: 'your-resource-name',
+      AZURE_SUBSCRIPTION_ID: 'default', AZURE_RESOURCE_GROUP: 'myResourceGroup' });
+    const { nativeSelection } = await import('./models/native.mjs');
+    const { discoverModels } = await import('./models/discovery.mjs');
+    const { model } = nativeSelection({ provider: 'azure-entra', model: 'o3-mini' });
+    await model.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Check access.' }] }] })
+      .catch(error => { if (error.name !== 'AbortError') throw error; });
+    await discoverModels('azure-entra').catch(() => {});
+    console.log(JSON.stringify(seen));
+  `);
+  assert.deepEqual(scopes, ['https://ai.azure.com/.default', 'https://management.azure.com/.default']);
+});
+
+test('a missing AWS console login grant has its own recovery and redacts paths and identity', () => {
+  // The AWS login credential provider's documented profile with no cache.
+  const message = inspect(`
+    const config = join(home, 'config');
+    writeFileSync(config, '[default]\\nlogin_session = arn:aws:iam::0123456789012:user/username\\n');
+    Object.assign(process.env, { AWS_CONFIG_FILE: config, AWS_PROFILE: 'default', AWS_REGION: 'us-west-2',
+      AWS_LOGIN_CACHE_DIRECTORY: join(home, 'private-path'), AWS_EC2_METADATA_DISABLED: 'true' });
+    const { discoverModels } = await import('./models/discovery.mjs');
+    const error = await discoverModels('bedrock').catch(error => error.message);
+    console.log(JSON.stringify(error));
+  `);
+  assert.match(message, /aws login --profile/);
+  assert.doesNotMatch(message, /aws sso|private-path|arn:|username/);
 });

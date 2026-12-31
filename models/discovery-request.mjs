@@ -1,9 +1,10 @@
 // Only temporary unavailability permits an explicitly selected public backup.
 // Never surface response bodies, request headers or error causes in an Eve tool.
 export class ModelDiscoveryError extends Error {
-  constructor(message, temporary = false) {
+  constructor(message, temporary = false, status) {
     super(message);
     this.temporary = temporary;
+    if (status) this.status = status;
   }
 }
 
@@ -59,7 +60,7 @@ export async function page(url, headers, signal, provider) {
   const reason = listingFailure(provider, status, error, response.headers.get('retry-after'));
   const id = response.headers.get('request-id') ?? response.headers.get('x-request-id');
   const request = id && /^[\w.-]{1,128}$/.test(id) ? ', request ' + id : '';
-  throw new ModelDiscoveryError(reason + ' (HTTP ' + status + request + ')', status >= 500 || status === 408);
+  throw new ModelDiscoveryError(reason + ' (HTTP ' + status + request + ')', status >= 500 || status === 408, status);
 }
 
 export const safe = value => typeof value === 'string' && value.trim() && !/[\p{Cc}\p{Cf}]/u.test(value);
