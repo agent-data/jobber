@@ -67,7 +67,7 @@ When ready to configure the selected account, run `npx --no-install eve add` wit
 
 Installed Eve has **no add dry run**. `--skip-install` runs the item's setup flow; it is not a preview. `--skip-setup` skips setup but can still install dependencies. `--overwrite` replaces existing generated files. `--yes` accepts recommended setup choices, including choices in flows that provision resources. Noninteractive setup can exit 2 with a structured question or missing prerequisite and a continuation command; that is unfinished setup. Keep secrets in the documented environment/secret store, not command-line `--answer` values.
 
-Complete provider authentication, sender authorization, webhook registration and host dependencies using the selected integration's instructions. Generated files and an exit code of zero do not establish readiness to receive a message. Rebuild with `npm run build`, explicitly restart the built service, and exercise that channel's real conversation path before calling it live-qualified. [Local lifecycle commands](../README.md#background-updates) remain the normal start/connect/stop interface.
+Complete provider authentication, sender authorization, webhook registration and host dependencies using the selected integration's instructions. Generated files and an exit code of zero do not establish readiness to receive a message. Rebuild with `npm run build`, explicitly restart the built service, and exercise that channel's real conversation path before calling it live-qualified. [Local lifecycle commands](terminal.md#return-from-any-folder) remain the normal start/connect/stop interface.
 
 ## Registry examples and prerequisites
 
@@ -142,6 +142,6 @@ The current application uses one configured fixed scope for personal memory and 
 
 ## Preserve your project when updating
 
-Native integrations become user-owned project code. Preserve channel/connection/schedule files, `apps/web`, native model choices, package dependencies, the resolved package-manager lockfile, `package.json` registry mappings and private environment/provider files. Preserve Jobber home, workspace, Hindsight data and native Workflow state as described in the [local guide](../README.md). Keeping only `~/.jobber` is insufficient if your project lives elsewhere. Keep secrets out of Git; merge application updates with your nonsecret source changes instead of replacing the project with defaults.
+Native integrations become user-owned project code. Preserve channel/connection/schedule files, `apps/web`, native model choices, package dependencies, the resolved package-manager lockfile, `package.json` registry mappings and private environment/provider files. Preserve Jobber home, workspace, Hindsight data and native Workflow state as described in the [local guide](storage.md#paths-and-access). Keeping only `~/.jobber` is insufficient if your project lives elsewhere. Keep secrets out of Git; merge application updates with your nonsecret source changes instead of replacing the project with defaults.
 
 An older session can remain readable without supporting continuation across versions. See [Workflow worlds](https://eve.dev/docs/guides/deployment/workflow-worlds). Verify a channel through its own conversation, update, and restart behavior before relying on it.

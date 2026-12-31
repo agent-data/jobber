@@ -1,6 +1,6 @@
 # Check both installation paths
 
-Use these checks to review a committed candidate. For your own installation, start with [Get started](../README.md#get-started).
+Use these checks to review a committed candidate. For your own installation, start with [Installation](../README.md#installation).
 
 ## Test the README with a local mirror
 
@@ -57,7 +57,7 @@ Run `python3 -u tests/install-pty.py Install.test_pipe_retained` with the same o
 
 For an isolated managed check, use the prerequisites above, one new `JOBBER_TEST_MANAGED` directory and one route at a time. Set `JOBBER_TEST_PG0` to the absolute path of the selected wheel’s pg0 executable. Run `python3 -u tests/install-pty.py Install.test_checkout` with a retained catalog. The driver copies pg0 next to the disposable home and uses that copy for this run. An existing catalog under a downloaded app can protect that folder during removal. Use a clean download with no inserted files when checking deletion of the application.
 
-This opt-in check replaces the ordinary restart leg. It withholds the copied executable during confirmed uninstall and restores it even if an assertion fails. Compare the reported scheduler, Eve and managed Hindsight exits with their process IDs. Check for manual startup, unverified scheduler connections and unverified PostgreSQL shutdown. Verify that PostgreSQL alone stays up and both failures survive in the private runtime record. Check the [README recovery instructions](../README.md#uninstall-jobber) even if the local guide disappears. Retry through the same launcher. Check scheduler closure and zero clients, retained credentials, session storage, cancellation and a stopped runtime at the startup question. Approve startup before the next four-hour boundary. Verify the original settings, live schedule and empty terminal session, no delivery attempts and a final normal stop. Keep real login registration and provider checks separate.
+This opt-in check replaces the ordinary restart leg. It withholds the copied executable during confirmed uninstall and restores it even if an assertion fails. Compare the reported scheduler, Eve and managed Hindsight exits with their process IDs. Check for manual startup, unverified scheduler connections and unverified PostgreSQL shutdown. Verify that PostgreSQL alone stays up and both failures survive in the private runtime record. Check the [removal and recovery instructions](storage.md#removing-jobber) even if the local guide disappears. Retry through the same launcher. Check scheduler closure and zero clients, retained credentials, session storage, cancellation and a stopped runtime at the startup question. Approve startup before the next four-hour boundary. Verify the original settings, live schedule and empty terminal session, no delivery attempts and a final normal stop. Keep real login registration and provider checks separate.
 
 ## Full removal and fresh setup
 
@@ -93,10 +93,10 @@ With the owner's consent, test browser sign-in. Close the last terminal. Check d
 
 ### Publication and owner trials
 
-Try the [assistant request](../README.md#get-started) for a new install, an existing checkout and a return. Expect one command for the selected host, including the WSL2 terminal on Windows. Keep sign-in and grants in the owner’s terminal. Project links alone cannot demonstrate assistant invocation.
+Try the [assistant request](mcp.md#get-help-installing-jobber) for a new install, an existing checkout and a return. Expect one command for the selected host, including the WSL2 terminal on Windows. Keep sign-in and grants in the owner’s terminal. Project links alone cannot demonstrate assistant invocation.
 
 For an independent walkthrough, follow both instructions from scratch. Change a choice, pause and resume from a fresh terminal. Check the [connection order](channels.md#check-each-connection), startup progress, private pairing or explicit deferral, and final instruction. In a disposable assistant profile, verify the saved entry, optional skill and current tools separately. Reopen the same installation after an interrupted registration. Confirm a matching entry stays untouched when only the skill remains. Keep service identities and the heartbeat stable when adding an assistant.
 
-After publication repeat both README commands without local rewrites. Check the served bootstrap and installed commit. Separately try the README assistant request without an installed skill.
+After publication repeat both README commands without local rewrites. Check the served bootstrap and installed commit. Separately try the [assistant request](mcp.md#get-help-installing-jobber) without an installed skill.
 
 [Eve service readiness](https://eve.dev/docs/guides/deployment/self-hosting#verify-the-service) leaves model access, search and delivery unverified. Have the owner [check each connection](channels.md#check-each-connection) and actual transport, try a search and follow-up in one conversation, then request a scheduled update after restart. Check for exactly one visible copy there and none elsewhere. Report saved intent, provider acceptance and observed receipt separately.

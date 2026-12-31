@@ -1,11 +1,35 @@
-# Use Jobber through MCP or A2A
+<a name="connect-a-trusted-assistant"></a>
+
+# Connect your assistant
+
+Jobber supports Hermes, OpenClaw, Claude Code, Codex, OpenCode and other compatible MCP and A2A clients.
+
+## New installation
+
+Select your assistant during [setup](channels.md#choose-connections). For unlisted assistants, select **Other MCP app** or **A2A app**.
+
+## Already running Jobber?
+
+Run [`jobber setup` or your saved command](terminal.md#return-from-any-folder). To add an assistant, choose **No** at the live check, then **Review or change settings → Change connections**. To finish a saved connection, approve the live check and select the assistant.
+
+Selecting an assistant in setup grants no access by itself. Check the profile before you approve access. Only connect assistants you trust to read files and run commands under your account.
+
+## Try it
+
+Once connected, open a new conversation in your assistant and send this message.
+
+> I'd like to start looking for jobs with Jobber. Help me get started.
+
+Once Jobber replies, you can continue the conversation. To receive proactive updates, [set up and check a receiver](../skills/jobber-setup/references/notifications.md#assistant-receivers) separately.
+
+[Connection details and checks](#connection-details-and-checks) · [Back to Jobber](../README.md)
+
+## Connection details and checks
 
 Jobber exposes its complete agent to trusted local callers. Each conversation has its own history. All callers use the same personal memory, tools, models and schedule controls.
 
-## Connect a trusted assistant
-
-1. In [setup](channels.md#choose-connections), choose each app by name. Use **Other MCP app** for an unlisted MCP client. Helping with setup grants no access. Every holder of the shared credential [acts as the same owner](https://eve.dev/docs/channels/mcp#invocation-ownership). They can [inspect the running agent](https://eve.dev/docs/channels/eve), use your local files and commands and act on a known conversation in the same protocol, including approvals.
-2. To add a client while Jobber runs, choose **No** at the live check, then **Review or change settings → Change connections**. To finish a saved connection while Jobber runs, approve the live check and choose its name. If Jobber is stopped, choose **Review or change settings → Repair a saved connection or edit an account** and pick that connection before starting. Setup visits only apps you select during this run. This can contact your configured memory service. Look for the current address in [status](terminal.md#return-from-any-folder). Each host keeps its own registration.
+1. Each client keeps its own registration. Every holder of the shared credential [acts as the same owner](https://eve.dev/docs/channels/mcp#invocation-ownership). They can [inspect the running agent](https://eve.dev/docs/channels/eve), use your local files and commands and act on a known conversation in the same protocol, including approvals.
+2. If Jobber is stopped, choose **Review or change settings → Repair a saved connection or edit an account** and pick that connection before starting. Setup visits only apps you select during this run. This can contact your configured memory service. Look for the current address in [status](terminal.md#return-from-any-folder). [Adding an assistant alone](#setup-and-running-services) keeps Jobber running.
 3. Check the profile before you approve [OpenClaw or Hermes](#prepare-private-access), [Claude Code](#private-claude-registration), [Codex or OpenCode](#codex-and-opencode). Choose whether to install the Jobber skill. Other MCP and A2A apps get directions for their own protocol and need a private way to supply HTTP Basic as `jobber-local`. Protect the entire header like the generated password in [`JOBBER_HOME/connection.json`](storage.md#paths-and-access). Keep both out of chats, command arguments, logs and shared files. Choose **Finish later** if your client cannot handle the credential privately.
 4. Verify the connection in the selected host. A card or tool list verifies discovery only. Before submitting work, confirm the user wants the call and understands possible model and search charges.
 
@@ -16,7 +40,7 @@ Jobber exposes its complete agent to trusted local callers. Each conversation ha
 
 **If you already have a saved MCP choice**, check its name. Older choices and [structured selections](../skills/jobber-setup/references/local-setup.md#create-personal-configuration) such as `mcp:work` without a selected app open the **Which instructions would you like?** menu for manual directions. Use **Change connections** to add an app by name for guided registration. Check any existing registration first. **Other MCP app** opens only the generic MCP instructions.
 
-When setup reports **Jobber added**, the client has saved a registration. Check the optional skill separately. Open a new session in the intended app and send the [suggested first message](../README.md#start-a-conversation) when ready. The [server instructions](https://eve.dev/docs/channels/mcp#set-server-instructions) explain Jobber’s purpose and conversation tools even without the skill.
+When setup reports **Jobber added**, the client has saved a registration. Check the optional skill separately. Open a new session in the intended app and send the [suggested first message](#try-it) when ready. The [server instructions](https://eve.dev/docs/channels/mcp#set-server-instructions) explain Jobber’s purpose and conversation tools even without the skill.
 
 For manual registration or update delivery, follow the guides for [Claude Code](../skills/jobber-setup/references/claude-mcp.md), [Codex](../skills/jobber-setup/references/codex-mcp.md) or [OpenCode](../skills/jobber-setup/references/opencode-notifications.md). Use MCP for [OpenClaw](../skills/jobber-setup/references/openclaw.md) and [Hermes](../skills/jobber-setup/references/hermes-notifications.md) too. The [OpenClaw](https://github.com/openclaw/openclaw/blob/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/a2a/src/outbound.ts#L58-L96) and [Hermes](https://github.com/NousResearch/hermes-agent/blob/a6a705983d77be85fa50121eb5f7768f4f6c321d/plugins/platforms/a2a/tools.py#L49-L66) A2A clients reviewed use Bearer authentication. Other clients need verification of local access, Basic support and the selected protocol.
 
@@ -81,9 +105,15 @@ flowchart LR
 
 Eve 1.27.0 supplies start, get, update and cancel. The [maintained MCP patch](../patches/MCP.md) adds ordinary follow-ups and selected reads. Use update for pending answers.
 
+## Get help installing Jobber
+
+You can ask an assistant for the setup command without giving it access to Jobber or your accounts. Paste this request into your assistant.
+
+> Read the README at https://github.com/agent-data/jobber/tree/codex/apt584-preview and give me one command to install or resume Jobber on the computer I’ll keep running. Ask about my operating system and existing copy if needed. I’ll run it and enter secrets in my own terminal.
+
 ## Guidance ownership
 
-In a checkout, invoke `/jobber-setup` in Claude Code or `$jobber-setup` in Codex. The [Claude Code project directory](https://code.claude.com/docs/en/skills#choose-where-skills-load) and [Codex repository directory](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) link to [one handoff](../skills/jobber-setup/SKILL.md). Each client can list the [same description](https://agentskills.io/specification#frontmatter) without a personal install. A listing cannot guarantee automatic invocation. If your checkout [doesn’t preserve links](https://github.com/git/git/blob/v2.39.5/Documentation/config/core.txt#L221-L231) or you only have a URL, use the [README request](../README.md#get-started).
+In a checkout, invoke `/jobber-setup` in Claude Code or `$jobber-setup` in Codex. The [Claude Code project directory](https://code.claude.com/docs/en/skills#choose-where-skills-load) and [Codex repository directory](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) link to [one handoff](../skills/jobber-setup/SKILL.md). Each client can list the [same description](https://agentskills.io/specification#frontmatter) without a personal install. A listing cannot guarantee automatic invocation. If your checkout [doesn’t preserve links](https://github.com/git/git/blob/v2.39.5/Documentation/config/core.txt#L221-L231) or you only have a URL, use the [setup request](#get-help-installing-jobber).
 
 | Material | Responsibility |
 | --- | --- |
