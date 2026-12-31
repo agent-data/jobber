@@ -53,7 +53,7 @@ export function checklist(message, options, initialValues, output = process.stde
 // focus never authorizes a lookup. Filter changes discard a previous mark.
 // https://bomb.sh/docs/clack/packages/core/
 export function choiceList(message, choices, { input, output = process.stderr, signal,
-  focus, initial, confirm = () => 'Continue', filter, actions = [] } = {}) {
+  focus, initial, confirm = () => 'Continue', filter, actions = [], empty = 'No matching models.' } = {}) {
   let rows = choices;
   let query = '';
   let typing = false;
@@ -72,11 +72,15 @@ export function choiceList(message, choices, { input, output = process.stderr, s
         const prefix = (cursor === index && !typing ? '› ' : '  ') + mark + ' ';
         return wrapTextWithPrefix(output, row[1], '    ', prefix);
       };
+      const missing = empty + ' Edit your search or press Ctrl+U to clear.';
+      if (!active) return display.frame([...(display.announcing ? [] : [heading(message, output)]),
+        'Search   ' + query, wrapTextWithPrefix(output, missing, ''),
+        ...(this.state === 'error' ? [this.error] : [])].join('\n'));
       const hint = typing ? 'Space types a space   ↑/↓ Move into results'
-        : (filter ? 'Type to search   ' : '') + '↑/↓ Move   Space Select   Enter ' + confirm((selection ?? active)[0]);
+        : (filter ? 'Type to search\n' : '') + '↑/↓ Move   Space Select   Enter ' + confirm((selection ?? active)[0]);
       if (display.announcing) {
         const focus = (selection === active ? 'Selected   ' : 'Focus   ') + active[1];
-        return display.frame(this.state === 'error' ? this.error : typing ?
+        return display.frame(this.state === 'error' ? this.error : typing && !rows.length ? missing : typing ?
           'Search   ' + query + '   ' + rows.length + ' results. Space types a space. Use arrows to select.' :
           focus + '   Enter ' + confirm((selection ?? active)[0]));
       }
@@ -86,7 +90,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
         const title = draw(row, start + i);
         return initial && row[2] ? [title, wrapTextWithPrefix(output, row[2], '    ')] : [title];
       });
-      if (!rows.length) visible.push('  No matches. Try another search or enter a model ID.');
+      if (!rows.length) visible.push(wrapTextWithPrefix(output, missing, '  '));
       if (!initial && active[2]) visible.push(wrapTextWithPrefix(output, active[2], '    '));
       if (selection && selection !== active) visible.push('Selected   ' + selection[1]);
       return display.frame([heading(message, output), ...(query ? ['Search   ' + query + (typing ? '▏' : '')] : []), '',
@@ -98,6 +102,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
   prompt.on('key', (text, key) => {
     const size = rows.length + actions.length;
     if (key.name === 'down' || key.name === 'up') {
+      if (!size) return;
       const down = key.name === 'down';
       cursor = typing ? (down ? 0 : size - 1) : (cursor + (down ? 1 : -1) + size) % size;
       typing = false;

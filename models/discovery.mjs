@@ -1,6 +1,6 @@
 import catalog from './public-catalog.json' with { type: 'json' };
 import { privateInput, publicBase } from './direct-endpoints.mjs';
-import { providers } from './native.mjs';
+import { connections, connectionURL, providers } from './connections.mjs';
 import { chatGptRecovery } from './chatgpt.mjs';
 
 // Only temporary unavailability permits an explicitly selected public backup.
@@ -83,6 +83,7 @@ export function describe(row) {
   if (row.tools !== undefined) details.push(row.tools ? 'tools' : 'no tools listed');
   if (row.structured !== undefined) details.push(row.structured ? 'structured output' : 'no structured output listed');
   if (row.maxOutput) details.push(row.maxOutput + ' output tokens');
+  if (row.cloud) details.push('cloud model');
   if (row.unavailable) details.push('unavailable to this account');
   return { ...row, details: details.join(' · ') };
 }
@@ -94,6 +95,9 @@ const malformed = () => new ModelDiscoveryError('Incomplete model list. Retry th
 // A release snapshot never determines membership in a live list.
 const indexes = new Map();
 export function withCapabilities(provider, fields) {
+  const route = connections[provider];
+  if (!route?.snapshot || privateEndpoint(route)) return fields;
+  provider = route.snapshot;
   if (!catalog.providers[provider]) return fields;
   if (!indexes.has(provider))
     indexes.set(provider, new Map(catalog.providers[provider].map(row => [row.id, row])));
@@ -103,11 +107,21 @@ export function withCapabilities(provider, fields) {
     structured: fields.structured ?? known.structured };
 }
 
-function model(provider, row) {
+export function datedCatalog(provider) {
+  const route = connections[provider];
+  if (!route?.snapshot || privateEndpoint(route)) return;
+  const records = catalog.providers[route.snapshot];
+  if (records) return { provider, scope: 'public', observedAt: catalog.observedAt, source: 'Models.dev',
+    models: records.map(describe) };
+}
+
+function model(route, row) {
+  const { id: provider, catalog: method } = route;
   const google = provider === 'google';
   const gateway = provider === 'gateway';
   const router = provider === 'openrouter';
-  const id = google ? row?.name?.replace(/^models\//, '') : row?.id;
+  const id = google ? row?.name?.replace(/^models\//, '')
+    : ['fireworks', 'cohere', 'ollama'].includes(method) ? row?.name : row?.id;
   if (!safe(id)) throw malformed();
   const name = row.displayName ?? row.display_name ?? row.name;
   const fields = { id, name: safe(name) ? name : id };
@@ -133,6 +147,18 @@ function model(provider, row) {
       if (Object.hasOwn(row.pricing?.service_tiers ?? {}, 'priority')) fields.priority = true;
       fields.effort = row.reasoning_options?.find(option => option.type === 'effort')?.values;
     }
+  } else if (method === 'ollama') {
+    if (row.remote_host || row.remote_model) fields.cloud = true;
+  } else if (method === 'fireworks') {
+    fields.tools = row.supportsTools;
+    fields.contextWindow = row.contextLength;
+  } else if (method === 'cohere') {
+    fields.text = row.endpoints?.includes('chat');
+    fields.contextWindow = row.context_length;
+  } else if (provider === 'mistral') {
+    fields.text = row.capabilities?.completion_chat;
+    fields.tools = row.capabilities?.function_calling;
+    fields.contextWindow = row.max_context_length;
   } else if (provider === 'anthropic') {
     fields.structured = row.capabilities?.structured_outputs?.supported;
     fields.maxOutput = row.max_tokens;
@@ -142,19 +168,50 @@ function model(provider, row) {
   return describe(withCapabilities(provider, fields));
 }
 
-const endpoints = {
-  openai: 'https://api.openai.com/v1/models',
-  anthropic: 'https://api.anthropic.com/v1/models?limit=1000',
-  google: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
-  openrouter: 'https://openrouter.ai/api/v1/models',
-  gateway: 'https://ai-gateway.vercel.sh/v1/models',
-};
+// Catalog authorization follows the effective connection. Never reuse
+// public metadata on an edited endpoint or route a custom key to a public URL.
+export function privateEndpoint(route) {
+  const { id, base, url, optionalKey } = route;
+  if (optionalKey) return true;
+  if (!base) return false;
+  const actual = privateInput(base)?.trim();
+  return !url || Boolean(actual && !publicBase(id, actual) && actual.replace(/\/$/, '') !== url);
+}
+
+function catalogURL(route) {
+  const base = route.optionalKey ? connectionURL(route.id) : route.url;
+  const url = URL.parse(base);
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.search || url.hash || url.username || url.password)
+    throw new ModelDiscoveryError('Check the server address before listing models.');
+  // Preserve the owner’s base path. Ollama uses its native installed list
+  // alongside the compatible /v1 endpoint. See docs/model-controls.md.
+  const path = url.pathname.replace(/\/$/, '');
+  switch (route.catalog) {
+    case 'ollama': url.pathname = path.replace(/\/v1$/, '') + '/api/tags'; break;
+    case 'cohere': url.pathname = '/v1/models'; url.searchParams.set('page_size', '1000'); break;
+    case 'fireworks': url.pathname = '/v1/accounts/fireworks/models'; url.searchParams.set('pageSize', '200'); break;
+    default: url.pathname = path + '/models';
+  }
+  if (route.catalog === 'google') url.searchParams.set('pageSize', '1000');
+  if (route.catalog === 'anthropic') url.searchParams.set('limit', '1000');
+  return url;
+}
+
+function unpack(method, result) {
+  if (method === 'cohere') return [result.models, 'page_token', result.next_page_token];
+  if (method === 'google' || method === 'fireworks') return [result.models, 'pageToken', result.nextPageToken];
+  if (method === 'ollama') return [result.models];
+  if (method === 'togetherai' && Array.isArray(result)) return [result];
+  if (!result.has_more) return [result.data];
+  if (!safe(result.last_id)) throw malformed();
+  return [result.data, method === 'anthropic' ? 'after_id' : 'after', result.last_id];
+}
 
 // Complete a single traversal before exposing any rows. Cursors are data,
 // never URLs. See docs/model-controls.md#provider-discovery-and-exact-ids.
 export async function discoverModels(provider, { signal, scope = provider === 'gateway' ? 'public' : 'account', credential } = {}) {
-  if (!Object.hasOwn(providers, provider)) throw new ModelDiscoveryError('No model discovery for this provider.');
-  const route = providers[provider];
+  if (!Object.hasOwn(connections, provider)) throw new ModelDiscoveryError('No model discovery for this provider.');
+  const route = connections[provider];
   if (provider === 'chatgpt') {
     const { availableHelperModels } = await import(new URL('dist/src/models/auth/available-models.js', import.meta.resolve('eve/package.json')));
     try {
@@ -171,25 +228,29 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
   }
   if (credential && credential !== route.key && credential !== 'HINDSIGHT_API_LLM_API_KEY')
     throw new ModelDiscoveryError('Choose a credential for this provider.');
-  if (credential !== 'HINDSIGHT_API_LLM_API_KEY' && route.base && !publicBase(provider, privateInput(route.base)))
+  const custom = privateEndpoint(route);
+  if (custom && !route.optionalKey)
     throw new ModelDiscoveryError('Custom ' + route.base + ' configured. Public discovery is disabled. Enter an exact model ID.');
-  if (!Object.hasOwn(endpoints, provider))
-    throw new ModelDiscoveryError('No listing configured for this connection. Enter an exact model ID.');
-  const url = new URL(endpoints[provider]);
+  if (route.catalog === 'manual')
+    throw new ModelDiscoveryError('No model list is available for this connection. Enter an exact model ID.');
+  if (scope === 'public' && !route.publicList)
+    throw new ModelDiscoveryError('This provider requires account access.');
+  if (['bedrock', 'vertexai', 'azure'].includes(route.catalog))
+    throw new ModelDiscoveryError('Check the selected cloud account and location in setup. Enter an exact deployment or model ID.');
+  const url = catalogURL(route);
   const headers = {};
-  if (scope === 'public') {
-    if (!route.publicList) throw new ModelDiscoveryError('This provider requires account access.');
-  } else {
+  if (scope === 'account') {
     const name = credential ?? route.key;
     const key = privateInput(name);
-    if (!key?.trim()) throw new ModelDiscoveryError(name + ' is missing. Configure this connection or enter an exact model ID.');
-    if (provider === 'google') headers['x-goog-api-key'] = key;
-    else headers.Authorization = 'Bearer ' + key;
-    if (provider === 'anthropic') headers['anthropic-version'] = '2026-10-21';
-    if (provider === 'openrouter') url.pathname += '/user';
-    if (provider === 'gateway') url.search = '?include_availability';
+    if (!key?.trim() && !route.optionalKey)
+      throw new ModelDiscoveryError(name + ' is missing. Configure this connection or enter an exact model ID.');
+    if (route.catalog === 'google') headers['x-goog-api-key'] = key;
+    else if (key?.trim()) headers.Authorization = 'Bearer ' + key;
+    if (route.catalog === 'anthropic') headers['anthropic-version'] = '2026-10-21';
+    if (route.catalog === 'openrouter') url.pathname += '/user';
+    if (route.catalog === 'gateway') url.search = '?include_availability';
   }
-  if (provider === 'openrouter') url.searchParams.set('output_modalities', 'all');
+  if (route.catalog === 'openrouter') url.searchParams.set('output_modalities', 'all');
   const models = [];
   const cursors = new Set();
   const timeout = AbortSignal.timeout(20000);
@@ -197,17 +258,15 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
   try {
     for (;;) {
       const result = await page(url, headers, request, provider);
-      const google = provider === 'google';
-      const rows = google ? result.models : result.data;
+      const [rows, parameter, cursor] = unpack(route.catalog, result);
       if (!Array.isArray(rows)) throw malformed();
       if (result.request_context_availability?.http?.status === 'unavailable')
         throw new ModelDiscoveryError('Gateway reports no HTTP access. Check your team configuration, verification and credit.');
-      for (const row of rows) models.push(model(provider, row));
-      if (google ? !result.nextPageToken : !result.has_more) break;
-      const cursor = google ? result.nextPageToken : result.last_id;
+      for (const row of rows) models.push(model(route, row));
+      if (cursor == null || cursor === '') break;
       if (!safe(cursor) || cursors.has(cursor)) throw malformed();
       cursors.add(cursor);
-      url.searchParams.set(google ? 'pageToken' : provider === 'openai' ? 'after' : 'after_id', cursor);
+      url.searchParams.set(parameter, cursor);
     }
   } catch (error) {
     signal?.throwIfAborted();
@@ -215,7 +274,7 @@ export async function discoverModels(provider, { signal, scope = provider === 'g
     if (error instanceof ModelDiscoveryError) throw error;
     throw malformed();
   }
-  return { provider, source: url.origin + url.pathname, scope, observedAt: new Date().toISOString(), models };
+  return { provider, source: custom ? route.name : url.origin + url.pathname, scope, observedAt: new Date().toISOString(), models };
 }
 
 export function languageModels({ models }, purpose = 'chat') {
@@ -224,7 +283,7 @@ export function languageModels({ models }, purpose = 'chat') {
 }
 
 export async function gatewayDefault(id, inventory, signal = AbortSignal.timeout(15000)) {
-  const catalog = await page(new URL(endpoints.gateway + '/catalog'), {}, signal);
+  const catalog = await page(new URL(providers.gateway.url + '/models/catalog'), {}, signal);
   if (!Array.isArray(catalog.models)) throw malformed();
   const slugs = new Set(catalog.models.filter(row => row.providers?.some(entry =>
     entry.providerModelId?.toLowerCase() === id.toLowerCase())).map(row => row.slug));

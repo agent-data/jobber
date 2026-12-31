@@ -3,6 +3,7 @@
 import { hash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
+import { connections } from '../models/connections.mjs';
 
 const source = 'https://models.dev/api.json';
 const response = await fetch(source, { signal: AbortSignal.timeout(30000), redirect: 'error' });
@@ -18,8 +19,10 @@ const row = z.object({
   cost: z.object({ input: rate, output: rate }).optional(),
 });
 const providers = {};
-for (const provider of ['openai', 'anthropic', 'google', 'gateway', 'openrouter']) {
-  const records = catalog[provider === 'gateway' ? 'vercel' : provider].models;
+for (const { snapshot: provider } of Object.values(connections)) {
+  if (!provider || providers[provider]) continue;
+  const records = catalog[provider]?.models;
+  if (!records) throw new Error('Missing Models.dev provider ' + provider);
   providers[provider] = z.array(row).nonempty().parse(Object.values(records)).map(item => ({
     id: item.id, name: item.name, text: item.modalities?.output.includes('text'),
     tools: item.tool_call, structured: item.structured_output, maxOutput: item.limit?.output,

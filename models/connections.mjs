@@ -42,7 +42,7 @@ function compatible(name, key, url, hindsight, options = {}) {
 function server(name, prefix, url, hindsight, options = {}) {
   const base = prefix + '_BASE_URL';
   return compatible(name, prefix + '_API_KEY', url, hindsight, {
-    base, required: url ? [] : [base], optionalKey: true, access: 'Server and optional API key', ...options,
+    base, required: url ? [] : [base], optionalKey: true, access: url ? 'Local server and optional API key' : 'Server and optional API key', ...options,
   });
 }
 
@@ -57,7 +57,7 @@ const routes = {
     base: 'ANTHROPIC_BASE_URL', url: directBases.anthropic, catalog: 'anthropic', snapshot: 'anthropic', hindsight: 'anthropic' },
   gateway: { name: 'Vercel AI Gateway', client: 'gateway', key: 'AI_GATEWAY_API_KEY', url: 'https://ai-gateway.vercel.sh/v1',
     catalog: 'gateway', publicList: true, snapshot: 'vercel', hindsight: 'openai', memoryURL: 'https://ai-gateway.vercel.sh/v1' },
-  chatgpt: { name: 'ChatGPT', access: 'Sign in', client: 'eve/models/openai', helper: 'chatgpt', catalog: 'chatgpt', hindsight: 'chatgpt' },
+  chatgpt: { name: 'ChatGPT', aliases: ['OpenAI', 'subscription'], access: 'Sign in', client: 'eve/models/openai', helper: 'chatgpt', catalog: 'chatgpt', hindsight: 'chatgpt' },
   google: { name: 'Google Gemini', client: '@ai-sdk/google', factory: 'createGoogle', key: 'GOOGLE_GENERATIVE_AI_API_KEY',
     url: 'https://generativelanguage.googleapis.com/v1beta', catalog: 'google', snapshot: 'google', memory: 'gemini', hindsight: 'gemini' },
   openrouter: { name: 'OpenRouter', client: '@openrouter/ai-sdk-provider', method: 'chat', factory: 'createOpenRouter', key: 'OPENROUTER_API_KEY',
@@ -75,7 +75,7 @@ const routes = {
   zai: sdk('Z.AI', 'zai', 'createZai', 'ZAI_API_KEY', 'https://api.z.ai/api/paas/v4',
     { aliases: ['GLM'], snapshot: 'zai', memory: 'zai-api', hindsight: 'zai', memoryURL: 'https://api.z.ai/api/paas/v4' }),
   xai: sdk('xAI Grok', 'xai', 'createXai', 'XAI_API_KEY', 'https://api.x.ai/v1',
-    { catalog: 'openai', snapshot: 'xai', hindsight: 'openai', memoryURL: 'https://api.x.ai/v1' }),
+    { aliases: ['x.ai', 'x-ai'], catalog: 'openai', snapshot: 'xai', hindsight: 'openai', memoryURL: 'https://api.x.ai/v1' }),
   meta: sdk('Meta', 'meta', 'createMeta', 'META_API_KEY', 'https://api.meta.ai/v1',
     { aliases: ['Muse'], catalog: 'openai', snapshot: 'meta', hindsight: 'meta' }),
   mistral: sdk('Mistral AI', 'mistral', 'createMistral', 'MISTRAL_API_KEY', 'https://api.mistral.ai/v1',
@@ -102,9 +102,9 @@ const routes = {
   tencent: sdk('Tencent Cloud TokenHub', 'tencent', 'createTencent', 'TENCENT_TOKENHUB_API_KEY', 'https://tokenhub-intl.tencentcloudmaas.com/v1',
     { catalog: 'openai', ...lite('tencent') }),
   gmicloud: sdk('GMI Cloud', 'gmicloud', 'createGmicloud', 'GMI_CLOUD_APIKEY', 'https://api.gmi-serving.com/v1',
-    { catalog: 'openai', hindsight: 'openai', memoryURL: 'https://api.gmi-serving.com/v1' }),
+    { catalog: 'openai', snapshot: 'gmicloud', hindsight: 'openai', memoryURL: 'https://api.gmi-serving.com/v1' }),
   subquadratic: sdk('SubQ', 'subquadratic', 'createSubquadratic', 'SUBQUADRATIC_API_KEY', 'https://api.subq.ai/v1',
-    { aliases: ['Subquadratic'], catalog: 'openai', hindsight: 'openai', memoryURL: 'https://api.subq.ai/v1' }),
+    { aliases: ['Subquadratic'], catalog: 'openai', snapshot: 'subq', hindsight: 'openai', memoryURL: 'https://api.subq.ai/v1' }),
   ...aws('bedrock', 'Amazon Bedrock', 'amazon-bedrock', 'createAmazonBedrock', { hindsight: 'bedrock' }),
   ...aws('bedrock-anthropic', 'Amazon Bedrock Claude', 'amazon-bedrock/anthropic', 'createAmazonBedrockAnthropic'),
   ...aws('bedrock-mantle', 'Amazon Bedrock Mantle', 'amazon-bedrock/mantle', 'createBedrockMantle'),
@@ -129,9 +129,9 @@ const routes = {
   'open-responses': sdk('Open Responses server', 'open-responses', 'createOpenResponses', 'OPEN_RESPONSES_API_KEY',
     undefined, { base: 'OPEN_RESPONSES_URL', required: ['OPEN_RESPONSES_URL'], optionalKey: true,
       access: 'Endpoint URL and optional API key', auth: 'open-responses' }),
-  'ollama-cloud': compatible('Ollama Cloud', 'OLLAMA_CLOUD_API_KEY', 'https://ollama.com/v1', 'ollama-cloud'),
+  'ollama-cloud': compatible('Ollama Cloud', 'OLLAMA_CLOUD_API_KEY', 'https://ollama.com/v1', 'ollama-cloud', { snapshot: 'ollama-cloud' }),
   atlas: compatible('Atlas Cloud', 'ATLAS_API_KEY', 'https://api.atlascloud.ai/v1', 'atlas'),
-  requesty: compatible('Requesty', 'REQUESTY_API_KEY', 'https://router.requesty.ai/v1', 'requesty'),
+  requesty: compatible('Requesty', 'REQUESTY_API_KEY', 'https://router.requesty.ai/v1', 'requesty', { snapshot: 'requesty' }),
   'requesty-eu': compatible('Requesty EU', 'REQUESTY_EU_API_KEY', 'https://router.eu.requesty.ai/v1', 'requesty',
     { memoryURL: 'https://router.eu.requesty.ai/v1' }),
   volcano: compatible('Volcano Engine', 'VOLCANO_API_KEY', undefined, 'volcano',
@@ -140,7 +140,7 @@ const routes = {
   // The server owns these clients, permissions and defaults. In particular
   // a subscription grant is never interchangeable with the service's API key.
   'openai-responses': { name: 'OpenAI Responses', hindsight: 'openai-responses', key: 'OPENAI_API_KEY',
-    url: directBases.openai, catalog: 'openai', snapshot: 'openai' },
+    base: 'OPENAI_BASE_URL', url: directBases.openai, catalog: 'openai', snapshot: 'openai' },
   llamacpp: { name: 'llama.cpp (built into Hindsight)', access: 'Local model file', hindsight: 'llamacpp' },
   litellm: { name: 'LiteLLM', access: 'Backend credentials', hindsight: 'litellm' },
   litellmrouter: { name: 'LiteLLM Router', access: 'Router configuration', hindsight: 'litellmrouter' },

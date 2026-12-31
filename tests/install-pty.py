@@ -484,7 +484,7 @@ def review_and_return(owner, app, retry, entry, revision, full=False, **options)
     private = owner / ".jobber"
     down = "\x1b[B"
     mark = " \r"
-    chat = [key("Model provider"), key("Press Space", mark), key("OpenAI API key", "local input\r"),
+    chat = [key("Model provider"), key("Press Space", "OpenAI (API key)" + down + mark), key("OpenAI API key", "local input\r"),
             key("Enter a model ID", down + mark), key("Exact model ID", "gpt-4.1\r")]
     search = [key("agent-data API key", "local input\r"), key("Continue unchecked"), key("Press Space", down + mark),
               key("What would you like to connect?")]

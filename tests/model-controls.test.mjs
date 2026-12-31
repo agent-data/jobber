@@ -80,13 +80,26 @@ async function pickerInputs(t, entries) {
   return { input, output, signal: AbortSignal.timeout(5000), transcript: () => transcript };
 }
 
+test('a service without a verified list offers its own dated public names, even without a key', async t => {
+  const { pickModelChoice } = await import('../scripts/model-picker.mjs');
+  const ui = await pickerInputs(t, [
+    ['Model provider', 'Perplexity\x1b[B \r'], ['Browse all models', '\x1b[B \r'], ['Sonar', '\x1b'],
+  ]);
+  assert.equal(await pickModelChoice(undefined, ui), null);
+  assert.match(ui.transcript(), /Models.dev.*dated \d{4}-\d{2}-\d{2}.*unverified/);
+  assert.match(ui.transcript(), /Sonar/);
+  assert.match(ui.transcript(), /Browse all models/);
+  assert.match(ui.transcript(), /Enter a model ID/);
+  assert.doesNotMatch(ui.transcript(), /Reading Perplexity|with undefined/);
+});
+
 test('the model picker accepts an exact ID without credentials', async t => {
   const { pickSelection } = await import('../scripts/model-picker.mjs');
   const key = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model provider', ' \r'], ['Enter a model ID', '\x1b[B \r'],
+    ['Model provider', 'OpenAI (API key)\x1b[B \r'], ['Enter a model ID', '\x1b[B \r'],
     ['Exact model ID', main.model + '\r'], ['Reasoning', '\r'],
   ]);
   assert.deepEqual(await pickSelection(undefined, ui), main, ui.transcript());
@@ -105,7 +118,7 @@ test('picker saves an exact model ID when provider discovery lacks credentials',
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model role', '\r'], ['Model provider', '\x1b[B \r'], ['Enter a model ID', '\x1b[B \r'],
+    ['Model role', '\r'], ['Model provider', 'OpenAI (API key)\x1b[B \r'], ['Enter a model ID', '\x1b[B \r'],
     ['Exact model ID', switched.model + '\r'], ['Reasoning', 'low\r'],
   ]);
   const { modelPicker } = await import('../scripts/model-picker.mjs');
@@ -129,7 +142,7 @@ test('cancelling the picker after entering a model preserves the saved choices',
   delete process.env.OPENAI_API_KEY;
   t.after(() => { if (key !== undefined) process.env.OPENAI_API_KEY = key; });
   const ui = await pickerInputs(t, [
-    ['Model role', '\r'], ['Model provider', '\x1b[B \r'], ['Enter a model ID', '\x1b[B \r'],
+    ['Model role', '\r'], ['Model provider', 'OpenAI (API key)\x1b[B \r'], ['Enter a model ID', '\x1b[B \r'],
     ['Exact model ID', switched.model + '\r'], ['Reasoning', '\x1b'],
   ]);
   const { modelPicker } = await import('../scripts/model-picker.mjs');
@@ -215,7 +228,7 @@ test('ChatGPT sign-in needs a private terminal before picking a model', async t 
   if (process.stdin.isTTY && process.stderr.isTTY) return t.skip('Never begin live sign-in');
   const { pickSelection } = await import('../scripts/model-picker.mjs');
   const ui = await pickerInputs(t, [
-    ['Model provider', '\x1b[B'.repeat(3) + ' \r'], ['Back to providers', '\x1b'],
+    ['Model provider', 'ChatGPT\x1b[B \r'], ['Back to providers', '\x1b'],
   ]);
   assert.equal(await pickSelection(undefined, ui), null);
   assert.match(ui.transcript(), /private terminal to sign in/);
