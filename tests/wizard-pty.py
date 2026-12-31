@@ -759,7 +759,7 @@ if sys.argv[1:] == ["memory-draft"]:
              (b"agent-data API key", typed), skip, change]
     for route, steps in [
         ("memory", [(b"Change memory service", down * 4 + b"\r"), (b"Memory service", down * 2 + mark),
-                    (b"Provider for memory generation", down + mark), (b"Anthropic API key", typed)]),
+                    (b"Provider for memory generation", find_provider(b"Anthropic (API key)")), (b"Anthropic API key", typed)]),
         ("chat", [(b"Change provider or model", b"\r"), (provider, find_provider(b"Anthropic")),
                   (b"Anthropic API key", typed), enter_id[0], (b"Exact model ID", b"claude-haiku-5-5\r")])]:
         private = root / route
@@ -774,6 +774,36 @@ if sys.argv[1:] == ["memory-draft"]:
         assert review["memory"]["credential"] == "ANTHROPIC_API_KEY"
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-developer"]:
+    # The proxy refuses discovery. A compatible provider still needs the
+    # owner's model, while an installed native default remains editable.
+    root = Path(os.environ["JOBBER_HOME"])
+    for service, model, identity, credential in [
+        (b"xAI Grok", b"grok-4.5", "xai", "XAI_API_KEY"),
+        (b"Anthropic", b"claude-sonnet-5", "anthropic", "ANTHROPIC_API_KEY"),
+    ]:
+        home = root / identity
+        env = dict(os.environ, JOBBER_HOME=str(home), AGENT_DATA_BASE_URL="http://127.0.0.1:1")
+        steps = [(provider, find_provider(service)), (service + b" API key", typed),
+                 enter_id[0], (b"Exact model ID", model + b"\r"), (b"Memory service", mark)]
+        if identity == "xai":
+            steps += [(b"Enter a model ID", down + mark), (b"Exact model ID", model + b"\r")]
+        _, result = wizard(steps + [(b"agent-data API key", typed), skip, later,
+                                    (b"Approve these destinations", b"y")],
+                           env=env, exit_code=0, step_timeout=25)
+        selected = json.loads((home / "config.json").read_text())
+        assert selected["hindsight"]["provider"] == identity
+        assert (home / ".env").read_text().count(credential + "=") == 1
+        assert "HINDSIGHT_API_LLM_API_KEY=" not in (home / ".env").read_text()
+        memory = result.partition(b"Memory service")[2]
+        assert b"Gateway" not in memory and b"llama.cpp" not in memory and b"Sign in with ChatGPT" not in memory
+        assert result.count(b"Reading " + service) == 1
+        if identity == "xai":
+            assert selected["hindsight"]["model"] == model.decode()
+        else:
+            assert b"Hindsight default" in result
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-key"]:
     # A separate direct memory provider can be selected before or after the
     # local install. Reopen without the export and check the saved choice.
@@ -785,7 +815,7 @@ if sys.argv[1:] == ["memory-key"]:
             if not installed:
                 del env["JOBBER_HINDSIGHT_PYTHON"]
             steps = [*direct, (b"Memory service", down * 2 + mark),
-                     (b"Provider for memory generation", down + mark),
+                     (b"Provider for memory generation", find_provider(b"Anthropic (API key)")),
                      (b"Memory service", mark if installed else up + mark),
                      (b"Use your existing Anthropic API key?", b"\r" if accept else b"n")]
             if not accept:
