@@ -99,6 +99,17 @@ test('setup reports known limits of an independent quick model without changing 
   assert.match(direct.modelReadiness.quick.next, /structured output.*JOBBER_QUICK_MODEL/);
   const custom = installation({ ...override, OPENAI_BASE_URL: 'http://127.0.0.1:1/v1' }).inspect(...setupArgs.slice(1));
   assert.equal(custom.modelReadiness.quick.status, 'adapter-constructed');
+  assert.equal(custom.modelReadiness.quick.next, undefined);
+
+  // Ollama can route cloud models over the same local API as a local pull.
+  for (const model of ['gpt-oss:120b-cloud', 'gpt-oss:120b:cloud', 'gpt-oss:20b']) {
+    saved.models.quick = { provider: 'ollama', model, reasoning: 'provider-default' };
+    writeFileSync(path, JSON.stringify(saved));
+    const { quick } = inspect().modelReadiness;
+    assert.equal(quick.status, 'adapter-constructed');
+    if (model === 'gpt-oss:20b') assert.equal(quick.next, undefined);
+    else assert.match(quick.next, /structured output.*models.quick/);
+  }
 });
 
 test('phone recovery keeps new choices through first apply and repairs only saved connections', () => {

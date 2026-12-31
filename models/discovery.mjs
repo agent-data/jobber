@@ -35,6 +35,10 @@ export function describe(row) {
 const indexes = new Map();
 export function withCapabilities(provider, fields) {
   const route = connections[provider];
+  // An Ollama cloud selector carries the same restriction even when
+  // an independent quick choice has no live listing. See docs/model-controls.md.
+  if (provider === 'ollama-cloud' || route?.catalog === 'ollama' && (fields.cloud || ollamaCloud(fields.id)))
+    fields = { ...fields, cloud: true, structured: false };
   // The QuiverAI adapter omits the requested schema for every ID.
   if (route?.supportsStructuredOutputs === false) fields = { ...fields, structured: false };
   if (!route?.snapshot || privateEndpoint(route)) return fields;
@@ -95,18 +99,15 @@ function model(route, row) {
       fields.effort = row.reasoning_options?.find(option => option.type === 'effort')?.values;
     }
   } else if (method === 'ollama') {
-    if (row.remote_host || row.remote_model || ollamaCloud(id)) {
-      fields.cloud = true;
-      fields.structured = false;
-    } else if (Array.isArray(row.capabilities) && row.capabilities.length) {
-      fields.text = row.capabilities.includes('completion');
-      fields.tools = row.capabilities.includes('tools');
+    if (row.remote_host || row.remote_model) fields.cloud = true;
+    const listed = withCapabilities(provider, fields);
+    if (!listed.cloud && Array.isArray(row.capabilities) && row.capabilities.length) {
+      listed.text = row.capabilities.includes('completion');
+      listed.tools = row.capabilities.includes('tools');
     }
+    return describe(listed);
   } else if (provider === 'llama-server') {
     fields.text = row.architecture?.output_modalities?.includes('text');
-  } else if (provider === 'ollama-cloud') {
-    fields.cloud = true;
-    fields.structured = false;
   } else if (provider === 'requesty' || provider === 'requesty-eu') {
     fields.text = row.supports_output_text;
     fields.tools = row.supports_tool_calling;
