@@ -89,6 +89,11 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   let resolved;
   const generation = () => resolved ??= memorySetup(values.hindsight, main, saved.hindsight);
   const services = servicePlan({ ...values.hindsight, provider }, generation);
+  // Keep a saved connection usable until its replacement is installed.
+  // Fresh drafts can still be saved and resumed before downloading.
+  if (runtime === 'stopped' && services.builtin && services.install.length &&
+      (saved.hindsight?.mode === 'external' || saved.hindsight?.provider && saved.hindsight.provider !== provider))
+    services.installBeforeSave = true;
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
   // Startup and memory sign-in need service prerequisites only.
@@ -298,6 +303,27 @@ function confirmation(review, approved, deferMemory = false) {
   if (review.endpoints.length && !approved) return { ...review, status: 'needs-confirmation' };
 }
 
+async function installDownloads(review, options, privateInputs, completed, approveInstall, resume) {
+  const pending = await downloadConsent(review, options.install, approveInstall, resume);
+  if (pending) return pending;
+  const services = review.services;
+  if (services.installBeforeSave) {
+    privateInputs.verify();
+    if (recordedState() !== 'stopped') throw new Error('Jobber started during setup. Review it again before installing.');
+  }
+  if (services.install.length) {
+    try {
+      prepareEnvironment(services, completed, { interactive: !options.json });
+    } catch (error) {
+      if (services.builtin && !options.json)
+        return { ...review, status: 'memory-install-failed', next: error.message };
+      error.resume = resume;
+      throw error;
+    }
+  }
+  installSoftware(review.software, completed, resume);
+}
+
 async function prepare(options, privateInputs, completed, approveInstall, askMemory) {
   let review = await inspect(options, privateInputs);
   const blocked = confirmation(review, options['accept-endpoints'], options.memoryOnly && options.defer);
@@ -308,6 +334,16 @@ async function prepare(options, privateInputs, completed, approveInstall, askMem
   if (review.nextAction === 'review' || options.restart !== review.restart || options.defer && review.restart ||
       options.approved && !sameApproval(options.approved, review))
     return { ...review, status: 'needs-confirmation', next: 'Review the current action before applying changes. ' + review.next };
+  if (review.services.installBeforeSave) {
+    const resume = 'Settings unchanged. Review the downloads and repeat the same choices with --apply --install to approve them.';
+    const pending = await installDownloads(review, options, privateInputs, completed, approveInstall, resume);
+    if (pending) return pending;
+    // The installed Hindsight client determines readiness. Keep the
+    // activation and private-file checks at the actual publication below.
+    review = await inspect(options, privateInputs);
+    if (review.runtime !== 'stopped' || review.downloads.length || confirmation(review, options['accept-endpoints']))
+      return { ...review, status: 'needs-confirmation', next: 'Settings unchanged. Review the new requirements before applying changes. ' + review.next };
+  }
   // Install only the reviewed listener before touching a running service.
   // Reuse the standalone installer, then recheck the activation target.
   if (active && review.downloads.length && options.approved && !review.services.install.length &&
@@ -457,20 +493,9 @@ async function applyReview(review, options, privateInputs, completed, approveIns
   review = accountStatus(await inspect(remaining, privateInputs));
   if (review.downloads.length) {
     const resume = resumeInstallation(review.endpoints, options.feature);
-    const pending = await downloadConsent(review, options.install, approveInstall, resume);
+    const pending = await installDownloads(review, options, privateInputs, completed, approveInstall, resume);
     if (pending) return pending;
     const services = review.services;
-    if (services.install.length) {
-      try {
-        prepareEnvironment(settings().values.hindsight, services, completed, { interactive: !options.json });
-      } catch (error) {
-        if (services.builtin && !options.json)
-          return { ...review, status: 'memory-install-failed', next: error.message };
-        error.resume = resume;
-        throw error;
-      }
-    }
-    installSoftware(review.software, completed, resume);
     review = accountStatus(await inspect(remaining, privateInputs));
     // Only the installed parser can say whether an indexed member is
     // active. Return for a separate file and software decision before use.

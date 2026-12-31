@@ -840,6 +840,22 @@ test('only managed built-in generation asks to install Hindsight’s local-llm e
   }
 });
 
+test('a stopped switch to built-in generation keeps the prior settings until installation is approved', { skip: !hasUv }, () => {
+  const { inspect, home } = installation({ OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input',
+    HINDSIGHT_API_LLAMACPP_MODEL_PATH: '' });
+  const saved = inspect(...setupArgs.slice(1), '--memory', 'external', '--channel', 'terminal', '--apply');
+  assert.ok(saved.completed.includes('settings'));
+  const state = () => ['config.json', '.env'].map(name => readFileSync(join(home, name), 'utf8'));
+  const previous = state();
+  const review = inspect('--memory', 'managed', '--memory-provider', 'llamacpp', '--apply');
+  assert.equal(review.status, 'needs-install');
+  assert.ok(review.downloads.includes('llama-cpp-python==0.3.38'));
+  assert.deepEqual(review.completed, []);
+  assert.match(review.next, /same choices.*--apply --install/);
+  assert.deepEqual(state(), previous);
+  assert.equal(inspect().memory.mode, 'external');
+});
+
 test('a model name or missing file cannot silently approve a built-in generation download', () => {
   const args = ['--provider', main.provider, '--model', main.model, '--memory-provider', 'llamacpp',
     '--memory-model', 'gemma-4-e2b-it'];

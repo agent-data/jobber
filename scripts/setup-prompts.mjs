@@ -53,7 +53,7 @@ export function showSoftware(review) {
 // as declining after a save. https://bomb.sh/docs/clack/packages/prompts/#confirmation
 export async function approveDownloads(review) {
   if (review.services) {
-    say('Settings saved. Software to install  ' + review.downloads.join(', '));
+    say((review.services.installBeforeSave ? 'Settings unchanged. ' : 'Settings saved. ') + 'Software to install  ' + review.downloads.join(', '));
     for (const line of review.services.guidance) say(line);
   } else showSoftware(review);
   const answer = await approve('Install the listed software now?');

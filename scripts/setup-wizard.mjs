@@ -182,6 +182,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   const { memory, services, models, downloads, nextAction } = view;
   say('');
   if (downloads.length) say('Software to install  ' + downloads.join(', '));
+  if (services.installBeforeSave) say('Your previous memory settings stay in place until installation succeeds. Cancel to skip the download.');
   if (services.issue) say(services.issue);
   if (services.builtin?.message) say(services.builtin.message);
   if (services.torchBackend) say('Allow several GB for CPU memory. See technical details for estimates.');
@@ -806,7 +807,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
   }
   async function retryMemory(result) {
     say(result.next);
-    say('Your chat settings are saved. Review installation again or choose another memory service.');
+    say(result.services.installBeforeSave ? 'Previous settings unchanged. Review installation again or choose another memory service.' :
+      'Your chat settings are saved. Review installation again or choose another memory service.');
     return await choose('Retry or change memory', [['review', 'Review memory settings'], ['pause', 'Finish later']]) === 'review';
   }
 
@@ -838,11 +840,11 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       const { channel, ...confirmed } = edits;
       const result = await prepare({ ...confirmed, memoryOnly: true, approved: view,
         defer, 'accept-endpoints': true },
-        current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
+        current => !current.services.installBeforeSave && current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
       if (!['memory-ready', 'memory-model', 'memory-builtin', 'memory-install-failed'].includes(result.status)) return unfinished(result);
-      resumeSavedDraft();
+      if (!result.services.installBeforeSave) resumeSavedDraft();
       view = result;
     }
     if (view.services.managed && (view.downloads.length || choice === 'defer')) {
@@ -973,7 +975,9 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (view.nextAction === 'save' && visiting.size)
         say('Jobber will keep running. Checking live services can contact your Hindsight service with its saved credentials.');
       const activePhone = view.restart && visitOrder(view.connections).find(item => edits.checked?.has(item.id));
-      const label = { install: 'Save and install', 'install-start': 'Save, install and start Jobber',
+      const installFirst = view.services.installBeforeSave;
+      const label = { install: installFirst ? 'Install and save' : 'Save and install',
+        'install-start': installFirst ? 'Install, save and start Jobber' : 'Save, install and start Jobber',
         save: visiting.size ? 'Save settings and check live services' : 'Save settings', 'restart-jobber': 'Save and restart Jobber', 'restart-hindsight': 'Save and restart Hindsight',
         start: 'Save and start Jobber' }[view.nextAction];
       const chooseAction = view.memory.defaultModel || (share && main.provider === 'gateway') ? chooseExplicit : choose;
@@ -984,7 +988,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         ...(view.memory.defaultModel ? [['lookup', 'Look up the installed default in ' + memoryProviders[view.memory.provider].name], ['memory-model', 'Choose a memory model']] : []),
         ['change', 'Review or change settings'],
         ...(activePhone ? [['defer-phone', phoneHeading(activePhone.id) + ' later']] : []),
-        ...(canSave && label && view.runtime === 'stopped' ? [['defer', 'Save and finish later']] : []),
+        ...(canSave && label && view.runtime === 'stopped' ? [['defer', installFirst ? 'Install and save without starting' : 'Save and finish later']] : []),
         ['details', 'View technical details'], ['cancel', 'Cancel without saving'],
       ]);
       if (action === 'defer-phone') {
@@ -1081,6 +1085,12 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (['saved', 'needs-memory-login', 'needs-confirmation'].includes(result.status)) return result;
       if (result.live) return finishRunning(result, check, inputs, configurePhone, visiting, approvals);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
+      if (result.services?.installBeforeSave) {
+        if (result.status !== 'memory-install-failed') return paused('Settings unchanged. Installation deferred.', result.status);
+        if (!await retryMemory(result)) return paused('Memory setup paused.', 'incomplete');
+        await memory();
+        continue;
+      }
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.
       if (result.status === 'memory-install-failed' || result.status === 'memory-builtin' || result.status === 'memory-model' ||

@@ -132,7 +132,7 @@ export function servicePlan(hindsight, resolve = () => readManagedGeneration(hin
   let builtin = selection.direct;
   const binary = process.env.PG0_EXECUTABLE;
   const requested = [...(managed ? ['hindsight-api'] : []), ...(managed || !binary ? ['pg0-embedded'] : [])];
-  const work = { uv: false, python: false, environment: false, pins: [] };
+  const work = { hindsight, uv: false, python: false, environment: false, pins: [] };
   const plan = { [requirements]: work, install: [], packages: {}, managed };
   if (process.getuid?.() === 0)
     plan.issue = 'Run setup as your ordinary user. PostgreSQL cannot initialize as root.';
@@ -229,7 +229,9 @@ export function servicePlan(hindsight, resolve = () => readManagedGeneration(hin
 // Jobber's venv, and leave custom Python environments intact.
 // https://docs.astral.sh/uv/pip/environments/#using-arbitrary-python-environments
 // https://docs.astral.sh/uv/reference/cli/#uv-venv
-export function prepareEnvironment(hindsight, plan, completed, { interactive = false } = {}) {
+export function prepareEnvironment(plan, completed, { interactive = false } = {}) {
+  // Use the reviewed interpreter and provider even before settings are saved.
+  const { hindsight } = plan[requirements];
   const python = hindsight.python;
   if (plan[requirements].uv && !plan.issue) {
     console.error('Preparing ' + plan.install[0]);

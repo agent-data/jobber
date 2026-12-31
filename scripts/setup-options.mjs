@@ -166,7 +166,7 @@ export async function setupCommand(args) {
       if (completed.length) console.error('Completed steps  ' + completed.join(', '));
       if (wizardHome && completed.includes('settings')) console.error('Settings saved. Setup is incomplete.');
       else if (wizardHome && completed.includes('stopped Jobber')) console.error('Jobber stopped. Check the completed steps before restarting.');
-      else if (wizardHome && completed.length) console.error('Private inputs saved. Settings were not saved.');
+      else if (wizardHome && completed.length) console.error('Settings were not saved. Review the completed steps before retrying.');
       console.error(next);
     }
     // Let piped output finish. https://nodejs.org/api/process.html#processexitcode
