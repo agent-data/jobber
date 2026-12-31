@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { assistantNotices, callerAccess } from './connections.mjs';
 import { home, launchShell, readSettingsFile } from './settings.mjs';
-import { cancel, choose, chooseExplicit, connectionSummary, say } from './setup-prompts.mjs';
+import { cancel, choose, chooseExplicit, connectionSummary, field, prose, say } from './setup-prompts.mjs';
 import { ownerCommand } from './setup-commands.mjs';
 import { assistantAccess, assistantGuide } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
@@ -12,18 +12,18 @@ import { automatic, visitClient } from './client-setup.mjs';
 import { visitOrder } from './setup-channels.mjs';
 
 function repair(id) {
-  say('To change a saved receiver, open Change settings → Repair a saved connection for ' + id + '. Review any restart before proceeding.');
+  prose('To change a saved receiver, open Change settings → Repair a saved connection for ' + id + '. Review any restart before proceeding.');
 }
 
 // A long poll can take 30 seconds. Only the existing poller consumes updates.
 // The owner can wait at the prompt and recheck without repeated service calls.
 function telegramGuide(id, live) {
   const receiver = live.telegram?.find(item => item.id === id);
-  say('Use only trusted groups. Pairing protects private chats. Group commands, mentions and replies can still reach Jobber.');
+  prose('\nUse only trusted groups. Pairing protects private chats. Group commands, mentions and replies can still reach Jobber.');
   if (!receiver?.paired)
-    say('When pairing is available, open the private link and press Start within five minutes. Verify the bot, account, chat and any topic here.');
+    prose('When pairing is available, open the private link and press Start within five minutes. Verify the bot, account, chat and any topic here.');
   if (!receiver) {
-    say('Use a dedicated BotFather bot for polling or keep the registered HTTPS webhook.');
+    prose('\nUse a dedicated BotFather bot for polling or keep the registered HTTPS webhook.');
     return repair(id);
   }
   if (receiver.issue || receiver.pairingIssue) {
@@ -31,15 +31,15 @@ function telegramGuide(id, live) {
     return;
   }
   if (!receiver.ready) {
-    say(receiver.starting ? 'Wait for the first poll (about 30 seconds), then check live status again.'
+    prose(receiver.starting ? 'Wait for the first poll (about 30 seconds), then check live status again.'
       : 'Check the private receiver log and recheck before pairing.');
     return;
   }
   if (receiver.mode === 'webhook') {
-    say('Forward only the registered webhook POST to ' + live.origin + receiver.route);
-    say('Preserve the body and X-Telegram-Bot-Api-Secret-Token. Verify forwarding privately before pairing.');
+    field('Forward only the registered webhook POST to ', live.origin + receiver.route);
+    prose('Preserve the body and X-Telegram-Bot-Api-Secret-Token. Verify forwarding privately before pairing.');
   }
-  if (receiver.paired) say('Already paired. Check the reply and any updates in your intended private chat.');
+  if (receiver.paired) prose('Already paired. Check the reply and any updates in your intended private chat.');
   else return receiver.registration;
 }
 
@@ -47,44 +47,44 @@ async function linqGuide({ id, updates }, live) {
   if (updates === false) {
     const issue = live.linq?.[id]?.issue;
     if (issue) say(issue);
-    return say('Updates are off for this line. Use Manage update destinations in setup to restore them.');
+    return prose('Updates are off for this line. Use Manage update destinations in setup to restore them.');
   }
-  say('Linq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
-  say('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
+  prose('\nLinq picks iMessage, RCS or SMS per message. SMS has no delivery receipts. A missing receipt alone is no reason to resend.');
+  prose('A shared line requires an allowed contact and an inbound text first. Check your plan before relying on scheduled sends.');
   const line = live.linq?.[id];
   if (!line) {
-    say('Choose an assigned Linq line and direct chat privately. See docs/linq.md for shared contacts and manual webhooks.');
+    prose('\nChoose an assigned Linq line and direct chat privately. See docs/linq.md for shared contacts and manual webhooks.');
     return repair(id);
   }
   if (line.issue || line.deliveryIssue) say(line.issue ?? line.deliveryIssue);
   if (line.issue || line.deliveryIssue) return repair(id);
   if (live.linqStatusIssue) return say(live.linqStatusIssue);
   if (!line.manual && !line.listener?.ready) {
-    say('Wait for this listener to connect. Check its private log if it stays unavailable.');
+    prose('\nWait for this listener to connect. Check its private log if it stays unavailable.');
     return;
   }
   if (line.destinationRef || line.listener?.destinationRef) {
-    say('Your direct chat is already bound. Check delivery there separately.');
+    prose('\nYour direct chat is already bound. Check delivery there separately.');
     return;
   }
   // Only this private prompt needs the number. Verify that the same launch
   // still owns it. Saved settings can describe another pending selection.
   const receipt = JSON.parse(readFileSync(join(home, 'runtime.json'), 'utf8'));
   if (receipt.state !== 'ready' || receipt.startedAt !== live.startedAt) {
-    say('The running service changed. Check live status again before texting.');
+    prose('\nThe running service changed. Check live status again before texting.');
     return;
   }
   const active = receipt.notifications.connections.find(item => item.id === id)?.linq;
   if (!active?.pendingId) return repair(id);
   if (line.manual) {
-    say('Check that your signed webhook forwards this line to Jobber. See docs/linq.md.');
+    prose('\nCheck that your signed webhook forwards this line to Jobber. See docs/linq.md.');
     if (await choose('Have you verified forwarding for this line?', [
       ['later', 'Not yet'], ['verified', 'Yes, forwarding is ready'],
     ]) !== 'verified') return;
   }
-  say('On a shared line, check your contact list first. See docs/linq.md.');
-  say('If you have not texted yet, send one direct text from the selected phone to ' + active.line + '. This can use a model and cost money.');
-  say('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
+  prose('\nOn a shared line, check your contact list first. See docs/linq.md.');
+  prose('If you have not texted yet, send one direct text from the selected phone to ' + active.line + '. This can use a model and cost money.');
+  prose('Check live status after receipt. If you texted while stopped or several chats match, repair this line and choose your direct chat.');
 }
 
 // The owner already selected accounts in setup. Walk that selection in
@@ -134,13 +134,13 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     }
     const item = accounts.find(account => account.id === id);
     if (!item) {
-      say('This connection is no longer selected.');
+      prose('This connection is no longer selected.');
       id = undefined;
       continue;
     }
     lastConnection = id;
     const assistant = item.channel === 'mcp' || item.channel === 'a2a';
-    if (!remaining || !assistant) say(connectionSummary(item));
+    if (!remaining || !assistant) prose(connectionSummary(item));
     const saved = assistant && readSettingsFile().connections?.find(entry => entry.id === id)?.assistant;
     if (item.app !== saved?.app) throw new Error('The selected app changed. Reopen setup to review it.');
     if (automatic(item.app)) {
@@ -157,14 +157,14 @@ export async function guideConnections(result, check, remaining, { inputs, appro
       continue;
     }
     if (assistant && needsAccessNotice) {
-      say(callerAccess);
-      for (const notice of assistantNotices) say(notice);
+      prose(callerAccess);
+      for (const notice of assistantNotices) prose(notice);
       needsAccessNotice = false;
     }
     const complete = !assistant && finished(item, result.live);
     if (complete && item.deferred) deferPhone(item, false);
     if (remaining && complete) {
-      say(item.channel === 'telegram' ? '✓ Telegram is paired.' :
+      prose(item.channel === 'telegram' ? '✓ Telegram is paired.' :
         item.updates === false ? 'Linq updates are off.' : '✓ Linq direct chat saved. Check delivery separately.');
       remaining.delete(id);
       continue;
@@ -216,12 +216,12 @@ export async function guideConnections(result, check, remaining, { inputs, appro
     }
     if (updated.status !== 'ready') return updated;
     if (updated.live.startedAt !== result.live.startedAt) {
-      if (!updated.heartbeatVerified) say('Check the heartbeat schedule with ' + ownerCommand(home, 'status'));
+      if (!updated.heartbeatVerified) field('Check the heartbeat schedule with ', ownerCommand(home, 'status'));
       for (const earlier of result.connections.filter(row => finished(row, result.live))) {
         const current = updated.connections.find(row => row.id === earlier.id);
         if (!current || !finished(current, updated.live))
-          say(earlier.id + ' needs a live check after restart. Verify the receiver in status before relying on it.');
-        else say(connectionSummary(current));
+          prose(earlier.id + ' needs a live check after restart. Verify the receiver in status before relying on it.');
+        else prose(connectionSummary(current));
       }
     }
     result = updated;

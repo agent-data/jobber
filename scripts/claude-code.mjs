@@ -1,19 +1,21 @@
 import { choiceList } from './choice-list.mjs';
-import { ask, channelCheck, say } from './setup-prompts.mjs';
+import { ask, channelCheck, field, prose, say } from './setup-prompts.mjs';
 import { recoverClaude, registerClaude } from './claude-registration.mjs';
 
 export function describeClaude(profile) {
-  say('Claude Code can ask Jobber to use your files and run commands.');
-  say('Access applies to all your Claude Code projects.');
-  say('User settings   ' + profile);
-  say('Claude saves a copy of your owner password in user settings.');
-  say('It can inspect conversations and approve actions. Removing the skill leaves this access in place.');
-  say('\nThe Jobber skill helps Claude follow up on past searches.');
-  say('Other apps that read Claude skills may see these instructions.\n');
+  prose('Claude Code can ask Jobber to use your files and run commands.');
+  prose('Access applies to all your Claude Code projects.');
+  say('');
+  field('User settings   ', profile);
+  say('');
+  prose('Claude saves a copy of your owner password in user settings.');
+  prose('It can inspect conversations and approve actions. Removing the skill leaves this access in place.');
+  prose('\nThe Jobber skill helps Claude follow up on past searches.');
+  prose('Other apps that read Claude skills may see these instructions.');
 }
 
 async function retry(message, action) {
-  say(message);
+  prose(message);
   return await ask(choiceList('Claude Code', [['retry', action], ['later', 'Finish later']])) === 'retry';
 }
 
@@ -40,7 +42,7 @@ export async function claudeRegistration({ shell, access, choice, write }) {
       if (await retry('Use Claude Code 2.1.327 or later from this terminal. Check that claude is on PATH.', 'Try again')) continue;
       return;
     }
-    say('Claude Code did not confirm a new entry. Checking the user registration privately.');
+    prose('Claude Code did not confirm a new entry. Checking the user registration privately.');
     write = false;
   }
 }

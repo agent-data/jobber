@@ -1,6 +1,7 @@
 import { command } from './setup-commands.mjs';
 import { isCancel } from '@clack/prompts';
 import { choiceList } from './choice-list.mjs';
+import { field, prose } from './setup-prompts.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
@@ -78,7 +79,7 @@ function admin(python, args, stdio) {
 // 1.3.1 has no JSON status. Exit 0 alone can mean a saved registration
 // without a session or a grant without plan consent. See docs/managed-memory.md.
 function status(python) {
-  console.error('Checking local Hindsight sign-in and plan permission…');
+  console.error('\nChecking local Hindsight sign-in and plan permission…');
   return memoryGrantStatus(python);
 }
 
@@ -118,9 +119,10 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
   if (!review.memory.chatgpt) return;
   let grant = status(hindsight.python);
   if (interactive && grant.signedIn !== null && !(grant.signedIn && grant.planUsage)) {
-    console.error(grant.signedIn ? 'Signed in to Hindsight. ChatGPT plan permission is missing.'
-      : 'Hindsight needs separate permission to use your ChatGPT plan for memory.');
-    console.error('Background memory generation can use your plan or credits. Manage usage at https://chatgpt.com/settings/usage');
+    prose(grant.signedIn ? '\nSigned in to Hindsight. ChatGPT plan permission is missing.'
+      : '\nHindsight needs separate permission to use your ChatGPT plan for memory.');
+    prose('Background memory generation can use your plan or credits.');
+    field('  Manage usage at ', 'https://chatgpt.com/settings/usage');
     const accepted = await choiceList('Memory access', [
       ['login', grant.signedIn ? 'Enable ChatGPT plan usage for Hindsight' : 'Sign in with ChatGPT'],
       ...(changeable ? [['change', 'Change memory settings']] : []),
@@ -131,8 +133,8 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
     if (isCancel(accepted)) return { ...review, status: 'cancelled',
       next: standalone ? signInSteps(review.models) : 'Hindsight’s ChatGPT permission check is pending.' };
     if (accepted === 'login') {
-      console.error(draft ? 'This Hindsight sign-in survives cancellation. Your draft stays unsaved.'
-        : 'Saved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
+      console.error(draft ? '\nThis Hindsight sign-in survives cancellation. Your draft stays unsaved.'
+        : '\nSaved settings are preserved. If interrupted, resume with ' + memoryLoginCommand + '.');
       // Send both native streams only to the owner's terminal, even with stdout redirected.
       // https://nodejs.org/api/child_process.html#optionsstdio
       const result = admin(hindsight.python, grant.signedIn ? ['login', '--enable-plan-usage'] : ['login'], ['ignore', 2, 2]);
@@ -142,7 +144,7 @@ export async function checkMemorySignIn(review, hindsight, { interactive = false
   }
   review.memory.authorization = grant;
   if (grant.signedIn && grant.planUsage) {
-    if (interactive) console.error('Hindsight reports signed in with plan permission. Access and inference remain unverified.');
+    if (interactive) prose('Hindsight reports signed in with plan permission. Access and inference remain unverified.');
     return;
   }
   const reason = grant.signedIn === null

@@ -3,7 +3,7 @@ import { multiselect, text } from '@clack/prompts';
 import { destinationReference, savedDestinations } from '../notifications/destination.mjs';
 import { clients } from './assistant-clients.mjs';
 import { callerAccess, selectedConnections } from './connections.mjs';
-import { ask, chooseExplicit, output, say } from './setup-prompts.mjs';
+import { ask, chooseExplicit, output, prose, say } from './setup-prompts.mjs';
 
 const phones = { linq: 'iMessage, RCS or SMS (Linq)', telegram: 'Telegram' };
 const order = [...Object.keys(phones), ...Object.keys(clients), 'mcp'];
@@ -49,12 +49,16 @@ export async function additions(saved, edits, first) {
       const next = new Map();
       for (const { id, app } of visits) if (app) next.set(id, edits.assistants?.get(id) ?? { app });
       edits.assistants = next;
-      if (visits.some(item => !item.app && !edits.channel.includes(item.id))) say(callerAccess);
-      if (visits.length) say('Setup order   ' + visits.map(item => item.label ?? item.id).join(' → '));
+      if (visits.some(item => !item.app && !edits.channel.includes(item.id))) {
+        prose('\n' + callerAccess);
+        say('');
+      }
+      if (visits.length) prose('Setup order   ' + visits.map(item => item.label ?? item.id).join(' → '));
       return [...edits.channel.filter(id => id === 'terminal'), ...visits.map(item => item.id)];
     }
     const index = await chooseExplicit('Name a connection for', options.map(({ label }, i) => [String(i), label]));
     const { channel, app } = options[Number(index)];
+    say('');
     const name = await ask(text({ output, message: 'Short name without private details, such as work',
       validate(value) {
         if (!/^[a-z0-9][a-z0-9_-]*$/.test(value ?? '')) return 'Use lowercase letters, digits, underscores or hyphens.';
@@ -68,10 +72,11 @@ export async function additions(saved, edits, first) {
 }
 
 export async function removals(saved, edits) {
-  say('Select the accounts to remove. Uncheck to undo. Save applies your choices.');
+  prose('Select the accounts to remove. Uncheck to undo. Save applies your choices.');
   const options = selectedConnections(saved).filter(item => item.channel !== 'terminal')
     .map(({ id, telegram, linq }) => ({ value: id, label: [id, telegram?.username && '@' + telegram.username,
       linq?.line ?? (id === 'linq' && saved.linq?.line)].filter(Boolean).join(' · ') }));
+  say('');
   const removed = await ask(multiselect({ output, options, message: 'Remove on save?',
     initialValues: edits.remove?.filter(id => id !== 'terminal'), required: false }));
   return [...(edits.remove ?? []).filter(id => id === 'terminal'), ...removed];
@@ -83,8 +88,9 @@ export async function updateDestinations(saved, edits, connections) {
   const lines = connections.filter(item => item.channel === 'linq');
   const original = new Map(selectedConnections(saved).map(item => [item.id, item]));
   const hosts = savedDestinations(saved.notifications).filter(item => item.kind !== 'linq');
-  if (lines.length) say('Select a Linq line to stop updates for all chats on it. Replies stay available. Clear a line to restore updates.');
-  say('Uncheck to undo a change. Save applies your choices.');
+  if (lines.length) prose('Select a Linq line to stop updates for all chats on it. Replies stay available. Clear a line to restore updates.');
+  prose('Uncheck to undo a change. Save applies your choices.');
+  say('');
   const off = new Set(await ask(multiselect({ output, message: 'Turn off updates for which destinations?',
     options: [
       ...lines.map(({ id }) => {

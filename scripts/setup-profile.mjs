@@ -4,7 +4,7 @@ import { clientProcess, clientOutput } from './coding-clients.mjs';
 import { join, resolve, basename, dirname, isAbsolute } from 'node:path';
 import { callerSkill, callerSkillSource } from './caller-skill.mjs';
 import { text } from '@clack/prompts';
-import { ask, chooseExplicit, output, say } from './setup-prompts.mjs';
+import { ask, chooseExplicit, output, field, prose, say } from './setup-prompts.mjs';
 import { home, settings, launchShell } from './settings.mjs';
 
 // Verify only the explicitly chosen private profile. The legacy manual
@@ -36,7 +36,8 @@ function localProfile(claw, name, env) {
 }
 
 async function profileName(claw) {
-  say('Use a local, private profile you control. Check its active path in the intended assistant environment.');
+  prose('Use a local, private profile you control. Check its active path in the intended assistant environment.');
+  say('');
   const input = await ask(text({ output, message: 'Local profile ID (default or a name, blank to finish later)',
     validate: value => !value || (claw ? /^[a-z0-9][a-z0-9_-]{0,63}$/i : /^[a-z0-9][a-z0-9_-]{0,63}$/).test(value)
       ? undefined : 'Use the profile ID from your client.' }));
@@ -135,45 +136,46 @@ export async function prepareProfile(app, current) {
   const name = await profileName(claw);
   if (!name) return;
   const target = localProfile(claw, name, launchShell);
-  if (!target) return say('Cannot verify this local profile. Check its path and routing before continuing.');
+  if (!target) return prose('Cannot verify this local profile. Check its path and routing before continuing.');
   const { root, source, inspect } = target;
   say(claw ? 'Verify this local Gateway’s state directory and run openclaw ' +
     (name === 'default' ? '' : '--profile ' + name + ' ') + 'config file --json.'
     : 'Run hermes profile show ' + name + ' and verify the local agent’s Path.');
-  say('Enter that path to check local routing and private profile settings. Leave blank to go back.');
+  prose('Enter that path to check local routing and private profile settings. Leave blank to go back.');
+  say('');
   const path = await ask(text({ output, message: 'Absolute path from ' + app }));
   if (!path) return;
   const manual = () => {
-    say('Use the selected profile’s private credential manager to supply the complete HTTP Basic header.');
-    say('Follow the registration steps with the variable reference. Never put the value in a command or a chat.');
-    say('If private access is unavailable, finish later. Check existing variables and permissions. See docs/mcp.md.');
+    prose('\nUse the selected profile’s private credential manager to supply the complete HTTP Basic header.');
+    prose('Follow the registration steps with the variable reference. Never put the value in a command or a chat.');
+    prose('If private access is unavailable, finish later. Check existing variables and permissions. See docs/mcp.md.');
   };
   const unsafe = () => {
-    say('Unable to verify the private profile or credential. Check existing settings and permissions before retrying.');
+    prose('Unable to verify the private profile or credential. Check existing settings and permissions before retrying.');
     manual();
   };
   if (path !== source) return unsafe();
   const identity = inspect();
   if (!identity) return unsafe();
-  say('Give ' + app + ' access to Jobber?');
-  say(app + ' will have the same access to Jobber as you.');
-  say('It can ask Jobber to use your files and run commands.');
-  say('Profile       ' + app + ' · ' + name);
-  say('Save a copy   ' + join(root, '.env'));
-  say('Other processes can inherit this long-lived credential. Removing the connection leaves the copy valid.');
-  say('Remove JOBBER_MCP_AUTHORIZATION in this profile separately. Refresh it if your Jobber password changes.');
+  prose('\nGive ' + app + ' access to Jobber?');
+  prose(app + ' will have the same access to Jobber as you.');
+  prose('It can ask Jobber to use your files and run commands.');
+  prose('\nProfile       ' + app + ' · ' + name);
+  field('Save a copy   ', join(root, '.env'));
+  prose('\nOther processes can inherit this long-lived credential. Removing the connection leaves the copy valid.');
+  prose('Remove JOBBER_MCP_AUTHORIZATION in this profile separately. Refresh it if your Jobber password changes.');
   const action = await chooseExplicit('Private access', [
     ['save', 'Save credential for this profile'], ['manual', 'Show manual instructions'], ['back', 'Back'],
   ], 'back');
   if (action === 'back') return;
   if (action === 'manual') { manual(); return; }
   if (!await current()) {
-    say('Jobber’s address or readiness changed. Refresh before continuing.');
+    prose('Jobber’s address or readiness changed. Refresh before continuing.');
     return;
   }
   const result = inspect(identity);
   if (!['saved', 'reused'].includes(result)) return unsafe();
-  say('Credential ' + result + ' for ' + app + ' · ' + name + '. Registration and access are unverified.');
-  say('Open a fresh client to load it. Jobber did not restart your assistant or subscribe it to updates.');
+  prose('\nCredential ' + result + ' for ' + app + ' · ' + name + '. Registration and access are unverified.');
+  prose('Open a fresh client to load it. Jobber did not restart your assistant or subscribe it to updates.');
   return name;
 }

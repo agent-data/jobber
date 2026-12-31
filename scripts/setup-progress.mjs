@@ -1,4 +1,4 @@
-import { isAccessible } from '@clack/core';
+import { getColumns, isAccessible, wrapTextWithPrefix } from '@clack/core';
 import { heading } from './choice-list.mjs';
 
 // Runtime events describe observed transitions. Elapsed time comes from one
@@ -20,24 +20,37 @@ export function startupProgress(next, output = process.stderr) {
   let timer;
   let began;
   const line = message => output.write(message + '\n');
+  // clearLine() erases only the current physical row. Clear exactly
+  // the rows of the last frame, including a timer on its own line.
+  // https://nodejs.org/api/tty.html#writestreamclearlinedir-callback
+  let extraRows = 0;
+  function clearFrame() {
+    output.cursorTo(0);
+    output.clearLine(0);
+    while (extraRows > 0) {
+      output.moveCursor(0, -1);
+      output.clearLine(0);
+      extraRows--;
+    }
+  }
   function render() {
     const seconds = Math.floor((performance.now() - began) / 1000);
     const elapsed = (seconds >= 60 ? Math.floor(seconds / 60) + 'm ' : '') + seconds % 60 + 's';
-    const value = stage[0] + '   [' + elapsed + ']';
-    if (plain) line(value);
+    const clock = '[' + elapsed + ']';
+    const value = stage[0] + '   ' + clock;
+    const frame = value.length > getColumns(output)
+      ? wrapTextWithPrefix(output, stage[0], '') + '\n  ' + clock : value;
+    if (plain) line(frame);
     else {
-      output.cursorTo(0);
-      output.clearLine(0);
-      output.write(value);
+      clearFrame();
+      extraRows = frame.split('\n').length - 1;
+      output.write(frame);
     }
   }
   function finish(success) {
     if (!stage) return;
     clearInterval(timer);
-    if (!plain) {
-      output.cursorTo(0);
-      output.clearLine(0);
-    }
+    if (!plain) clearFrame();
     if (!success) line('Stopped while ' + stage[0].toLowerCase() + '.');
     else if (stage[1]) line('✓ ' + stage[1]);
     stage = undefined;

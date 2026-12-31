@@ -55,21 +55,23 @@ test('setup reports ChatGPT priority after Eve trims the model ID', () => {
   assert.match(review.notices.join(' '), /Priority requested for main, deep, quick/);
 });
 
-test('readiness recommends setup for an unsaved model and model controls for a saved one', () => {
+test('a missing ChatGPT window stays diagnostic only before and after saving the model', () => {
   const { inspect, run } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
   const choice = ['--provider', 'chatgpt', '--model', 'gpt-6-luna-fast'];
   function checkProposed() {
     const { main, deep } = inspect(...choice).modelReadiness;
     assert.equal(main.status, 'unknown-capacity');
-    assert.match(main.next, /setup.*--context-window/);
-    assert.doesNotMatch(main.next, /npm run (models|build)/);
+    assert.equal(main.next, undefined);
     assert.deepEqual(deep, main);
   }
   checkProposed();
   assert.equal(run(setupArgs).status, 0);
   checkProposed();
   assert.equal(run(['setup', ...choice]).status, 0);
-  assert.match(inspect().modelReadiness.main.next, /npm run models -- pick/);
+  const saved = inspect().modelReadiness;
+  assert.equal(saved.main.status, 'unknown-capacity');
+  assert.equal(saved.main.next, undefined);
+  assert.deepEqual(saved.deep, saved.main);
 });
 
 test('setup promises a serving limit check only for selections Jobber can inspect locally', () => {

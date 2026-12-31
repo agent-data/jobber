@@ -1,7 +1,7 @@
 import { password } from '@clack/prompts';
 import { serverURL } from '../models/connections.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
-import { ask, approve, chooseExplicit, output, say } from './setup-prompts.mjs';
+import { ask, approve, chooseExplicit, field, output, prose, say } from './setup-prompts.mjs';
 import { directKeyIssue } from './settings.mjs';
 
 const memoryAddress = 'HINDSIGHT_API_LLM_BASE_URL';
@@ -24,21 +24,26 @@ export async function editServer(route, { inputs, lists, memory, shared, chatUse
   const key = dedicated ? memoryKey : route.key;
   const current = serverURL(route, key);
   if (!edit && memory && current && (chatUses || inputs.source(base) === 'entered')) return;
-  if (shared) say('This connection serves chat, scheduled work and managed memory. You can keep memory on the current server.');
-  if (chatUses && memory) say('Editing memory access leaves chat on its current server.');
+  if (shared) prose('This connection serves chat, scheduled work and managed memory. You can keep memory on the current server.');
+  if (chatUses && memory) prose('Editing memory access leaves chat on its current server.');
   const origin = URL.parse(current)?.origin;
   const previous = privateInput(key) ?? '';
   const full = route.auth === 'open-responses';
-  say(route.name + (full ? ' · Enter the full Responses endpoint.' :
+  say('');
+  prose(route.name + (full ? ' · Enter the full Responses endpoint.' :
     ' · Enter the API base URL. Bare addresses use /v1.'));
   const keep = origin ? ' Enter keeps ' + (current === route.url ? current : origin + ' and its current path') + '.' : '';
+  say('');
   const entered = await ask(password({ output, clearOnError: true, message: 'Server address (masked).' + keep,
     validate: text => address(text?.trim() || current, route) ? undefined :
       'Enter an HTTP or HTTPS URL without credentials, query or fragment.',
   }));
   const next = address(entered?.trim() || current, route);
   const changed = next !== current;
-  say('Server  ' + new URL(next).origin + ' · Jobber saves the address and optional key in your private .env.');
+  say('');
+  field('Server  ', new URL(next).origin);
+  prose('· Jobber saves the address and optional key in your private .env.');
+  say('');
   const reuse = !changed && previous.trim() && !directKeyIssue(key) &&
     await ask(approve('Use the existing key for this server? [Y/n]', true));
   const token = reuse ? previous : (await ask(password({ output, message: 'Optional server key · Enter for no key' }))).trim();

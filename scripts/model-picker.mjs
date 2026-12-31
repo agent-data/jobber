@@ -1,4 +1,5 @@
 import { choiceList } from './choice-list.mjs';
+import { prose } from './setup-prompts.mjs';
 import { withListedCapacity } from './model-readiness.mjs';
 import { serverURL, connectionIdentity, connections, providers, memoryProviders, eveDefault } from '../models/native.mjs';
 import { autocomplete, isCancel, select, text } from '@clack/prompts';
@@ -162,14 +163,14 @@ function providerAction(id) {
 }
 
 async function exactModel(io) {
-  io.output.write('Model access and compatibility remain unverified.\n');
+  io.output.write('\nModel access and compatibility remain unverified.\n\n');
   const value = await text({ ...io, message: 'Exact model ID', validate: value => value?.trim() ? undefined : 'Enter the exact model ID.' });
   return isCancel(value) ? null : { id: value.trim() };
 }
 
 async function search(io, inventory, { memory, suggested, role }, broader, current) {
   if (inventory.provider === 'ollama' && inventory.models.some(row => row.cloud))
-    io.output.write('Cloud models run remotely and lack structured output. Browse all models to see them.\n');
+    prose('Cloud models run remotely and lack structured output. Browse all models to see them.', io.output);
   const rows = broader ? inventory.models : languageModels(inventory, role, memory);
   if (memory && suggested && !broader) {
     const index = rows.findIndex(row => row.id === suggested);
@@ -187,9 +188,9 @@ async function search(io, inventory, { memory, suggested, role }, broader, curre
       : inventory.scope === 'account' ? 'This account lists no models.\n' : 'This catalog lists no models.\n');
     return 'more';
   }
-  if (broader) io.output.write('All models · some cannot chat, use tools or return structured responses.\n');
+  if (broader) prose('All models · some cannot chat, use tools or return structured responses.', io.output);
   if (rows.some(row => row.input != null || row.output != null))
-    io.output.write('Base USD per million tokens (input / output). Rates may vary.\n');
+    prose('Base USD per million tokens (input / output). Rates may vary.', io.output);
   // Only public Eve factories supply a recommendation. A base slug is
   // different from a priority ID. See docs/model-controls.md.
   const provider = inventory.provider;
@@ -233,7 +234,7 @@ async function browse(io, provider, options, current) {
     if (access === 'exact') return exactModel(io);
   }
   if (!route || memory?.custom && !server || customConnection(provider)) {
-    io.output.write('Custom or separate endpoint. Use an exact model ID. Public discovery is disabled.\n');
+    prose('Custom or separate endpoint. Use an exact model ID. Public discovery is disabled.', io.output);
     return exactModel(io);
   }
   const plan = provider === 'chatgpt';
@@ -242,12 +243,12 @@ async function browse(io, provider, options, current) {
   let { credential } = target;
   const say = line => io.output.write(line + '\n');
   const title = memory ? 'Memory model' : 'Chat model';
-  if (plan) say('Sign-in can renew your session and survives cancellation.');
+  if (plan) say('\nSign-in can renew your session and survives cancellation.');
   let entry = lists.get(target);
   const explicit = (memory && plan) || server;
   if (server) {
     const origin = URL.parse(serverURL(route, credential))?.origin;
-    if (origin) say('Server  ' + origin);
+    if (origin) say('\nServer  ' + origin);
     if (!prepareAccess) say('Set or change the server address and key with npm run setup.');
     if (!origin) return back();
   }
@@ -256,7 +257,7 @@ async function browse(io, provider, options, current) {
   if (manual) {
     if (!prepareAccess && credential && !route.optionalKey) await prepare(beforeList?.(credential, false));
     inventory = datedCatalog(provider);
-    say('This connection has no verified live model list.');
+    say('\nThis connection has no verified live model list.');
     action = inventory ? 'search' : 'more';
   }
   for (;;) {
@@ -277,9 +278,10 @@ async function browse(io, provider, options, current) {
             lists.signedIn = true;
             say('✓ Signed in to ChatGPT for Jobber.');
           }
+          say('');
           return accountProgress('Reading ChatGPT account models', signal => discoverModels(provider, { signal }), io.signal);
         }
-        say('Reading ' + route.name + ' ' + target.scope + ' models…');
+        say('\nReading ' + route.name + ' ' + target.scope + ' models…');
         return discoverModels(provider, { ...target, signal: io.signal });
       });
       inventory = entry.inventory;
@@ -291,7 +293,7 @@ async function browse(io, provider, options, current) {
     }
     if (action === 'search' || action === 'all') {
       const dated = entry?.error || manual ? ' · dated ' + inventory.observedAt.slice(0, 10) : '';
-      say((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '. Access and inference unverified.');
+      prose((inventory.scope === 'account' ? 'Account' : 'Public catalog') + ' · ' + inventory.models.length + ' models from ' + inventory.source + dated + '.\nAccess and inference unverified.', io.output);
       const row = await search(io, inventory, options, action === 'all', current);
       if (row === 'all') { action = row; continue; }
       if (row !== 'more') return row === 'back' ? back() : row;
@@ -365,10 +367,11 @@ export async function pickModelChoice(current, { input = process.stdin, output =
 export async function tuneSelection(current, metadata, { input = process.stdin, output = process.stderr, signal } = {}) {
   const io = { input, output, signal };
   const { provider, model } = current;
+  output.write('\n');
   if (metadata?.contextWindow) output.write(`Provider-listed context window: ${metadata.contextWindow} tokens.\n`);
-  if (metadata?.effort) output.write(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.\n`);
-  else output.write('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.\n');
-  output.write('A model listing cannot verify compatibility.\n');
+  if (metadata?.effort) prose(`Provider-listed effort: ${metadata.effort.join(', ')}. Eve's portable settings and mapping remain separate.`, output);
+  else prose('This listing does not establish supported reasoning settings. Eve and the provider validate the selected setting at runtime.', output);
+  output.write('A model listing cannot verify compatibility.\n\n');
   let speed;
   if (provider === 'gateway' && (metadata?.priority || current.speed)) {
     speed = await select({ ...io, message: 'Gateway speed', initialValue: current.speed ?? 'standard',
@@ -376,7 +379,7 @@ export async function tuneSelection(current, metadata, { input = process.stdin, 
         { value: 'fast', label: 'Fast (request priority, may cost more)' }] });
     if (isCancel(speed)) return null;
   }
-  if (provider === 'chatgpt' && model.trim().endsWith('-fast')) output.write('Eve requests priority for this ChatGPT ID. Plan usage can differ.\n');
+  if (provider === 'chatgpt' && model.trim().endsWith('-fast')) prose('Eve requests priority for this ChatGPT ID. Plan usage can differ.', output);
   const reasoning = await autocomplete({ ...io, message: 'Reasoning (Eve setting)',
     initialValue: current.reasoning,
     options: reasoningLevels.map(value => ({ value, label: value,

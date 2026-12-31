@@ -373,6 +373,8 @@ def check_setup_order(output, *, managed):
              "Messaging", "iMessage, RCS or SMS (Linq)", "Telegram", "Assistants",
              "OpenClaw", "Hermes", "Claude Code", "Codex", "OpenCode", "Other MCP app", "A2A app",
              "Enter Continue or skip", "No extra connections"]
+    startup = output.split("Startup preferences", 1)[1].split("What would you like to connect?", 1)[0]
+    assert "heartbeat" not in startup.lower() and "four hours" not in startup
     position = 0
     for label in order:
         position = output.index(label, position) + len(label)
@@ -388,6 +390,10 @@ def check_first_chat(output, warnings):
     assert positions == sorted(positions) and start.count("Next   Open chat") == 1
     assert re.search(r"(?:Building Jobber|Preparing local database|Starting Hindsight \(memory\)|Starting Jobber) +\[[1-9]\d*s\]", start)
     assert "Hindsight needs separate permission" not in start
+    approval = start.split("Save and start Jobber", 1)[0]
+    assert "397 MB" not in approval and "Memory access" not in approval
+    assert "heartbeat" not in approval.lower() and "quiet checks" not in approval
+    assert start.count("Heartbeat  active · every four hours") == 1
     assert re.search(r"Next run +.+ \d{2}:\d{2} UTC \(scheduled\)", start)
     assert "Check status" in start and " status" in start
     assert "Stop background work" in start and "This conversation can receive updates." in start
@@ -473,9 +479,11 @@ def managed_return(owner, app, command, steps, options, full):
 
 def installed_commands(output):
     before_wizard = output.split("── Model provider", 1)[0]
-    commands = [line.strip() for line in before_wizard.splitlines() if line.strip().endswith((" setup", " status"))]
-    assert len(commands) == 1 and commands[0].startswith("Resume setup   ")
-    setup = commands[0].split("Resume setup   ", 1)[1]
+    commands = [line.strip() for line in before_wizard.splitlines()
+                if line.strip() != "Resume setup" and line.strip().endswith((" setup", " status"))]
+    assert len(commands) == 1
+    setup = commands[0].removeprefix("Resume setup   ")
+    assert "Resume setup   " + setup in before_wizard or "Resume setup\n    " + setup in before_wizard
     assert setup.endswith(" setup")
     return setup, setup.removesuffix("setup") + "status"
 

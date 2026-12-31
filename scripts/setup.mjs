@@ -486,7 +486,7 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     return runningSetup(review, { current, interactive: !options.json });
   }
   if (options.defer) return { ...review, status: 'deferred' };
-  if (!options.json) console.error('Settings saved. Checking selected services and software…');
+  if (!options.json) console.error('\nSettings saved. Checking selected services and software…');
   for (const [id, checked] of options.checked ?? []) {
     if (checked.telegram && !issues.has(id)) completed.push(id + ' identity and receiver check');
     if (checked.linq?.chatId) completed.push(id + ' direct conversation');

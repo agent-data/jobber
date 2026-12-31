@@ -99,6 +99,12 @@ if sys.argv[1:] == ["servers"]:
               (b"Exact model ID", b"gpt-oss:20b\r")]
     _, shown = wizard(custom + [(b"Memory service", b"\x1b")])
     assert b"Reading Custom" not in shown and not (root / ".env").exists()
+    # The terminal can soft-wrap a long origin. Setup must not insert
+    # a newline into the address when it is copied. Exit before lookup.
+    origin = b"https://generativelanguage.googleapis.com"
+    _, narrow = wizard([custom[0], (b"Server address", origin + b"/v1beta\r"),
+                        (b"Optional server key", b"\x1b")], env=dict(os.environ, COLUMNS="32"))
+    assert origin in narrow.rpartition(b"Server")[2] and b"/v1beta" not in narrow
     stopped = [(b"Model provider", find_provider(b"Ollama (Local")),
                (b"Server address", b"http://127.0.0.1:1/v1\r"),
                (b"Optional server key", b"\r"),
@@ -403,7 +409,7 @@ if sys.argv[1:] == ["mixed-defer"]:
         order += [b"How would you like to receive messages?", b"Check the BotFather token",
                   b"Finish Telegram setup later.", b"Connect Claude Code", b"Save and finish later"]
         assert [shown.index(label) for label in order] == sorted(shown.index(label) for label in order)
-        assert "Telegram → Claude Code".encode() in shown and b"Start within five minutes" not in shown
+        assert "Telegram → Claude Code".encode() in b" ".join(shown.split()) and b"Start within five minutes" not in shown
         assert b"Jobber added" not in shown and not (home / "runtime.json").exists()
         settings = json.loads((home / "config.json").read_text())
         assert [item["id"] for item in settings["connections"]] == ["terminal"] + (["linq"] if index == 2 else []) + ["telegram", "mcp:claude"]
@@ -431,6 +437,11 @@ if sys.argv[1:] == ["assistant-defer"]:
     order = [optional, b"Messaging", b"Assistants", b"Connect Claude Code", b"all your Claude Code projects",
              b"Connect without the skill", b"Save and finish later"]
     assert [shown.index(label) for label in order] == sorted(shown.index(label) for label in order)
+    # Static guidance and the active Clack frame share one boundary.
+    access = shown.replace(b"\r", b"").split(b"Connect Claude Code", 1)[1]
+    assert b"all your Claude Code projects.\n\nUser settings" in access
+    assert b"\n\nClaude saves a copy" in access
+    assert "instructions.\n\n── Claude Code access".encode() in access.replace(b"\x1b[?25l", b"")
     if os.environ.get("ACCESSIBLE"):
         assert b"Claude Code   Selected" in shown
     else:
@@ -1087,6 +1098,12 @@ if sys.argv[1:] == ["memory-plan"]:
     choose = direct + [(b"Memory service", mark), (b"Sign in with ChatGPT", b"\r")]
     _, result = wizard(choose + [(b"Press Space", b"\x1b")], env=env, step_timeout=45)
     assert b"separate permission" in result and b"Settings saved" not in result
+    # Check the settled output between menus, independent of cursor redraws.
+    text = result.replace(b"\r\n", b"\n")
+    assert "\n✓ Hindsight installed\n  Memory model   ".encode() in text
+    assert b"Use Review or change settings to change the memory model." in text
+    assert b"\n\nChecking local Hindsight sign-in and plan permission" in text and b"\n\nHindsight needs separate permission" in text
+    assert b"\n  Manage usage at https://chatgpt.com/settings/usage\n" in text
     assert b"agent-data API key" not in result and b"Checking ChatGPT sign-in" not in result
     assert not root.exists()
     _, result = wizard(choose + [(b"Press Space", up + mark)], env=env, step_timeout=45, exit_code=0)
@@ -1336,7 +1353,8 @@ if sys.argv[1:] == ["prepared"]:
     for answer, status in [(cancel, 1), (later, 0)]:
         _, result = wizard([answer], exit_code=status)
         assert b"Save and start Jobber" in result and optional not in result
-        assert b"quiet checks" in result and b"Building Jobber" not in result
+        assert b"quiet checks" not in result and b"Building Jobber" not in result
+        assert b"Startup resumes" not in result and b"Starting Jobber can resume" not in result
         assert result.count(b"JOBBER_HOME=") == 1 and b" --start" not in result
     sys.exit(0)
 if sys.argv[1:] == ["empty"]:
@@ -1458,6 +1476,18 @@ if sys.argv[1:] == ["memory"]:
     for item in [b"Hindsight installed", b"(Hindsight default)", b"agent-data", optional, finish]:
         assert item in result, item
     assert result.index(b"(Hindsight default)") < result.index(b"agent-data") < result.index(optional)
+    startup = result.split(b"Startup preferences", 1)[1].split(optional, 1)[0]
+    assert b"heartbeat" not in startup.lower() and b"four hours" not in startup
+    assert b"Paid tasks" not in startup and b"Keys set only" not in startup
+    launch = result.split(b"No extra connections", 1)[1].split(b"Save and start Jobber", 1)[0]
+    # Only the action menu belongs between the completed choice and Start.
+    for recap in [b"First start", b"Hugging Face", b"Chat   ", b"Memory access", b"Start at login",
+                  b"Local Hindsight", b"heartbeat", b"four hours", b"quiet checks", b"cost money",
+                  b"Models receive", b"Search criteria", b"plaintext", b"Startup resumes"]:
+        assert recap not in launch, recap
+    full_review = result.split(b"Unsaved review", 1)[1]
+    for item in [b"Local Hindsight", b"heartbeat", b"quiet checks", b"Search criteria go to agent-data."]:
+        assert item in full_review, item
     assert b"Use this model and start" not in result and b"gpt-4.1-mini" in result
     assert b"Settings saved" in result and b"Building Jobber" not in result
     edit = [change, (b"Change memory model", down * 5 + b"\r")]
@@ -1494,22 +1524,29 @@ if not intel:
     assert b"Hindsight" in local and b"CPU" in local and b"hindsight-api==" in local
     assert optional not in local and b"agent-data API key" not in local
     assert b"separate permission" not in local
+    details = local.replace(b"\r\n", b"\n")
+    assert b"Jobber uses Hindsight to remember your preferences and past searches." in details
+    assert b"\n\nLocal installation needs several GB of disk space.\nRetrieval uses CPU by default." in details
+    assert b"\n\n  Software to install\n" in details
+    assert "\n  • hindsight-api==".encode() in details and b"\n\nLocal memory sends" in details
 memory = direct + external
 search = cancel_at(memory + [(b"agent-data API key", b"\x1b")])
 assert b"https://agent-data.motie.dev/settings/account#api-key" in search
-assert b"find current job openings" in search
+assert b"Jobber uses agent-data to find current job openings.\n\nGet your API key" in search.replace(b"\r", b"")
+assert b"Jobber sends your messages" not in search and b"Jobber saves your key in plaintext" not in search
 service = memory + search_key
 for columns in ("60", "80"):
     connections = cancel_at(service + [(optional, b"\x1b")], env=dict(os.environ, COLUMNS=columns))
     # The preceding account retry list has its own Space hint.
     connections = connections.partition(optional)[2]
     assert checked not in connections and b"Terminal" not in connections
+    assert b"Telegram\n\n  Assistants\n" in connections.replace(b"\r", b"")
     assert connections.count(b"Space Select") == 1 and b"Space: select" not in connections
     for name in [b"iMessage, RCS or SMS (Linq)", b"Telegram", b"OpenClaw", b"Hermes", b"Claude Code", b"A2A app"]:
         assert name in connections
 common = service + [skip]
 review = cancel_at(common + [cancel])
-assert b"openai / gpt-4.1" in review and b"plaintext" in review
+assert b"openai / gpt-4.1" in review and b"Jobber saves keys in plaintext in your private .env." in review
 assert b"External Hindsight" in review and b"pg0-embedded==" in review
 assert b"hindsight-api==" not in review
 for evidence in [b"Software to install", b"Review or change settings", b"View technical details"]:
@@ -1518,9 +1555,14 @@ for detail in [b"Linq", b"adapter constructed", b"catalog entries", b"shared own
     assert detail not in review, detail
 _, override = wizard(common + [change, (b"Reasoning and model options", down + b"\r"),
                     (b"Reasoning (Eve setting)", b"low\r"), change, (b"Change connections", b"\x1b")])
-assert b"low reasoning" in override and override.count(b"Checking agent-data access") == 1
-details = cancel_at(common + [(finish, down * 3 + b"\r"), (b"Back to review", b"\x1b")])
+assert b"openai / gpt-4.1" in override and b"low reasoning" in override
+assert override.count(b"Checking agent-data access") == 1
+details, closed = wizard(common + [(finish, down * 3 + b"\r"), (b"Back to review", b"\x1b")])
 assert b"Checkout build inspection" in details and b"Credentials" in details
+assert b"\n\nCheckout build inspection" in details.replace(b"\r", b"")
+assert b"Run npm run connect after startup." in details
+assert b"Setup cancelled" in closed and b"Changes not saved" in closed
+assert closed.count(b"JOBBER_HOME=") == 1 and b"\n\nJOBBER_HOME=" in closed.replace(b"\r", b"")
 
 # External addresses and custom account settings must stay private.
 review = cancel_at(direct + [external[0], (b"Hindsight API URL", b"http://127.0.0.1:8888/private-path\r"), *search_key, skip, cancel])
@@ -1542,7 +1584,7 @@ if not intel:
     assert b"public Gateway catalog" in review
 custom = dict(os.environ, OPENAI_BASE_URL="http://localhost:11434/v1")
 _, review = wizard([(provider, find_provider(openai)), enter_id[1], (b"Memory service", b"\x1b")], env=custom)
-assert b"localhost:11434" not in review and b"Public discovery is disabled" in review
+assert b"localhost:11434" not in review and b"Public discovery is disabled" in b" ".join(review.split())
 pinned = dict(os.environ, JOBBER_TIMEZONE="America/Chicago", JOBBER_HINDSIGHT_MODE="external")
 review = cancel_at(direct + [*search_key, skip, change, (b"Change connections", b"\x1b")], env=pinned)
 assert b"America/Chicago" in review and b"JOBBER_TIMEZONE" in review and b"Change time zone" not in review

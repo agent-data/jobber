@@ -148,7 +148,13 @@ export async function setupCommand(args) {
     }
     if (operation === 'wizard' || operation === 'software-picker') {
       if (operation === 'software-picker' && completed.length) console.error('Completed steps  ' + completed.join(', '));
-      console.error(result.next);
+      // An incomplete setup can include a repair command even on the
+      // first line. Keep commands and pasteable messages verbatim.
+      const { prose, say } = await import('./setup-prompts.mjs');
+      const [outcome, ...instructions] = result.next.split('\n');
+      if (result.status === 'incomplete') say('\n' + outcome);
+      else prose('\n' + outcome);
+      if (instructions.length) console.error((instructions[0] ? '\n' : '') + instructions.join('\n'));
       if (['cancelled', 'needs-memory-login', 'incomplete'].includes(result.status)) process.exitCode = 1;
     }
   } catch (error) {
@@ -167,7 +173,7 @@ export async function setupCommand(args) {
       if (wizardHome && completed.includes('settings')) console.error('Settings saved. Setup is incomplete.');
       else if (wizardHome && completed.includes('stopped Jobber')) console.error('Jobber stopped. Check the completed steps before restarting.');
       else if (wizardHome && completed.length) console.error('Settings were not saved. Review the completed steps before retrying.');
-      console.error(next);
+      console.error(wizardHome ? '\n' + next : next);
     }
     // Let piped output finish. https://nodejs.org/api/process.html#processexitcode
     process.exitCode = 1;

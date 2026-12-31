@@ -129,7 +129,7 @@ test('a service without a verified list offers its own dated public names, even 
     ['Model provider', 'MiniMax\x1b[B \r'], ['MiniMax-M2', '\x1b'],
   ]);
   assert.equal(await pickModelChoice(undefined, ui), null);
-  assert.match(ui.transcript(), /Models.dev.*dated \d{4}-\d{2}-\d{2}.*unverified/);
+  assert.match(ui.transcript(), /Models\.dev.*dated \d{4}-\d{2}-\d{2}\.\r?\nAccess and inference unverified\./);
   assert.match(ui.transcript(), /MiniMax-M2/);
   assert.match(ui.transcript(), /Browse all models/);
   assert.match(ui.transcript(), /Enter a model ID/);

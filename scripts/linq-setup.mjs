@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { password } from '@clack/prompts';
-import { ask, cancel, channelCheck, chooseExplicit, output, say, section } from './setup-prompts.mjs';
+import { ask, cancel, channelCheck, chooseExplicit, output, field, prose, say, section } from './setup-prompts.mjs';
 import { updateSettings } from '../models/settings.mjs';
 import { configuredLinqChat } from '../notifications/destination.mjs';
 import { directChat, linqClient, matchingChats } from '../notifications/linq-chats.mjs';
@@ -71,10 +71,11 @@ async function lookup(key, expected, accounts, interactive, description, read) {
 
 const later = ['later', 'Set up later'];
 async function ownerPhone() {
-  say('What number should Jobber text when it has an update for you?');
-  say('Enter the number you text from. Jobber will check direct chats with that number.');
-  say('Already texted Jobber on this line? Choose an existing conversation.');
-  say('Leave blank for that option or to set up Linq later.');
+  prose('\nWhat number should Jobber text when it has an update for you?');
+  prose('Enter the number you text from. Jobber will check direct chats with that number.');
+  prose('\nAlready texted Jobber on this line? Choose an existing conversation.');
+  prose('Leave blank for that option or to set up Linq later.');
+  say('');
   const number = await ask(password({ output, message: 'Your mobile number (include + and country code)',
     validate: value => value && !e164(value) ? 'Use +, country code and digits only.' : undefined }));
   if (number) return number;
@@ -110,12 +111,13 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
   let step = 'assigned lines';
   if (inputs) {
     section('Connect Linq' + (id === 'linq' ? '' : ' · ' + id));
-    say('Get your API token at https://dashboard.linqapp.com/api-tooling');
+    field('Get your API token at ', 'https://dashboard.linqapp.com/api-tooling');
+    say('');
   }
   if (interactive) {
-    if (chatId) say('Jobber will check the assigned numbers and your saved direct chat with Linq.');
-    else if (phone) say('Jobber will check the assigned numbers and direct chats with your supplied phone number.');
-    else say('Jobber will ask before listing participants on the line. It checks no message history.');
+    if (chatId) prose('Jobber will check the assigned numbers and your saved direct chat with Linq.');
+    else if (phone) prose('Jobber will check the assigned numbers and direct chats with your supplied phone number.');
+    else prose('Jobber will ask before listing participants on the line. It checks no message history.');
     if (inputs && key) {
       const action = await chooseExplicit('Find your Linq numbers with the existing token?', [
         ['reuse', 'Check assigned numbers with Linq'], ['replace', 'Use a different token'], later,
@@ -130,7 +132,8 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
         return blocked('Update ' + names.api + ' in your shell and retry.');
       const sharing = config.connections.find(item => item.id !== id && item.linq && linqInputs(item.id).key === names.api);
       if (sharing) return blocked('This token is shared with ' + sharing.id + '. Give that line its own key before replacing the shared one.');
-      say('Press Enter to find your Linq numbers, or leave blank to set up later.');
+      prose('\nPress Enter to find your Linq numbers, or leave blank to set up later.');
+      say('');
       const entered = await inputs.collect(names.api, { message: 'Linq API token', optional: true, replace: true });
       if (entered === false) throw cancel;
       if (!entered) return blocked('Set up later');
@@ -169,7 +172,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
       if (config.connections.some(other => other.id !== id && (other.linq?.line === line || other.linq?.numberId === numberId)) ||
           id !== 'linq' && config.linq?.line === line) return blocked('This line is already selected. Repair its existing connection.');
       if (interactive) say('Jobber’s Linq number  ' + line);
-      if (inputs) say('Anyone who reaches this line can ask Jobber to use your files and run commands.');
+      if (inputs) prose('\nAnyone who reaches this line can ask Jobber to use your files and run commands.');
       // An owner ID can narrow the results locally, but only a phone or
       // selected chat can narrow the provider request. See docs/linq.md.
       if (!phone && !chatId && !browse) {
@@ -179,7 +182,7 @@ export async function prepareLinqSetup(id = 'linq', { interactive = false, accou
       }
       if (line === phone || phone && !e164(phone)) {
         if (inputs && !process.env[names.phone]) {
-          say('Enter your own mobile number, different from Jobber’s number.');
+          prose('Enter your own mobile number, different from Jobber’s number.');
           phone = undefined;
           browse = false;
           continue;

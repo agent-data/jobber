@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { connectionPath, memoryField } from '../models/connections.mjs';
 import { privateInput } from '../models/direct-endpoints.mjs';
 import { separateCloud } from './managed-memory.mjs';
-import { ask, approve, output, say } from './setup-prompts.mjs';
+import { ask, approve, output, prose, say } from './setup-prompts.mjs';
 
 // Region lookup uses the SDK's local configuration provider only. Resolving
 // credentials here could refresh an account before an owner requests a list.
@@ -17,6 +17,7 @@ async function regionFor(profile) {
 
 async function field(message, initialValue, optional = false, hostname = false) {
   const { isValidHostnamePart } = await import('@ai-sdk/provider-utils');
+  say('');
   return (await ask(text({ output, message, initialValue,
     validate: value => {
       if (!value?.trim()) return optional ? undefined : 'Enter a value.';
@@ -40,31 +41,32 @@ async function edit(route, current) {
   if (route.cloud === 'aws') {
     if (route.auth === 'profile') {
       fields.AWS_PROFILE = await field('Which AWS profile should Jobber use?', fields.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default');
-      say('AWS manages this profile and renews supported sessions. Jobber saves the profile name and file references.');
+      prose('\nAWS manages this profile and renews supported sessions. Jobber saves the profile name and file references.');
     }
     const region = fields.AWS_REGION || process.env.AWS_DEFAULT_REGION || await regionFor(fields.AWS_PROFILE);
     fields.AWS_REGION = await field('AWS region', region, false, true);
     if (route.required.includes('ANTHROPIC_AWS_WORKSPACE_ID'))
       fields.ANTHROPIC_AWS_WORKSPACE_ID = await field('Claude workspace ID', fields.ANTHROPIC_AWS_WORKSPACE_ID);
     if (fields.AWS_ENDPOINT_URL_BEDROCK_RUNTIME || fields.AWS_ENDPOINT_URL)
-      say('Check the custom AWS runtime address privately. Jobber will save it with this connection. Enter an exact model ID.');
+      prose('\nCheck the custom AWS runtime address privately. Jobber will save it with this connection. Enter an exact model ID.');
   } else if (route.cloud === 'google') {
     fields.GOOGLE_VERTEX_PROJECT = await field('Google Cloud project', fields.GOOGLE_VERTEX_PROJECT ||
       process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT);
     fields.GOOGLE_VERTEX_LOCATION = await field('Vertex location', fields.GOOGLE_VERTEX_LOCATION || process.env.GOOGLE_CLOUD_LOCATION, false, true);
-    say(fields.GOOGLE_APPLICATION_CREDENTIALS ? 'Using the file referenced by GOOGLE_APPLICATION_CREDENTIALS.' :
+    say('');
+    prose(fields.GOOGLE_APPLICATION_CREDENTIALS ? 'Using the file referenced by GOOGLE_APPLICATION_CREDENTIALS.' :
       fields.CLOUDSDK_CONFIG ? 'Using Application Default Credentials from CLOUDSDK_CONFIG.' :
       'Using Application Default Credentials for this computer account.');
   } else {
     fields.AZURE_RESOURCE_NAME = await field('Azure OpenAI resource name', fields.AZURE_RESOURCE_NAME, false, true);
     if (route.auth === 'entra') {
-      say('Using Azure CLI. Listing deployments needs a subscription ID and resource group. Leave these blank for exact entry.');
+      prose('\nUsing Azure CLI. Listing deployments needs a subscription ID and resource group. Leave these blank for exact entry.');
       fields.AZURE_TENANT_ID = await field('Azure tenant ID (optional)', fields.AZURE_TENANT_ID, true);
       fields.AZURE_SUBSCRIPTION_ID = await field('Azure subscription ID (optional)', fields.AZURE_SUBSCRIPTION_ID, true);
       if (fields.AZURE_SUBSCRIPTION_ID)
         fields.AZURE_RESOURCE_GROUP = await field('Azure resource group (optional)', fields.AZURE_RESOURCE_GROUP, true);
       else fields.AZURE_RESOURCE_GROUP = '';
-    } else say('Use an API key for this resource, then enter the exact deployment name.');
+    } else prose('Use an API key for this resource, then enter the exact deployment name.');
   }
   return fields;
 }
@@ -96,7 +98,7 @@ export async function editCloud(route, { inputs, key, memory, chat, existing, li
         prior[existing.key] = privateInput(existing.key);
       }
       inputs.stage(forMemory(prior));
-      say('Managed memory will keep its previous cloud settings.');
+      prose('\nManaged memory will keep its previous cloud settings.');
     }
   }
   if (!memory && route.auth === 'entra' && moved('AZURE_RESOURCE_NAME') && privateInput('AZURE_API_KEY'))
@@ -109,7 +111,7 @@ export async function editCloud(route, { inputs, key, memory, chat, existing, li
   const shell = credential && inputs.source(credential) === 'environment';
   if (!shell) inputs.stage(draft);
   if (credential && (replace || !['file', 'entered'].includes(inputs.source(credential)))) {
-    if (replace) say('This destination needs its own key. Jobber will replace the previous key.');
+    if (replace) prose('\nThis destination needs its own key. Jobber will replace the previous key.');
     await key(credential, Boolean(replace));
     if (shell) inputs.stage({ ...draft, [credential]: privateInput(credential) });
   }

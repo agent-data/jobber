@@ -252,6 +252,7 @@ export function prepareEnvironment(plan, completed, { interactive = false } = {}
   const directory = dirname(dirname(python));
   const installed = preparing([directory, ...(plan[requirements].python ? [join(home, 'python')] : [])], home);
   function run(args, message, env = platformEnvironment()) {
+    if (interactive) console.error();
     console.error(message);
     // uv can include entire registry URLs and transport errors. Keep its
     // diagnostics off the screen and describe the observed cause instead.
@@ -291,7 +292,7 @@ export function prepareEnvironment(plan, completed, { interactive = false } = {}
     const cpu = packages.includes(localLLM) ? ['--only-binary', 'llama-cpp-python', '--find-links', cpuWheels] : [];
     run(['--no-python-downloads', 'pip', 'install', '--python', python, '--only-binary', 'pg0-embedded', ...backend, ...cpu, ...packages], 'Installing ' + packages.join(', '));
     completed.push(...packages);
-    console.error('Installed ' + packages.join(', ') + '. Checking the environment…');
+    console.error('Installed ' + packages.join(', ') + (interactive ? '.\n' : '. ') + 'Checking the environment…');
   }
   installed();
 }

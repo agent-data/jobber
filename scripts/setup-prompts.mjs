@@ -1,3 +1,4 @@
+import { wrapTextWithPrefix } from '@clack/core';
 import { choiceList, heading } from './choice-list.mjs';
 import { command } from './setup-commands.mjs';
 import { isCancel, multiselect, select, selectKey, spinner } from '@clack/prompts';
@@ -5,6 +6,25 @@ import { featureChoices, softwareOnly } from './setup-software.mjs';
 
 export const output = process.stderr;
 export const say = line => output.write(line + '\n');
+
+// Wrap human-readable paragraphs only. Clack keeps whitespace on wrapped
+// rows, so remove the carry-over space without changing deliberate indents.
+// https://bomb.sh/docs/clack/packages/core/#layout-utilities
+export function prose(text, stream = output) {
+  const wrapped = wrapTextWithPrefix(stream, text, '', '', '',
+    (line, index) => index ? line.trim() : line.trimEnd());
+  return stream.write(wrapped + '\n');
+}
+
+// Keep a path or link intact even when it cannot fit beside its label.
+// Commands and configuration blocks go straight to say() for copying.
+export function field(label, value) {
+  const row = label + value;
+  if (!wrapTextWithPrefix(output, row, '').includes('\n')) return say(row);
+  prose(label.trimEnd());
+  return say(value);
+}
+
 export const section = title => say(heading(title) + '\n');
 export const cancel = Symbol('cancel');
 export async function ask(promise) {
@@ -43,19 +63,20 @@ export function connectionSummary(item) {
 
 export function showSoftware(review) {
   for (const tool of review.software) {
-    say((tool.ready ? 'Reuse ' : 'Download ') + tool.label + '  ' + tool.features.map(item => item.label).join(', '));
+    prose((tool.ready ? 'Reuse ' : 'Download ') + tool.label + '  ' + tool.features.map(item => item.label).join(', '));
     for (const item of tool.features) say(item.next);
   }
-  if (review.downloads.length) say('Software to install  ' + review.downloads.join(', '));
+  if (review.downloads.length) prose('Software to install  ' + review.downloads.join(', '));
 }
 
 // Clack defaults to yes. A cancellation must preserve the same resume command
 // as declining after a save. https://bomb.sh/docs/clack/packages/prompts/#confirmation
 export async function approveDownloads(review) {
   if (review.services) {
-    say((review.services.installBeforeSave ? 'Settings unchanged. ' : 'Settings saved. ') + 'Software to install  ' + review.downloads.join(', '));
-    for (const line of review.services.guidance) say(line);
+    prose((review.services.installBeforeSave ? 'Settings unchanged. ' : 'Settings saved. ') + 'Software to install  ' + review.downloads.join(', '));
+    for (const line of review.services.guidance) prose(line);
   } else showSoftware(review);
+  say('');
   const answer = await approve('Install the listed software now?');
   return isCancel(answer) ? null : answer;
 }
@@ -64,6 +85,7 @@ export async function approveDownloads(review) {
 export async function prepareSoftware(completed) {
   try {
     say('This leaves settings, accounts and running services alone.');
+    say('');
     const feature = await pickFeatures([], true);
     const result = await softwareOnly({ feature }, completed, approveDownloads);
     if (result.status === 'software-ready' && !completed.length)

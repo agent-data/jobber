@@ -110,6 +110,10 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
         // Eve's live host retains a constructed provider instance on a
         // lookup failure. A Gateway string cannot take that path.
         const gateway = typeof selection.model === 'string';
+        // A ChatGPT subscription uses Eve's codex provider. Rebuilding the
+        // same catalog can't establish its limit from the OpenAI API entry.
+        // See docs/model-controls.md#check-a-model-or-repair-a-blocked-choice.
+        if (!gateway && choice.provider === 'chatgpt') return { status: 'unknown-capacity' };
         if (hasServingContext(choice))
           return { status: 'unknown-capacity', next: 'Jobber checks the serving limit at use. For long searches, aim for 64K tokens if memory allows. Retry with the server running or use --context-window with a verified limit.' };
         if (proposed) return { status: gateway ? 'blocked' : 'unknown-capacity',
@@ -137,20 +141,23 @@ export function conversationNext({ modelReadiness }) {
   return `Run ${command('connect')} to start a terminal conversation.`;
 }
 
-export function showModelReadiness(report) {
+export function showModelReadiness(report, print = console.error) {
   if (!report) return;
   const { build, main, deep, quick } = report;
   const count = build.catalogEntries === undefined ? '' : `, ${build.catalogEntries} catalog entries`;
-  console.error('Checkout build inspection  ' + build.inspection + count + '. Authorization and inference are unverified.');
+  print('Checkout build inspection  ' + build.inspection + count + '. Authorization and inference are unverified.');
   if (build.diagnostics?.codes.includes('compile/model-metadata-unavailable'))
-    console.error('Eve could not read the model catalog (compile/model-metadata-unavailable).');
+    print('Eve could not read the model catalog (compile/model-metadata-unavailable).');
+  // Next steps can embed a quoted launcher. Leave shell input on one line.
   if (build.next) console.error(build.next);
   function role(name, result, previous) {
+    // Leave a non-blocking lookup with no action in the structured report.
+    if (result.status === 'unknown-capacity' && !result.next) return;
     const outcome = result.status === 'resolved'
       ? `resolved, ${result.contextWindowTokens} context tokens (${result.windowSource})`
       : result.status === 'unknown-capacity' ? 'provider retained, context window unknown'
       : result.status.replaceAll('-', ' ');
-    console.error(name + '  ' + outcome);
+    print(name + '  ' + outcome);
     if (result.next && result.next !== previous?.next) console.error(result.next);
   }
   role('Conversation and scheduled work', main);

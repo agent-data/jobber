@@ -2,13 +2,13 @@ import { confirm } from '@clack/prompts';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { connectionFields, envPath } from './settings.mjs';
 import { credentialHelp } from './setup-guidance.mjs';
-import { ask, cancel, chooseExplicit, output, say, section } from './setup-prompts.mjs';
+import { ask, cancel, chooseExplicit, output, field, prose, say, section } from './setup-prompts.mjs';
 
 // The SDK owns searches. 0.3.0 has no basic account method. Only the
 // documented service has this contract. See docs/storage.md#private-input.
 async function checkSearchKey() {
   for (;;) {
-    say('Checking agent-data access…');
+    say('\nChecking agent-data access…');
     let rejected = false;
     try {
       const response = await fetch('https://agent-data.motie.dev/api/v1/account', {
@@ -36,12 +36,19 @@ async function checkSearchKey() {
   }
 }
 
+export function showCredentialHelp(name) {
+  const help = credentialHelp[name];
+  const url = help.lastIndexOf('https://');
+  if (url < 0) prose(help);
+  else field(help.slice(0, url), help.slice(url));
+}
+
 // Called only at a credential prompt. Neither review nor save touches accounts.
 export async function accountKey(inputs, name, service, replace = false) {
   const source = inputs.source(name);
   if (!replace && (source === 'file' || source === 'entered')) return;
   if (name === 'AWS_BEARER_TOKEN_BEDROCK' || name === 'JOBBER_MEMORY_AWS_BEARER_TOKEN_BEDROCK') {
-    say('Enter a long-term Bedrock API key. For short-lived credentials, choose an AWS profile instead.');
+    prose('\nEnter a long-term Bedrock API key. For short-lived credentials, choose an AWS profile instead.');
     replace = true;
   }
   const search = name === 'AGENT_DATA_API_KEY';
@@ -54,15 +61,23 @@ export async function accountKey(inputs, name, service, replace = false) {
   const address = base && privateInput(base);
   const custom = address && (search ? address.replace(/\/$/, '') !== 'https://agent-data.motie.dev'
     : !publicBase(name.split('_')[0].toLowerCase(), address));
-  if (!search || source === 'environment')
-    say('Jobber saves keys in plaintext in ' + envPath + '.');
-  if (custom) say('Use a key for the server in ' + base + '. Check it privately. Jobber saves this address with the key.');
+  if (!search || source === 'environment') {
+    say('');
+    field('Jobber saves keys in plaintext in ', envPath + '.');
+  }
+  if (custom) prose('\nUse a key for the server in ' + base + '. Check it privately. Jobber saves this address with the key.');
   for (;;) {
     const reuse = !replace && source === 'environment' && privateInput(name)?.trim() &&
       await ask(confirm({ output, message: 'Use your existing ' + label + '? [Y/n]', initialValue: true }));
-    if (!custom && !reuse && credentialHelp[name]) say(credentialHelp[name]);
+    if (!reuse) {
+      if (!custom && credentialHelp[name]) {
+        say('');
+        showCredentialHelp(name);
+      }
+      say('');
+    }
     if (!await inputs.collect(name, { wizard: true, message: label, reuse, replace: true })) throw cancel;
-    if (search && custom) say('Custom agent-data server. Access remains unchecked.');
+    if (search && custom) say('\nCustom agent-data server. Access remains unchecked.');
     if (!search || custom || await checkSearchKey() !== 'replace') return;
     replace = true;
   }

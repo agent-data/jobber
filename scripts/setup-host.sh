@@ -12,16 +12,17 @@ runtime=reused
 if ! select_runtime; then
   section 'Private Node.js and npm'
   echo 'Jobber needs Node.js 24 or later and npm.' >&2
-  echo 'Your system tools will stay unchanged.' >&2
+  printf 'Your system tools will stay unchanged.\n\n' >&2
   bash scripts/setup-download.sh check >&2
   confirm 'Download private Node and npm?'
-  echo 'Downloading and verifying Node.js and npm…' >&2
+  printf '\nDownloading and verifying Node.js and npm…\n' >&2
   bash scripts/setup-download.sh install
   runtime=installed
   record_tools=yes
   export PATH="$JOBBER_HOME/node/bin:$PATH"
   check_runtime || stop 'Could not use the private Node and npm.'
 fi
+if [[ $runtime == reused ]]; then echo >&2; fi
 printf '✓ Node.js %s and npm %s %s\n' "$node_info" "$npm_version" "$runtime" >&2
 # Bash uses separate login and interactive files. Zsh reads .zshrc in
 # both kinds of interactive shell. See docs/terminal.md#return-from-any-folder.
@@ -54,9 +55,9 @@ offer_command_path() {
     echo 'The PATH entry is already saved. Check command -v jobber in a new terminal.' >&2
     return
   fi
-  printf '\nFor new terminals, append this line to the listed files.\n  %s\n' "$line" >&2
+  printf '\nFor new terminals, append this line to the listed files.\n\n  %s\n\n' "$line" >&2
   printf '  %q\n' "${pending[@]}" >&2
-  printf 'Update these shell settings? [y/N] ' >&2
+  printf '\nUpdate these shell settings? [y/N] ' >&2
   if IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]]; then
     for file in "${pending[@]}"; do
       if ! printf '\n%s\n' "$line" >> "$file"; then
@@ -64,9 +65,9 @@ offer_command_path() {
         return
       fi
     done
-    echo 'Open a new terminal and check command -v jobber.' >&2
+    printf '\nOpen a new terminal and check command -v jobber.\n' >&2
   else
-    echo 'Shell files unchanged. You can add the line above yourself.' >&2
+    printf '\nShell files unchanged. You can add the line above yourself.\n' >&2
   fi
 }
 
@@ -97,6 +98,7 @@ fi
 # Eve outputs before offering it. See docs/storage.md#installation.
 packages=missing
 if [[ -d node_modules ]]; then
+  printf '\n' >&2
   if node scripts/setup-packages.mjs check; then
     packages=ready
   elif [[ $? != 2 ]]; then
@@ -115,6 +117,7 @@ if [[ $packages != ready ]]; then
   elif [[ -z $install_approved ]]; then
     confirm 'Install base packages to open the wizard?'
   fi
+  printf '\n' >&2
   node scripts/setup-packages.mjs install
   record_tools=yes
 fi
@@ -139,4 +142,8 @@ if [[ $JOBBER_ENTRY == "$entry" && -z $lookup ]]; then
 elif [[ $JOBBER_ENTRY != jobber && ( -n $lookup || -e $entry || -L $entry ) ]]; then
   echo 'Another jobber command or file is present. Leaving it untouched.' >&2
 fi
-printf '\n  Resume setup   %q setup\n' "$JOBBER_ENTRY" >&2
+if [[ $JOBBER_ENTRY == jobber ]]; then
+  printf '\n  Resume setup   jobber setup\n' >&2
+else
+  printf '\n  Resume setup\n    %q setup\n' "$JOBBER_ENTRY" >&2
+fi

@@ -3,7 +3,7 @@ import { clawSkill, profileId, profileRegistration, selectProfile } from './setu
 import { instructions } from './setup-assistant.mjs';
 import { clients } from './assistant-clients.mjs';
 import { choiceList } from './choice-list.mjs';
-import { ask, channelCheck, choose, chooseExplicit, say, section } from './setup-prompts.mjs';
+import { ask, channelCheck, choose, chooseExplicit, field, prose, say, section } from './setup-prompts.mjs';
 import { codingProfile, codingRegistration, codingSkill } from './coding-clients.mjs';
 import { callerSkill, installCallerSkill } from './caller-skill.mjs';
 import { claudeRegistration, describeClaude } from './claude-code.mjs';
@@ -23,35 +23,39 @@ export async function chooseClient(shell, saved) {
   section('Connect ' + label);
   const profile = named(app) ? await selectProfile(app, shell) : currentProfile(app, shell);
   if (profile === null) {
-    say('Finish ' + label + ' setup later.');
+    prose('Finish ' + label + ' setup later.');
     return { ...saved, deferred: true };
   }
   if (!profile) {
-    say(app === 'claude' ? 'Use an absolute CLAUDE_CONFIG_DIR in a private terminal.' : help(app));
-    say('Check your local ' + label + ' profile and use an absolute configuration path.');
+    prose(app === 'claude' ? 'Use an absolute CLAUDE_CONFIG_DIR in a private terminal.' : help(app));
+    prose('Check your local ' + label + ' profile and use an absolute configuration path.');
+    say('');
     await choose(label, [later]);
     return { ...saved, deferred: true };
   }
   if (saved.profile && saved.profile !== profile)
-    say('This terminal selects a different profile. Check it before continuing.');
+    prose('This terminal selects a different profile. Check it before continuing.');
   if (app === 'claude') describeClaude(profile);
   else {
-    say(label + ' can ask Jobber to use your files and run commands.');
-    say('This assistant can inspect conversations and approve actions.');
+    prose(label + ' can ask Jobber to use your files and run commands.');
+    prose('This assistant can inspect conversations and approve actions.');
+    say('');
     if (named(app)) {
-      say('Profile   ' + profile);
-      say('The profile’s .env will hold a copy of your owner password. Child processes can inherit it.');
-      say(app === 'openclaw' ? 'Access applies across this Gateway. The skill goes to its default agent.' :
+      field('Profile   ', profile);
+      say('');
+      prose('The profile’s .env will hold a copy of your owner password. Child processes can inherit it.');
+      prose(app === 'openclaw' ? 'Access applies across this Gateway. The skill goes to its default agent.' :
         'Access applies to this Hermes profile. Cloning the profile can copy the credential.');
     } else {
-      say('User settings   ' + profile);
-      say('Access applies across projects. Use a trusted project without a conflicting Jobber definition.');
-      say(app === 'codex' ? 'Codex stores a copy of your owner password in that file.' :
+      field('User settings   ', profile);
+      say('');
+      prose('Access applies across projects. Use a trusted project without a conflicting Jobber definition.');
+      prose(app === 'codex' ? 'Codex stores a copy of your owner password in that file.' :
         'OpenCode reads the owner credential from a private jobber.auth file beside those settings.');
     }
-    say('Close other settings editors. Removing the skill leaves access in place.');
-    say('\nThe Jobber skill helps ' + label + ' follow up on past searches.');
-    say('Other apps that read your personal skills may see these instructions.\n');
+    prose('Close other settings editors. Removing the skill leaves access in place.');
+    prose('\nThe Jobber skill helps ' + label + ' follow up on past searches.');
+    prose('Other apps that read your personal skills may see these instructions.');
   }
   const answer = await ask(choiceList(label + ' access', [
     ['skill', 'Connect and add the Jobber skill'], ['only', 'Connect without the skill'], later,
@@ -83,18 +87,18 @@ export async function visitClient(context) {
   }
   function defer() {
     save({ ...choice, deferred: true });
-    say('Finish ' + label + ' setup later.');
+    prose('Finish ' + label + ' setup later.');
   }
   const claude = app === 'claude';
   const target = claude && claudeTarget(shell);
   if (claude && (!target || shell.CLAUDECODE)) {
-    say('Run setup in a private terminal outside Claude Code. Use your intended profile and an absolute CLAUDE_CONFIG_DIR if set.');
+    prose('\nRun setup in a private terminal outside Claude Code. Use your intended profile and an absolute CLAUDE_CONFIG_DIR if set.');
     await choose(label, [later]);
     return defer();
   }
   let write = context.approved;
   let recover = choice.profile && (named(app) || choice.profile === (claude ? target.profile : codingProfile(app, shell))) && choice.skill !== undefined;
-  if (recover && !write) say(label + '   ' + choice.profile);
+  if (recover && !write) field(label + '   ', choice.profile);
   let addSkill = write;
   for (;;) {
     if (!recover) {
@@ -119,26 +123,26 @@ export async function visitClient(context) {
     if (claude && !registration) return defer();
     const status = registration?.status;
     if (status === 'absent' && (!write || claude)) {
-      say('No saved Jobber registration in ' + label + '.');
+      prose('No saved Jobber registration in ' + label + '.');
       recover = false;
       continue;
     }
     if (status !== 'saved' && status !== 'match') {
       if (status === 'absent' && address) {
-        say('No Jobber entry was saved. Check this profile before adding it privately.');
+        prose('No Jobber entry was saved. Check this profile before adding it privately.');
         instructions(label, address, named(app) ? profileId(app, profile) : undefined);
       } else {
-        say(status === 'unavailable' ? 'Check Jobber’s running service before sharing access.' :
+        prose(status === 'unavailable' ? 'Check Jobber’s running service before sharing access.' :
           status === 'conflict' ? 'A different Jobber entry or credential is already present.' :
           'Could not verify the private registration. A copied credential may still be valid.');
         say(help(app, profile));
-        say('Keep the current entry untouched. Confirm the address and credential before using it.');
+        prose('Keep the current entry untouched. Confirm the address and credential before using it.');
       }
       if (await chooseExplicit(label, [['check', 'Check again'], later]) === 'later') return defer();
       write = addSkill = false;
       continue;
     }
-    say(status === 'saved' ? '✓ Jobber added to ' + label : '✓ Jobber is already saved in ' + label + '.');
+    prose(status === 'saved' ? '✓ Jobber added to ' + label : '✓ Jobber is already saved in ' + label + '.');
     // After an unconfirmed Claude write the offline match starts recovery.
     if (claude && write && status === 'match') addSkill = false;
     write = false;
@@ -159,11 +163,11 @@ export async function visitClient(context) {
     } else ({ path, skill } = codingSkill(app, shell, profile));
     if (skill === 'absent' && addSkill && path) skill = installCallerSkill(path);
     if (skill === 'installed' || skill === 'match') {
-      say(skill === 'installed' ? '✓ Jobber skill installed' : '✓ Jobber skill already installed');
+      prose(skill === 'installed' ? '✓ Jobber skill installed' : '✓ Jobber skill already installed');
       break;
     }
     const missing = skill === 'absent' && !addSkill;
-    if (!missing) say('Registration saved. Check the Jobber skill and permissions in ' + (path ?? 'the default OpenClaw workspace') + '.');
+    if (!missing) field('Registration saved. Check the Jobber skill and permissions in ', (path ?? 'the default OpenClaw workspace') + '.');
     const next = await ask(choiceList(label, [
       missing ? ['add', 'Add the Jobber skill'] : ['check', 'Check again'],
       ['only', 'Continue without the skill'], later,
@@ -175,8 +179,8 @@ export async function visitClient(context) {
     addSkill = next === 'add';
   }
   if (choice.deferred) save({ app, profile: choice.profile, skill: choice.skill });
-  if (app === 'openclaw') say('Check the loaded Jobber tools in your Gateway. A running Gateway may need to reload its environment.');
-  else if (app === 'hermes') say('Check the Jobber tools in a new Hermes session or use /reload mcp.');
-  else if (!claude) say('Check the Jobber tools in ' + (app === 'codex' ? '/mcp' : '/mcps') + ' in your intended project.');
+  if (app === 'openclaw') prose('Check the loaded Jobber tools in your Gateway. A running Gateway may need to reload its environment.');
+  else if (app === 'hermes') prose('Check the Jobber tools in a new Hermes session or use /reload mcp.');
+  else if (!claude) prose('Check the Jobber tools in ' + (app === 'codex' ? '/mcp' : '/mcps') + ' in your intended project.');
   return true;
 }

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { telegramInputs, telegramKeys } from './telegram-account.mjs';
 import { checkReceiver, TelegramIssue, validBotToken } from '../notifications/telegram-api.mjs';
-import { cancel, channelCheck, choose, chooseExplicit, say, section } from './setup-prompts.mjs';
+import { cancel, channelCheck, choose, chooseExplicit, prose, say, section } from './setup-prompts.mjs';
 
 const later = ['later', 'Set up later'];
 const webhook = ['webhook', 'Through an existing HTTPS webhook'];
@@ -26,16 +26,17 @@ export async function verifyTelegram(entry, connections, mode, options) {
 
 export async function setupBot(entry, connections, inputs, evidence, saved) {
   const { id } = entry;
-  if (id !== 'telegram') say('Telegram · ' + id);
+  if (id !== 'telegram') prose('Telegram · ' + id);
+  say('');
   let mode = await choose('How would you like to receive messages?', [
     ['poll', 'On this computer (recommended)'], webhook, later,
   ], entry.telegram?.mode ?? 'poll');
   if (mode === 'later') return;
   section('Connect Telegram');
-  say('Use a bot dedicated to Jobber. Sharing it can interrupt another app.');
-  say('Open https://t.me/BotFather and send /newbot.');
-  say('Already have a bot? Send /token to BotFather.');
-  say('Only use trusted groups. Group commands, mentions and replies can reach Jobber.');
+  prose('Use a bot dedicated to Jobber. Sharing it can interrupt another app.');
+  prose('\nOpen https://t.me/BotFather and send /newbot.');
+  prose('Already have a bot? Send /token to BotFather.');
+  prose('\nOnly use trusted groups. Group commands, mentions and replies can reach Jobber.');
   const [token, secret, url] = telegramKeys(id, 'webhook');
   async function credential(name, label, replace) {
     if (process.env[name]?.trim() && !replace) {
@@ -47,20 +48,21 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
       if (action !== 'edit') return action === 'reuse';
     }
     if (inputs.source(name) === 'environment') {
-      say('Change ' + name + ' in your shell before repairing this bot.');
+      prose('Change ' + name + ' in your shell before repairing this bot.');
       return false;
     }
+    say('');
     if (!await inputs.collect(name, { message: label, replace: true })) throw cancel;
     return true;
   }
   let action = 'begin';
   for (;;) {
     if (action === 'begin' || action === 'replace') {
-      say('Jobber will check the bot and its webhook settings with Telegram.');
+      prose('Jobber will check the bot and its webhook settings with Telegram.');
       if (!await credential(token, 'Telegram bot token', action === 'replace')) return;
     }
     if (mode === 'webhook' && action !== 'retry' && validBotToken(process.env[token]?.trim())) {
-      say('Use the exact registered URL and private secret. Telegram cannot confirm the secret.');
+      prose('\nUse the exact registered URL and private secret. Telegram cannot confirm the secret.');
       if (!await credential(url, 'Existing HTTPS webhook URL', action === 'correct') ||
           !await credential(secret, 'Webhook secret', action === 'correct')) return;
     }
@@ -73,7 +75,7 @@ export async function setupBot(entry, connections, inputs, evidence, saved) {
       return result;
     } catch (error) {
       if (!(error instanceof TelegramIssue)) throw error;
-      say(error.message);
+      prose(error.message);
       const conflict = mode === 'poll' && evidence.hook?.url;
       const rejected = error.status === 401 || error.status === 404 || !validBotToken(evidence.token);
       const seconds = error.retryAfter;

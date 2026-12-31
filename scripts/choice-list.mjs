@@ -8,6 +8,16 @@ export function heading(title, output = process.stderr) {
   return '\n' + wrapTextWithPrefix(output, ('── ' + title + ' ').padEnd(width, '─').trimEnd(), '');
 }
 
+// On submit Clack replaces the menu, including the blank line above its
+// heading. Keep that line in the final frame and indent wrapped answers.
+function receipt(output, label, answer) {
+  const line = answer ? label + '   ' + answer : label;
+  const wrapped = wrapTextWithPrefix(output, line, '  ', '✓ ');
+  if (answer && wrapped.includes('\n'))
+    return '\n' + wrapTextWithPrefix(output, label + '\n' + answer, '  ', '✓ ');
+  return '\n' + wrapped;
+}
+
 function promptDisplay(output) {
   // Core 1.6 exposes accessible to the renderer, but always sends cursor
   // motion to its output. Announce the first frame and focus changes in
@@ -33,7 +43,7 @@ export function checklist(message, options, initialValues, output = process.stde
     output: display.terminal, options, initialValues, selectableGroups: false, required: false,
     render() {
       if (this.state === 'cancel') return display.frame('Cancelled.');
-      if (this.state === 'submit') return display.frame(this.value.length ? '✓ Connections selected' : '✓ No extra connections');
+      if (this.state === 'submit') return display.frame(receipt(output, this.value.length ? 'Connections selected' : 'No extra connections'));
       const current = this.options[this.cursor];
       if (display.announcing)
         return display.frame(current.group + '   ' + current.label + (this.value.includes(current.value) ? '   Selected' : '   Unselected'));
@@ -44,7 +54,13 @@ export function checklist(message, options, initialValues, output = process.stde
         const prefix = (row === current ? '  › ' : '    ') + (this.value.includes(row.value) ? '■ ' : '□ ');
         return wrapTextWithPrefix(output, row.label, '      ', prefix);
       });
-      return display.frame([heading(message, output), '', ...rows, '', '↑/↓ Move   Space Select   Enter Continue or skip'].join('\n'));
+      const frame = [heading(message, output), '', ...rows, '', wrapTextWithPrefix(output, '↑/↓ Move   Space Select   Enter Continue or skip', '')];
+      // Spend only spare rows on gaps between groups. A wrapped option
+      // or hint can already take two physical rows on a narrow terminal.
+      const available = getRows(output) - frame.join('\n').split('\n').length;
+      const groups = rows.flatMap((_, i) => i && this.options[first + i].group === true ? [i] : []);
+      if (groups.length <= available) for (const i of groups.reverse()) frame.splice(i + 2, 0, '');
+      return display.frame(frame.join('\n'));
     },
   }).prompt();
 }
@@ -65,7 +81,7 @@ export function choiceList(message, choices, { input, output = process.stderr, s
     render() {
       if (this.state === 'cancel') return display.frame('Cancelled.');
       const selection = this.value;
-      if (this.state === 'submit') return display.frame('✓ ' + message + '   ' + selection[1]);
+      if (this.state === 'submit') return display.frame(receipt(output, message, selection[1]));
       const active = rows[cursor] ?? actions[cursor - rows.length];
       const draw = (row, index) => {
         const mark = row === selection ? '●' : '○';

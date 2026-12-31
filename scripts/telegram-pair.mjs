@@ -2,7 +2,7 @@ import { command } from './setup-commands.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
-import { approve, cancel } from './setup-prompts.mjs';
+import { approve, cancel, prose, say } from './setup-prompts.mjs';
 import { Pool } from 'pg';
 import { TelegramIssue } from '../notifications/telegram-api.mjs';
 import { telegramBindings } from '../notifications/telegram-bindings.mjs';
@@ -39,8 +39,10 @@ export async function pairTelegram(id, expectedRegistration) {
     challenge = await pairs.issue(account);
     if (!challenge) throw new TelegramIssue('An active pairing link already exists. Continue in its original terminal or wait up to five minutes and retry.');
     const output = process.stderr;
-    output.write('Open this private link within five minutes and press Start. Keep it out of chat and logs.\n' + challenge.link + '\n');
+    prose('\nOpen this private link within five minutes and press Start. Keep it out of chat and logs.');
+    say(challenge.link);
     for (;;) {
+      say('');
       const ready = await confirm({ output, message: 'Did you press Start in your own private chat?' });
       // Keep cancellation distinct from a confirmed pairing. The finally
       // block attempts retirement and warns on failure. https://bomb.sh/docs/clack/packages/prompts/
@@ -48,11 +50,12 @@ export async function pairTelegram(id, expectedRegistration) {
       const claim = await pairs.claimant(account, challenge.hash);
       if (!claim) throw new TelegramIssue('This link expired or is no longer active. Retry pairing for a new link.');
       if (claim.waiting) {
-        output.write('Start has not arrived yet. Allow time for delivery and check the same link again, or cancel.\n');
+        prose('\nStart has not arrived yet. Allow time for delivery and check the same link again, or cancel.');
         continue;
       }
       const { ownerId, chatId, threadId } = claim.destination;
       const name = claim.username ? '@' + claim.username + ' ' : '';
+      say('');
       const approved = await approve('Allow ' + name + 'user ' + ownerId + ' in private chat ' + chatId +
           (threadId ? ' topic ' + threadId : '') + ' to use Jobber and receive updates via @' + account.telegram.username + '?');
       accepted(approved);
@@ -61,7 +64,7 @@ export async function pairTelegram(id, expectedRegistration) {
       // confirm consumes the reviewed claim in the same statement as
       // binding. https://www.postgresql.org/docs/18/queries-with.html#QUERIES-WITH-MODIFYING
       challenge = undefined;
-      output.write('Paired. When ready, check a private reply. Model use can cost money. Verify updates separately.\n');
+      prose('\nPaired. When ready, check a private reply. Model use can cost money. Verify updates separately.');
       return;
     }
   } finally {

@@ -17,18 +17,31 @@ previous= saved= state= commit= download= acquisition=- launcher=- retained_revi
 [[ -n $HOME ]] || { echo "Set HOME to your account directory before retrying." >&2; exit 1; }
 
 section() {
-  local width=55 columns=$COLUMNS rule=
-  if [[ -z $columns ]]; then
-    columns=$(stty size 2>/dev/null || true)
-    columns=${columns##* }
+  local width=55 rule=
+  setup_columns=$COLUMNS
+  if [[ -z $setup_columns ]]; then
+    setup_columns=$(stty size 2>/dev/null || true)
+    setup_columns=${setup_columns##* }
   fi
-  if [[ $columns =~ ^[1-9][0-9]?$ && $columns -le 55 ]]; then width=$((columns - 1)); fi
+  [[ $setup_columns =~ ^[1-9][0-9]{0,3}$ ]] || setup_columns=80
+  if (( setup_columns <= 55 )); then width=$((setup_columns - 1)); fi
   if (( width > ${#1} + 4 )); then printf -v rule '%*s' "$((width - ${#1} - 4))" ''; fi
   printf '\n── %s %s\n\n' "$1" "${rule// /─}" >&2
 }
+
+# Use the section's width before Node is available. Never split a path
+# or an escaped command into multiple lines of shell input.
+show_location() {
+  if (( 17 + ${#2} > setup_columns )); then
+    printf '  %s\n    %s\n' "$1" "$2" >&2
+  else
+    printf '  %-15s%s\n' "$1" "$2" >&2
+  fi
+}
+
 stop() { printf '%s\n' "$@" >&2; exit 1; }
 confirm() {
-  printf '%s [y/N] ' "$1" >&2
+  printf '\n%s [y/N] ' "$1" >&2
   IFS= read -r answer && [[ $answer == [yY] || $answer == yes ]] || stop 'Setup stopped.'
 }
 
@@ -121,8 +134,10 @@ review_install() {
       if [[ $offer == skip ]]; then action="$action or add the jobber command"; fi
     fi
     section 'Install Jobber'
-    printf '  Application    %s\n  Personal data  %s\n  Command        %s\n\n' \
-      "$app" "$home" "$command" >&2
+    show_location 'Application' "$app"
+    show_location 'Personal data' "$home"
+    show_location 'Command' "$command"
+    echo >&2
     if [[ $download == yes ]]; then
       echo 'Jobber will download the app and run its package scripts.' >&2
     else
@@ -130,7 +145,7 @@ review_install() {
     fi
     if [[ $state == retained-* ]]; then
       if [[ $retained_revision =~ ^[a-f0-9]{40}$ ]]; then
-        printf 'Previous installation   %s\n' "$retained_revision" >&2
+        printf '\nPrevious installation   %s\n' "$retained_revision" >&2
         if [[ $download == yes && $retained_revision != "$commit" ]]; then
           echo 'This download is a different revision. Changing Eve versions can prevent session resume.' >&2
         fi
@@ -164,7 +179,7 @@ review_install() {
         read_choice
       fi
       if [[ $choice == 1 ]]; then
-        printf 'New folder or existing checkout (Enter to go back): ' >&2
+        printf '\nNew folder or existing checkout (Enter to go back): ' >&2
         IFS= read -r choice || stop 'Setup cancelled.'
         if [[ -n $choice ]]; then
           app=$(folder "$choice")
@@ -229,7 +244,7 @@ install() {
   stage=$(mktemp -d "$(dirname -- "$app")/.jobber-install.XXXXXXXX") ||
     stop "Check the drive and write access for $app. Retry with" "$retry_download"
   trap 'rm -rf -- "$stage"; printf "Download unfinished. Retry in a private terminal with\\n%s\\n" "$retry_download" >&2' EXIT
-  echo 'Downloading Jobber…' >&2
+  printf '\nDownloading Jobber…\n' >&2
   git init -q "$stage"
   git -C "$stage" fetch -q --depth=1 --no-tags https://github.com/agent-data/jobber.git "$commit"
   git -C "$stage" checkout -q --detach "$commit"
@@ -311,7 +326,7 @@ if [[ $1 == --download && $2 =~ ^[a-f0-9]{40}$ ]]; then
   if [[ -z $previous && ( -e $app || -L $app || -e $home/config.json || -e $home/.env || -d $home/workflow ) ]] &&
      ! is_jobber "$app"; then
     printf 'Jobber found existing files at %s.\n' "$home" >&2
-    printf 'Choose another folder or an existing checkout (Enter to cancel): ' >&2
+    printf '\nChoose another folder or an existing checkout (Enter to cancel): ' >&2
     IFS= read -r choice && [[ -n $choice ]] || stop 'Setup cancelled.'
     app=$(folder "$choice")
   fi
@@ -355,7 +370,8 @@ if [[ $1 == --jobber ]]; then
 fi
 
 if [[ -n $previous && ( $app != "$previous" || $home != "$saved" ) ]]; then
-  printf 'Remembered application   %s\nRemembered private home  %s\n' "$previous" "$saved" >&2
+  printf '\nRemembered application   %s\nRemembered private home  %s\n' "$previous" "$saved" >&2
+  echo >&2
   echo 'Continuing will remember the new selection. It will not move your files.' >&2
 fi
 if [[ ! -t 0 || ! -t 2 ]]; then
@@ -365,11 +381,11 @@ fi
 install_approved=
 if [[ $state == installed && $previous == "$app" && $saved == "$home" ]]; then
   section 'Jobber setup'
-  printf '  Application    %s\n  Personal data  %s\n\n' "$app" "$home" >&2
+  show_location 'Application' "$app"
+  show_location 'Personal data' "$home"
   [[ $offer != add ]] || offer=skip
 else
   review_install
-  echo >&2
   install_approved=yes
   # Recheck after the prompt. Never recreate a missing parent on another drive.
   if [[ $state == retained-* ]]; then
