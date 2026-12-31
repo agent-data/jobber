@@ -94,6 +94,13 @@ test('Claude access needs an explicit mark and deferral leaves the client alone'
   assert.equal(existsSync(join(env.HOME, '.claude', 'skills', 'jobber')), false);
 });
 
+test('a missing GGUF and unavailable size check let the owner return to the original chat connection', t => {
+  const { env, setup } = installation({ TERM: 'xterm-256color' });
+  const { services } = JSON.parse(setup('--json').stdout);
+  if (services.memoryIssue) return t.skip(services.memoryIssue);
+  walkthrough(t, env, 'memory-builtin');
+});
+
 test('a separate memory account offers terminal key consent before and after installation', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with Hindsight installed');

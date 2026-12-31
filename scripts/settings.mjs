@@ -53,6 +53,10 @@ export const environmentSource = existsSync(envPath) ? readFileSync(envPath, 'ut
 export const savedEnvironment = parseEnv(environmentSource);
 if (environmentSource || fromShell('HINDSIGHT_API_LLM_PROVIDER')) {
   const saved = savedEnvironment;
+  // Keep a saved GGUF choice through restart. Even an empty value is a
+  // deliberate request for Hindsight’s default rather than another file.
+  if (Object.hasOwn(saved, 'HINDSIGHT_API_LLAMACPP_MODEL_PATH'))
+    processKeys.delete('HINDSIGHT_API_LLAMACPP_MODEL_PATH');
   if (saved.HINDSIGHT_API_KEY?.trim()) {
     processKeys.delete('HINDSIGHT_API_KEY');
     processKeys.delete('HINDSIGHT_API_URL');

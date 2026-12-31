@@ -817,3 +817,33 @@ test('one approval covers service and feature downloads and resumes only pending
   assert.deepEqual(inspect('--remove', 'linq:home').software, []);
   assert.doesNotMatch(readFileSync(join(home, 'config.json'), 'utf8'), /linq-contacts/);
 });
+
+test('only managed built-in generation asks to install Hindsight’s local-llm extra', () => {
+  const { inspect } = installation();
+  const args = ['--provider', main.provider, '--model', main.model];
+  const builtin = inspect(...args, '--memory-provider', 'llamacpp');
+  assert.ok(builtin.downloads.includes('hindsight-api-slim[local-llm]==1.3.1'), builtin.downloads.join(', '));
+  assert.ok(builtin.downloads.includes('llama-cpp-python==0.3.38'));
+  assert.equal(builtin.services.torchBackend, 'cpu');
+  for (const choices of [[], ['--memory-provider', 'ollama'], ['--memory', 'external', '--memory-provider', 'llamacpp']]) {
+    const review = inspect(...args, ...choices);
+    assert.doesNotMatch([...review.downloads, ...review.services.guidance].join(' '), /llama-cpp|local-llm|GGUF/);
+  }
+});
+
+test('a model name or missing file cannot silently approve a built-in generation download', () => {
+  const args = ['--provider', main.provider, '--model', main.model, '--memory-provider', 'llamacpp',
+    '--memory-model', 'gemma-4-e2b-it'];
+  const env = { OPENAI_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' };
+  const absent = installation(env);
+  const review = absent.inspect(...args, '--apply');
+  assert.match(review.services.builtin.issue, /choose.*GGUF/i);
+  assert.equal(existsSync(join(absent.home, 'config.json')), false);
+  const missing = join(absent.home, 'missing.gguf');
+  const invalid = installation({ ...env, HINDSIGHT_API_LLAMACPP_MODEL_PATH: missing }).inspect(...args);
+  assert.match(invalid.services.builtin.issue, /GGUF.*not found/i);
+  assert.equal(JSON.stringify(invalid).includes(missing), false);
+  const approved = installation({ ...env, HINDSIGHT_API_LLAMACPP_MODEL_PATH: '' }).inspect(...args);
+  assert.equal(approved.services.builtin.issue, undefined);
+  assert.match(approved.services.guidance.join(' '), /google_gemma-4-E2B-it-Q4_K_M.gguf.*first use/i);
+});

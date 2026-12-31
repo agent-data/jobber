@@ -785,6 +785,27 @@ if sys.argv[1:] == ["startup-unavailable"]:
     assert b"Jobber session " not in shown
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-builtin"]:
+    # Existing search and model controls. The real proxy refuses all public
+    # metadata lookups. Do not download a model or touch a provider account.
+    root = Path(os.environ["JOBBER_HOME"])
+    env = dict(os.environ, HOME=str(root.parent), NO_COLOR="1")
+    env.pop("JOBBER_HINDSIGHT_PYTHON", None)
+    select_builtin = [*direct, (b"Memory service", down * 2 + mark),
+                      (b"Provider for memory generation", find_provider(b"llama.cpp (built into Hindsight)"))]
+    _, shown = wizard([*select_builtin, (b"Built-in memory model", mark),
+                       (b"GGUF file path", b"/private-path/missing.gguf\r"),
+                       ((b"GGUF file not found", b"Back to memory settings"), down + mark),
+                       ((b"Cannot confirm the current download size", b"Back to memory settings"), up + mark),
+                       (b"Memory service", up + mark)], env=env, exit_code=0, step_timeout=20)
+    assert b"google_gemma-4-E2B-it-Q4_K_M.gguf" in shown
+    assert b"Downloading" not in shown
+    saved = json.loads((root / "config.json").read_text())
+    assert saved["models"]["main"]["model"] == "gpt-4.1"
+    assert saved["hindsight"]["provider"] == "openai"
+    assert "LLAMACPP" not in (root / ".env").read_text()
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-back"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()

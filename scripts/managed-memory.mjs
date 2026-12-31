@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { connectionURL, memoryProviders, providers } from '../models/connections.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
+import { builtInModel } from './llamacpp.mjs';
 import { platformEnvironment } from './service-environment.mjs';
 
 export const memoryLoginCommand = command('setup', '--memory-login');
@@ -211,6 +212,7 @@ function childEnvironment({ provider, model, reasoning, embeddingsProvider, rera
       (client === 'volcano' ? ' for Ark, or supply an independent HINDSIGHT_API_LLM_BASE_URL and key.' : '.'));
   if (endpoint) memory.HINDSIGHT_API_LLM_BASE_URL = endpoint;
   memory.HINDSIGHT_API_LLM_PROVIDER = client;
+  if (client?.toLowerCase() === 'llamacpp') memory.HINDSIGHT_API_LLAMACPP_GPU_LAYERS ??= '0';
   generationSlots(provider, memory, ({ base, key, connection, endpoint: inherited, endpointOwner }) => {
     // LiteLLM can substitute both host and credential from the Hub's
     // download environment. Preserve the local cache and token-file path.
@@ -276,7 +278,12 @@ export function readManagedGeneration(hindsight, previous) {
 
 export function checkManagedLaunch(hindsight) {
   if (!hindsight.provider || !hindsight.model) throw new Error(`Run ${command('setup')} to resolve managed Hindsight generation, then rebuild and restart.`);
+  if (hindsight.provider.toLowerCase() === 'llamacpp') {
+    const { issue } = builtInModel();
+    if (issue) throw new Error(issue + ' Run ' + command('setup') + ' to review built-in memory.');
+  }
   const info = readManagedGeneration(hindsight);
+  if (info.missingLlamaCpp) throw new Error('Built-in Hindsight needs the local-llm extra. Run ' + command('setup') + ' to prepare it or choose another memory provider.');
   if (info.missing.length) throw new Error('Configure matching memory settings before starting: ' + info.missing.join(', '));
   if (info.needsKey && !info.hasKey) throw new Error(authentication(info, info.credential));
   return info.chatgpt;
@@ -314,12 +321,13 @@ export function memorySetup(hindsight, main, previous) {
   const requiresModel = !hindsight.model && !router && (provider === 'custom' || client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
     info.custom && Boolean(privateInput('HINDSIGHT_API_LLM_BASE_URL')) && ['openai', 'openai-responses', 'lmstudio', 'minimax'].includes(client));
   const message = [
+    client === 'llamacpp' ? 'The GGUF file determines which model runs. ' + memoryModelLabel(info.model) + ' is a server alias.' :
     router ? 'LiteLLM Router uses the default model group. Configure model_list with model_name "default" and its deployment credentials privately.' :
     requiresModel ? 'Choose an exact memory model with --memory-model for ' + provider + '.' :
     mapDefault && provider !== 'gateway' ? 'Check the installed default on ' + memoryProviders[provider].name + ' or choose --memory-model on this connection.' :
     mapDefault ? 'Resolve the installed default ' + info.model + ' in the public Gateway catalog or choose --memory-model with a complete Gateway ID.' :
       `Managed Hindsight ${info.version} generation: ${provider} / ${memoryModelLabel(info.model)}${info.effort ? ' (' + info.effort + ')' : ''}.`,
-    router || mapDefault || requiresModel ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
+    client === 'llamacpp' || router || mapDefault || requiresModel ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
     info.needsKey ? (memoryProviders[info.route] ?? memoryProviders[provider])?.instructions : '',
     authentication(info, info.credential),
     ...info.overrides,
