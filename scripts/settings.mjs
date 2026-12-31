@@ -479,7 +479,7 @@ export function setup(selection, edits, resolvedMemory, completed, privateInputs
     workspace = values.workspace;
     address = values.hindsight.url;
     const memory = resolvedMemory ?? memorySetup(values.hindsight, candidate.models.main, saved.hindsight);
-    if (!resolvedMemory && (memory.requiresModel || memory.missing?.includes('memory-provider'))) throw new Error(memory.message);
+    if (!resolvedMemory && (memory.defaultLimit || memory.requiresModel || memory.missing?.includes('memory-provider'))) throw new Error(memory.message);
     if (!resolvedMemory && memory.defaultModel)
       throw new Error('Choose a qualified ' + memory.provider + ' model with guided setup, set HINDSIGHT_API_LLM_PROVIDER and its own model, or use external Hindsight.');
     message = memory.message;

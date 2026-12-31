@@ -40,7 +40,7 @@ function showModelIssues(report) {
   const messages = new Set();
   for (const role of ['main', 'quick', 'deep']) {
     const item = report[role];
-    if (item.status === 'blocked' || item.status === 'unknown-capacity') messages.add(item.next);
+    if (item.next && (role === 'quick' || item.status === 'blocked' || item.status === 'unknown-capacity')) messages.add(item.next);
   }
   for (const message of messages) say(message);
 }
@@ -762,7 +762,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
 
   // Only a fresh proposal may consume discovery. A complete live list can
   // contradict the installed default. A failed lookup cannot prove absence.
-  // Never use Eve's ChatGPT grant or a dated catalog for this decision.
+  // A known capability limit can rule out an implicit default but cannot
+  // establish membership or access. Keep the existing live-list priority.
   async function resolveGeneration(view) {
     resolveMemory = false;
     const { memory } = view;
@@ -775,7 +776,8 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       edits['memory-model'] = match;
       return true;
     }
-    const { inventory, error } = await memoryInventory(lists, { ...memory, cachedOnly: !memory.defaultModel });
+    const cachedOnly = !memory.defaultModel || Boolean(memory.defaultLimit);
+    const { inventory, error } = await memoryInventory(lists, { ...memory, cachedOnly });
     if (inventory) {
       const id = memory.provider === 'vertexai' ? model.replace(/^google\//, '') : model;
       const matches = languageModels(inventory, 'memory', memory).filter(row => row.id === id);
@@ -783,6 +785,9 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         say('The current list has no unique suitable match for the Hindsight default. Choose a memory model.');
         return changeMemoryModel(view);
       }
+    } else if (memory.defaultLimit) {
+      say(memoryModelLabel(model) + ' · ' + memory.defaultLimit + '. Choose a memory model.');
+      return changeMemoryModel(view);
     } else if (memory.defaultModel) {
       say(error ? 'The list could not confirm the Hindsight default. Retry or choose a model.' :
         'Choose a memory model on this connection. The installed client default is unverified.');

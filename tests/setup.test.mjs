@@ -72,6 +72,35 @@ test('readiness recommends setup for an unsaved model and model controls for a s
   assert.match(inspect().modelReadiness.main.next, /npm run models -- pick/);
 });
 
+test('setup promises a serving limit check only for selections Jobber can inspect locally', () => {
+  const { inspect } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
+  const review = (provider, model) => inspect('--provider', provider, '--model', model).modelReadiness.main.next;
+  assert.match(review('ollama', 'gpt-oss:20b'), /checks the serving limit/);
+  assert.doesNotMatch(review('ollama', 'gpt-oss:120b-cloud'), /checks the serving limit/);
+});
+
+test('setup reports known limits of an independent quick model without changing the saved selection', () => {
+  const id = 'gpt-5.4-pro';
+  const env = { JOBBER_HINDSIGHT_MODE: 'external' };
+  const { home, run, inspect } = installation(env);
+  assert.equal(run(setupArgs).status, 0);
+  const path = join(home, 'config.json');
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  saved.models.quick = { provider: 'openai', model: id, reasoning: 'provider-default' };
+  writeFileSync(path, JSON.stringify(saved));
+  const local = inspect();
+  assert.deepEqual(local.models.quick, saved.models.quick);
+  assert.match(local.modelReadiness.quick.next, /structured output.*models.quick/);
+  assert.deepEqual(local.models.main, main);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), saved);
+
+  const override = { ...env, JOBBER_QUICK_MODEL: id };
+  const direct = installation(override).inspect(...setupArgs.slice(1));
+  assert.match(direct.modelReadiness.quick.next, /structured output.*JOBBER_QUICK_MODEL/);
+  const custom = installation({ ...override, OPENAI_BASE_URL: 'http://127.0.0.1:1/v1' }).inspect(...setupArgs.slice(1));
+  assert.equal(custom.modelReadiness.quick.status, 'adapter-constructed');
+});
+
 test('phone recovery keeps new choices through first apply and repairs only saved connections', () => {
   const { inspect, run, home } = installation({ JOBBER_HINDSIGHT_MODE: 'external' });
   const channels = ['--channel', 'imessage', '--channel', 'telegram', '--telegram-poll', 'telegram',

@@ -1,4 +1,4 @@
-import { connectionURL, providers, ollamaCloud } from './connections.mjs';
+import { connectionURL, providers, hasServingContext } from './connections.mjs';
 import { privateInput } from './direct-endpoints.mjs';
 
 const usable = value => Number.isSafeInteger(value) && value > 0;
@@ -57,9 +57,7 @@ async function allocation({ provider, model }, signal, preload) {
 // Missing metadata leaves Eve's direct client and compaction behavior
 // intact. Never turn a transient allocation into a saved model setting.
 export async function servingSelection(selection, signal, preload = false) {
-  const { provider, model, modelContextWindowTokens } = selection;
-  if (modelContextWindowTokens || !['ollama', 'lmstudio', 'llama-server'].includes(provider) ||
-      (provider === 'ollama' && ollamaCloud(model))) return selection;
+  if (selection.modelContextWindowTokens || !hasServingContext(selection)) return selection;
   try {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
     const limit = await allocation(selection, deadline, preload);

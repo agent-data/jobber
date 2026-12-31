@@ -889,6 +889,20 @@ if sys.argv[1:] == ["memory-back"]:
     assert prior in result.rpartition(b"Hindsight API URL")[2] and not root.exists()
     sys.exit(0)
 
+if sys.argv[1:] == ["memory-default"]:
+    env = dict(os.environ, AGENT_DATA_BASE_URL="http://127.0.0.1:1")
+    steps = [(provider, find_provider(b"MiniMax")), (b"MiniMax API key", typed),
+             (b"Chat model", find_provider(b"MiniMax-M3")), (b"Memory service", mark),
+             (b"Memory model", b"MiniMax-M3"), (b"No matching models.", down + mark),
+             (b"Exact model ID", b"MiniMax-M3\r"), (b"agent-data API key", typed), skip, later,
+             (b"Approve these destinations", b"y")]
+    _, shown = wizard(steps, env=env, exit_code=0, step_timeout=25)
+    assert shown.index(b"No structured output for memory") < shown.index(b"Exact model ID")
+    assert b"Reading MiniMax" not in shown
+    saved = json.loads((Path(env["JOBBER_HOME"]) / "config.json").read_text())
+    assert saved["models"]["main"]["model"] == saved["hindsight"]["model"] == "MiniMax-M3"
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-draft"]:
     root = Path(os.environ["JOBBER_HOME"])
     assert not root.exists()

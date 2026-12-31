@@ -5,6 +5,7 @@ import { hash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { connectionURL, memoryProviders, providers, memoryField, vertexAccount } from '../models/connections.mjs';
+import { knownModelLimit } from '../models/discovery.mjs';
 import { privateInput, publicBase } from '../models/direct-endpoints.mjs';
 import { builtInModel } from './llamacpp.mjs';
 import { platformEnvironment } from './service-environment.mjs';
@@ -401,14 +402,19 @@ export function memorySetup(hindsight, main, previous) {
   const router = client === 'litellmrouter';
   const requiresModel = !hindsight.model && !router && (provider === 'azure' || provider === 'custom' || client === 'litellm' && !info.prefix || !info.hasDefault && info.explicitOnly ||
     info.custom && Boolean(privateInput('HINDSIGHT_API_LLM_BASE_URL')) && ['openai', 'openai-responses', 'lmstudio', 'minimax'].includes(client));
+  // Only an implicit ID on its own service can be disqualified by
+  // published capabilities. An explicit model remains the owner's choice.
+  const defaultLimit = !hindsight.model && !mapDefault && !router && !requiresModel
+    ? knownModelLimit(info.route, info.model, 'memory', info) : undefined;
   const message = [
     client === 'llamacpp' ? 'The GGUF file determines which model runs. ' + memoryModelLabel(info.model) + ' is a server alias.' :
     router ? 'LiteLLM Router uses the default model group. Configure model_list with model_name "default" and its deployment credentials privately.' :
     requiresModel ? 'Choose an exact memory model with --memory-model for ' + provider + '.' :
+    defaultLimit ? 'Hindsight default ' + memoryModelLabel(info.model) + ' · ' + defaultLimit + '. Choose a memory model with --memory-model.' :
     mapDefault && provider !== 'gateway' ? 'Check the installed default on ' + memoryProviders[provider].name + ' or choose --memory-model on this connection.' :
     mapDefault ? 'Resolve the installed default ' + info.model + ' in the public Gateway catalog or choose --memory-model with a complete Gateway ID.' :
       `Managed Hindsight ${info.version} generation: ${provider} / ${memoryModelLabel(info.model)}${info.effort ? ' (' + info.effort + ')' : ''}.`,
-    client === 'llamacpp' || router || mapDefault || requiresModel ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
+    client === 'llamacpp' || router || mapDefault || requiresModel || defaultLimit ? '' : hindsight.model ? 'Confirm this configured choice before starting.' : 'Selected the installed provider default.',
     info.needsKey ? (memoryProviders[info.route] ?? memoryProviders[provider])?.instructions : '',
     authentication(info, info.credential),
     ...info.overrides,
@@ -419,7 +425,8 @@ export function memorySetup(hindsight, main, previous) {
   ].filter(Boolean).join(' ');
   return { provider, route: info.route, client, llamacpp: info.llamacpp, custom: info.custom, maxCompletion: info.maxCompletion,
     missingLlamaCpp: info.missingLlamaCpp, structuredOutputInPrompt: info.structuredOutputInPrompt,
-    ...(requiresModel ? { requiresModel } : mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
+    ...(requiresModel ? { requiresModel } : mapDefault || defaultLimit ? { defaultModel: info.model, defaultLimit } : { model: info.model }),
+    message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? info.credential ?? dedicated : memoryProviders[provider]?.optionalKey ? info.credential : undefined,
     optionalKey: Boolean(memoryProviders[provider]?.optionalKey), missing: info.missing };
 }

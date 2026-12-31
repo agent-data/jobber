@@ -49,6 +49,19 @@ test('memory compares output room on clients that send the retain budget without
   assert.equal(listed('openai', 'gpt-4.1', 'memory', { client: 'openai', maxCompletion: 64000 }), true);
 });
 
+test('an OpenAI model ID keeps the same output limit in a list and the dated catalog', () => {
+  const provider = 'openai-responses';
+  const { id, maxOutput } = datedCatalog(provider).models.find(row => row.id === 'gpt-4.1');
+  assert.equal(maxOutput, 32768);
+  const row = withCapabilities(provider, { id });
+  assert.equal(row.maxOutput, maxOutput);
+  const budget = { maxCompletion: 64000 };
+  assert.equal(listed(provider, id, 'memory', budget), false);
+  assert.match(modelLimit(provider, row, 'memory', budget), /Output limit.*64000/);
+  assert.equal(modelLimit(provider, row, 'memory', { maxCompletion: maxOutput }), undefined);
+  assert.equal(modelLimit('openai', withCapabilities('openai', { id }), 'memory', budget), undefined);
+});
+
 test('MiniMax stays selectable when the SDK can encode the decision as a JSON tool', () => {
   const inventory = datedCatalog('minimax');
   const row = inventory.models.find(item => item.id === 'MiniMax-M4');

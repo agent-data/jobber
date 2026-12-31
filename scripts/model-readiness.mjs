@@ -1,5 +1,7 @@
 import { command } from './setup-commands.mjs';
 import { readFileSync, statSync } from 'node:fs';
+import { hasServingContext } from '../models/connections.mjs';
+import { knownModelLimit } from '../models/discovery.mjs';
 import { nativeSelection } from '../models/native.mjs';
 
 // Use the sidecar from the packaged server, never a newer picker list or
@@ -55,20 +57,25 @@ export async function withListedCapacity(choice, contextWindow) {
 
 const setupChoice = `Check --provider and --model in the same setup review or choose a compatible model with ${command('setup')}.`;
 
-async function checkQuick(choice, issue, proposed) {
+async function checkQuick(choice, issue, source, proposedMain) {
   if (issue) return { status: 'blocked', next: issue };
   try {
     const { quickDecision } = await import('../agent/lib/quick.ts');
     quickDecision(choice);
-    return { status: 'adapter-constructed' };
   } catch {
-    return { status: 'blocked', next: proposed ? setupChoice : `Check the quick review provider and exact model ID with ${command('models', 'show')}.` };
+    return { status: 'blocked', next: proposedMain && source === 'main' ? setupChoice : `Check the quick review provider and exact model ID with ${command('models', 'show')}.` };
   }
+  const result = { status: 'adapter-constructed' };
+  if (source !== 'main') {
+    const limit = knownModelLimit(choice.provider, choice.model, 'quick');
+    if (limit) result.next = limit + '. Check the independent quick review model in ' + source + '.';
+  }
+  return result;
 }
 
 export async function modelReadiness({ effective, saved, quickIssue, quickSource }, { proposedMain = false } = {}) {
   const build = { scope: 'checkout', inspection: 'unverified' };
-  const base = { build, authorization: 'unverified', inference: 'unverified', quick: await checkQuick(effective.quick, quickIssue, proposedMain && quickSource === 'main') };
+  const base = { build, authorization: 'unverified', inference: 'unverified', quick: await checkQuick(effective.quick, quickIssue, quickSource, proposedMain) };
   const rebuild = proposedMain ? 'After saving your choices, rebuild through setup.' : `Rebuild while stopped with ${command('build')}.`;
   if (buildMissing()) {
     build.inspection = 'pending-build';
@@ -103,7 +110,7 @@ export async function modelReadiness({ effective, saved, quickIssue, quickSource
         // Eve's live host retains a constructed provider instance on a
         // lookup failure. A Gateway string cannot take that path.
         const gateway = typeof selection.model === 'string';
-        if (['ollama', 'lmstudio', 'llama-server'].includes(choice.provider))
+        if (hasServingContext(choice))
           return { status: 'unknown-capacity', next: 'Jobber checks the serving limit at use. For long searches, aim for 64K tokens if memory allows. Retry with the server running or use --context-window with a verified limit.' };
         if (proposed) return { status: gateway ? 'blocked' : 'unknown-capacity',
           next: (metadata.fetchedAt === null ? 'Restore access to ai-gateway.vercel.sh. ' : 'The build lacks this context window. ') +

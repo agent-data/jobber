@@ -52,6 +52,12 @@ export function ollamaCloud(model) {
   return /:\s*(?:cloud|[^/:]*-cloud)\s*$/i.test(model);
 }
 
+// Only known server protocols expose the allocation used for compaction.
+// Ollama can also forward a cloud model through its local endpoint.
+export function hasServingContext({ provider, model } = {}) {
+  return providers[provider]?.servingContext && !(provider === 'ollama' && ollamaCloud(model));
+}
+
 function signIn(name, hindsight, instructions) {
   return { name, hindsight, access: 'Existing sign-in', instructions };
 }
@@ -130,9 +136,9 @@ const routes = {
     cloud: 'azure', access: 'Microsoft Entra via Azure CLI', auth: 'entra', required: ['AZURE_RESOURCE_NAME'],
     fields: ['AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_RESOURCE_GROUP', 'AZURE_CONFIG_DIR'], catalog: 'azure',
   }),
-  ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama', supportsStructuredOutputs: true, start: 'Start Ollama or run ollama serve, then retry.' }),
-  lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio', { supportsStructuredOutputs: true, start: 'Start the local server in LM Studio, then retry.' }),
-  'llama-server': server('llama.cpp server', 'LLAMA_SERVER', 'http://localhost:8080/v1', 'lmstudio', { supportsStructuredOutputs: true, start: 'Start llama-server with your model, then retry.' }),
+  ollama: server('Ollama', 'OLLAMA', 'http://localhost:11434/v1', 'ollama', { catalog: 'ollama', servingContext: true, supportsStructuredOutputs: true, start: 'Start Ollama or run ollama serve, then retry.' }),
+  lmstudio: server('LM Studio', 'LMSTUDIO', 'http://localhost:1234/v1', 'lmstudio', { servingContext: true, supportsStructuredOutputs: true, start: 'Start the local server in LM Studio, then retry.' }),
+  'llama-server': server('llama.cpp server', 'LLAMA_SERVER', 'http://localhost:8080/v1', 'lmstudio', { servingContext: true, supportsStructuredOutputs: true, start: 'Start llama-server with your model, then retry.' }),
   custom: server('Custom server (OpenAI-compatible)', 'JOBBER_CUSTOM', undefined, 'lmstudio', { aliases: ['local', 'proxy', 'Chat Completions'] }),
   'open-responses': sdk('Open Responses server', 'open-responses', 'createOpenResponses', 'OPEN_RESPONSES_API_KEY',
     undefined, { base: 'OPEN_RESPONSES_URL', required: ['OPEN_RESPONSES_URL'], optionalKey: true,

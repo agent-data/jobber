@@ -1,5 +1,5 @@
 import { quickSource, readModelSettings } from './settings.mjs';
-import { languageModels } from './eligibility.mjs';
+import { languageModels, modelLimit } from './eligibility.mjs';
 export { languageModels, modelLimit } from './eligibility.mjs';
 import catalog from './public-catalog.json' with { type: 'json' };
 import { privateInput, publicBase } from './direct-endpoints.mjs';
@@ -45,7 +45,13 @@ export function withCapabilities(provider, fields) {
   const known = indexes.get(provider).get(fields.id);
   if (!known) return fields;
   return { ...fields, text: fields.text ?? known.text, tools: fields.tools ?? known.tools,
-    structured: fields.structured ?? known.structured };
+    structured: fields.structured ?? known.structured, maxOutput: fields.maxOutput ?? known.maxOutput };
+}
+
+// A selected ID can have a known limit even without an account list.
+// Absence from the release snapshot says nothing about availability.
+export function knownModelLimit(provider, id, role, memory) {
+  if (!memory?.custom) return modelLimit(provider, withCapabilities(provider, { id }), role, memory);
 }
 
 export function datedCatalog(provider) {

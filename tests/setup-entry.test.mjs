@@ -61,6 +61,22 @@ test('server setup supports offline entry, retry, cancellation and a private key
   walkthrough(t, env, 'servers');
 });
 
+test('an incompatible installed default opens the memory picker and honours an explicit ID', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env, setup } = installation({ TERM: 'xterm-256color', JOBBER_HINDSIGHT_PYTHON: python });
+  const flags = ['--json', '--provider', 'minimax', '--model', 'MiniMax-M3', '--channel', 'terminal', '--apply'];
+  const draft = installation({ JOBBER_HINDSIGHT_PYTHON: python, MINIMAX_API_KEY: 'local input', AGENT_DATA_API_KEY: 'local input' });
+  const implicit = JSON.parse(draft.setup(...flags).stdout);
+  assert.equal(implicit.memory.defaultModel, 'MiniMax-M3');
+  assert.deepEqual(implicit.missing, ['memory-model']);
+  assert.equal(existsSync(join(draft.home, 'config.json')), false);
+  walkthrough(t, env, 'memory-default');
+  const review = JSON.parse(setup('--json').stdout);
+  assert.equal(review.memory.model, 'MiniMax-M3');
+  assert.deepEqual(review.missing, []);
+});
+
 test('Back restores the key shared by chat and managed memory', t => {
   const python = process.env.JOBBER_HINDSIGHT_PYTHON;
   if (!python) return t.skip('Requires Python with Hindsight installed');
