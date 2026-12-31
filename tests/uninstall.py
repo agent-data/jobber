@@ -302,6 +302,7 @@ def shared_model_paths(owner, launcher):
     delete, _ = preview(AWS_CONFIG_FILE=str(owner / "workspace.conf"))
     assert str(workspace) in delete
     for name in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_LOGIN_CACHE_DIRECTORY",
+                 "AWS_WEB_IDENTITY_TOKEN_FILE", "google_application_credentials",
                  "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR",
                  "JOBBER_MEMORY_AWS_CONFIG_FILE", "JOBBER_MEMORY_AWS_SHARED_CREDENTIALS_FILE",
                  "JOBBER_MEMORY_AWS_LOGIN_CACHE_DIRECTORY", "JOBBER_MEMORY_GOOGLE_APPLICATION_CREDENTIALS",
@@ -320,6 +321,13 @@ def shared_model_paths(owner, launcher):
             saved.write_bytes(before + f'\nGOOGLE_APPLICATION_CREDENTIALS="{stored}"\n'.encode())
             delete, keep = preview(GOOGLE_APPLICATION_CREDENTIALS=str(shell))
             assert str(workspace) in keep and str(workspace) not in delete
+        other = owner / "different"
+        for stored, shell in [(alias, other), (other, alias)]:
+            saved.write_bytes(before + f'\nHINDSIGHT_API_LLM_CHATGPT_HOME="{stored}"\n'.encode())
+            delete, keep = preview(HINDSIGHT_API_LLM_CHATGPT_HOME=str(shell),
+                                   JOBBER_HINDSIGHT_MODE="managed", HINDSIGHT_API_LLM_PROVIDER="chatgpt")
+            assert str(workspace) in keep and str(workspace) not in delete
+            assert "Hindsight sign-in paths differ" in keep and "Sign Hindsight out" not in keep
     finally:
         saved.write_bytes(before)
     print("Provider references protected both saved and terminal paths in full previews.")

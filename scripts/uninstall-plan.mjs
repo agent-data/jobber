@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { savedDestinations } from '../notifications/destination.mjs';
-import { connections, connectionPath } from '../models/connections.mjs';
+import { cloudOverrides, connections, connectionPath } from '../models/connections.mjs';
 import { checkPrivate } from '../models/private-files.mjs';
 import { app, administration, evidence, tools, generatedFiles, identity, inspect,
   linq, linqLink, packages, buildOutputs, buildCaches, workflow, eve, writer, reserveWriter } from './generated-files.mjs';
@@ -154,7 +154,7 @@ function sharedStorage({ saved, savedEnvironment, launchShell, standard, values,
       'Use an absolute path for a named user’s home in HINDSIGHT_API_LLM_CHATGPT_HOME. Check your shell and private .env, then retry.');
     return path;
   };
-  const selectedGrant = grant(process.env.HINDSIGHT_API_LLM_CHATGPT_HOME);
+  const selectedGrant = grant(launchShell.HINDSIGHT_API_LLM_CHATGPT_HOME ?? savedEnvironment.HINDSIGHT_API_LLM_CHATGPT_HOME);
   const savedGrant = grant(savedEnvironment.HINDSIGHT_API_LLM_CHATGPT_HOME);
   paths.add(selectedGrant).add(savedGrant);
   const references = new Set(['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME',
@@ -162,6 +162,7 @@ function sharedStorage({ saved, savedEnvironment, launchShell, standard, values,
     'HINDSIGHT_API_LLM_CODEX_HOME', 'HINDSIGHT_API_XAI_OAUTH_TOKEN_PATH', 'HINDSIGHT_API_LLM_CLAUDE_CODE_SETTINGS']);
   for (const { fields, memoryFields } of Object.values(connections))
     for (const name of [...fields, ...memoryFields]) if (connectionPath(name)) references.add(name);
+  for (const name of Object.values(cloudOverrides).flat()) if (connectionPath(name)) references.add(name);
   // A saved cloud grant can mask a different shell path before uninstall
   // starts. Keep both locations without reading credentials or model files.
   for (const env of [launchShell, savedEnvironment])
