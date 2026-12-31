@@ -98,8 +98,6 @@ async function showReview(review, { notificationPreferences: draft, channel, che
   if (deep !== main) say('Deep review    ' + model(deep));
   showModelIssues(review.modelReadiness);
   const { memory, services } = review;
-  const chat = providers[models.main.provider];
-  if (chat?.optionalKey && chat.base) say('Chat server    ' + (URL.parse(serverURL(chat))?.origin ?? 'address needed'));
   say('Memory         ' + (services.managed
     ? 'Local Hindsight (CPU) · ' + [memory.provider, memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
     : 'External Hindsight · ' + memory.origin));
@@ -201,6 +199,8 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   if (view.removing.length) say('Remove on save  ' + view.removing.join(', '));
   for (const line of view.notices) say(line);
   say('Chat           ' + models.main.provider + ' / ' + models.main.model);
+  const chat = providers[models.main.provider];
+  if (chat?.optionalKey && chat.base) say('Chat server    ' + (URL.parse(serverURL(chat))?.origin ?? 'address needed'));
   say('Memory         ' + (services.managed
     ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memoryModelLabel(memory.model) : '')
       : 'Local Hindsight (CPU) · ' + memory.provider + (memory.model ? ' / ' + memoryModelLabel(memory.model) : '')

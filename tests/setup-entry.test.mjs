@@ -56,6 +56,13 @@ test('server setup supports offline entry, retry, cancellation and a private key
   walkthrough(t, env, 'servers');
 });
 
+test('a chat-only server edit preserves the managed memory credential and address at relaunch', t => {
+  const python = process.env.JOBBER_HINDSIGHT_PYTHON;
+  if (!python) return t.skip('Requires Python with Hindsight installed');
+  const { env } = installation({ TERM: 'xterm-256color', NO_COLOR: '1', JOBBER_HINDSIGHT_PYTHON: python });
+  walkthrough(t, env, 'server-edit');
+});
+
 test('the client exercise rejects a user profile outside its disposable home', () => {
   const qa = mkdtempSync(join(tmpdir(), 'jobber-qa-'));
   const other = mkdtempSync(join(tmpdir(), 'jobber-external-'));

@@ -965,6 +965,37 @@ if sys.argv[1:] == ["memory-consent"]:
     assert (root / "config.json").exists() and (root / ".env").exists()
     sys.exit(0)
 
+if sys.argv[1:] == ["server-edit"]:
+    # Start from actual setup with one shared Ollama connection. The
+    # refusal proxy above keeps the agent-data check on loopback.
+    root = Path(os.environ["JOBBER_HOME"])
+    root.mkdir(mode=0o700)
+    file = root / ".env"
+    file.write_text('OLLAMA_BASE_URL=http://127.0.0.1:11111/private-path/v1\nOLLAMA_API_KEY="local input"\n')
+    file.chmod(0o600)
+    subprocess.check_output(["node", "scripts/jobber.mjs", "setup", "--provider", "ollama", "--model", "gpt-oss:20b"])
+    _, result = wizard([*search_key, skip, change, (b"Change provider or model", b"\r"),
+                        (b"Model provider", find_provider(b"Ollama (Local")),
+                        (b"Server address", b"http://127.0.0.1:11434/v1\r"),
+                        (b"Optional server key", b"\r"),
+                        (b"Change chat only", mark), (b"List models on this server", down + mark),
+                        (b"Exact model ID", b"gpt-oss:20b\r"), later,
+                        (b"Approve these destinations", b"y")], exit_code=0, step_timeout=30)
+    assert b"Settings saved" in result and b"Reading Ollama" not in result
+    assert b"Chat server    http://127.0.0.1:11434" in result and b"Memory server  http://127.0.0.1:11111" in result
+    subprocess.check_call(["node", "--input-type=module", "-e", """
+        import { eveEnvironment, settings } from './scripts/settings.mjs';
+        import { generationEnvironment } from './scripts/managed-memory.mjs';
+        import assert from 'node:assert/strict';
+        const chat = eveEnvironment();
+        const memory = generationEnvironment(settings().values.hindsight);
+        assert.equal(chat.OLLAMA_BASE_URL, 'http://127.0.0.1:11434/v1');
+        assert.ok(!chat.OLLAMA_API_KEY);
+        assert.equal(memory.HINDSIGHT_API_LLM_BASE_URL, 'http://127.0.0.1:11111/private-path/v1');
+        assert.ok(memory.HINDSIGHT_API_LLM_API_KEY === 'local input');
+    """])
+    sys.exit(0)
+
 if sys.argv[1:] == ["memory-manual"]:
     env = dict(os.environ, HINDSIGHT_API_LLM_PROVIDER="litellmrouter")
     _, saved = wizard(direct + [(b"Memory service", up + mark)], env=env, exit_code=0, step_timeout=30)
