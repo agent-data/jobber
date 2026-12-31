@@ -37,22 +37,6 @@ for name in sys.argv[1:]:
     if name == "pg0-embedded":
         binary = str(dist.locate_file("pg0/bin/pg0"))
 info = dict(python=sys.version.split()[0], pythonArchitecture=platform.machine(), packages=packages, binary=binary)
-# uv pip check does not check extras. Read their active requirements without
-# importing llama_cpp, loading native code or touching the model.
-if "llama-cpp-python" in packages:
-    from packaging.requirements import Requirement
-    from importlib.util import find_spec
-    def ready(name, extra):
-        for raw in distribution(name).requires or []:
-            req = Requirement(raw)
-            if req.marker and req.marker.evaluate({"extra": extra}) and not req.marker.evaluate({"extra": ""}):
-                if distribution(req.name).version not in req.specifier:
-                    return False
-        return True
-    try:
-        info["localLLM"] = find_spec("llama_cpp") is not None and ready("hindsight-api-slim", "local-llm") and ready("llama-cpp-python", "server")
-    except PackageNotFoundError:
-        info["localLLM"] = False
 print(json.dumps(info))
 `;
 
@@ -184,12 +168,12 @@ export function servicePlan(hindsight, resolve = () => readManagedGeneration(hin
       if (custom || plan.packages[name]) plan.issue ??= `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
       else work.pins.push(pin);
     }
-    if ((builtin || selection.indexed) && hindsight.provider && plan.packages['hindsight-api'] === versions['hindsight-api'])
-      builtin = resolve().llamacpp;
-    if (!builtin) {
-      delete plan.localLLM;
-      delete plan.packages['llama-cpp-python'];
+    if ((builtin || selection.indexed) && hindsight.provider && plan.packages['hindsight-api'] === versions['hindsight-api']) {
+      const generation = resolve();
+      builtin = generation.llamacpp;
+      if (builtin) plan.localLLM = !generation.missingLlamaCpp;
     }
+    if (!builtin) delete plan.packages['llama-cpp-python'];
     if (builtin && !plan.localLLM) {
       if (custom) plan.issue ??= 'Your selected Python needs ' + localLLM + ' with llama-cpp-python[server]. Install it there yourself or choose another memory provider. Jobber leaves custom environments unchanged.';
       else {

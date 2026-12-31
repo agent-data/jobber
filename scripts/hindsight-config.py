@@ -4,6 +4,7 @@ import json
 import os
 from contextlib import redirect_stdout
 from functools import cache
+from importlib.metadata import PackageNotFoundError, distribution
 from importlib.util import find_spec
 from io import StringIO
 
@@ -65,6 +66,26 @@ previous = os.getenv("JOBBER_PREVIOUS_LITELLM_MODEL")
 if previous and config.llm_api_key and different_backend(previous, config.llm_model, config.llm_base_url):
     print(json.dumps({"backendChange": True}))
     raise SystemExit
+
+
+def local_llm_ready():
+    # Hindsight checks for llama_cpp before downloading, but starts the
+    # server afterwards. Check both extras without importing native code.
+    # See docs/managed-memory.md#built-in-llamacpp.
+    if find_spec("llama_cpp") is None:
+        return False
+    from packaging.requirements import Requirement
+
+    try:
+        for name, extra in (("hindsight-api-slim", "local-llm"), ("llama-cpp-python", "server")):
+            for raw in distribution(name).requires or []:
+                req = Requirement(raw)
+                if req.marker and req.marker.evaluate({"extra": extra}) and not req.marker.evaluate({"extra": ""}):
+                    if distribution(req.name).version not in req.specifier:
+                        return False
+    except PackageNotFoundError:
+        return False
+    return True
 
 
 def model_label(model):
@@ -234,7 +255,7 @@ print(json.dumps({
     "needsKey": requires_api_key(config.llm_provider),
     "hasKey": bool((config.llm_api_key or "").strip()),
     "llamacpp": llamacpp,
-    "missingLlamaCpp": llamacpp and find_spec("llama_cpp") is None,
+    "missingLlamaCpp": llamacpp and not local_llm_ready(),
     "hasDefault": config.llm_provider.lower() in PROVIDER_DEFAULT_MODELS,
     "explicitOnly": config.llm_provider.lower() == "litellmrouter" or is_custom_llm_provider(config.llm_provider),
     "overrides": overrides,

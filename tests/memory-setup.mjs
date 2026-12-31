@@ -1046,7 +1046,15 @@ test('built-in generation uses the installed Hindsight default, CPU settings and
     { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, HF_HUB_OFFLINE: '1' } });
   assert.equal(installed.trim(), [defaultRepo, defaultFile, cachedFile].join(' '));
   assert.deepEqual(services.install, [], 'A custom environment belongs to the owner.');
-  if (!services.localLLM) assert.match(services.issue, /local-llm.*custom environments/);
+  // Hindsight checks only llama_cpp before resolving the GGUF. The server
+  // module imports the additional dependencies without loading the model.
+  const server = spawnSync(python, ['-I', '-B', '-c', 'import llama_cpp.server.app'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, HF_HUB_OFFLINE: '1' } });
+  if (server.status !== 0) {
+    assert.match(server.stderr, /ModuleNotFoundError/);
+    assert.match(services.issue, /local-llm.*custom environments/);
+  }
+  assert.equal(Boolean(services.localLLM), server.status === 0);
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { execFileSync } from 'node:child_process';
@@ -1062,7 +1070,7 @@ test('built-in generation uses the installed Hindsight default, CPU settings and
       { env });
     process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH = '~/missing.gguf';
     assert.throws(() => checkManagedLaunch(h), /GGUF file not found/);
-  `, memory.model, services.packages['llama-cpp-python'] ? 'installed' : 'absent'],
+  `, memory.model, server.status === 0 ? 'installed' : 'absent'],
   { env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python } });
   assert.equal(result.status, 0, result.stderr.toString());
 });
