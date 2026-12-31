@@ -29,7 +29,7 @@ export function memoryAccess(hindsight, password, salt, key = memoryKey(hindsigh
   return compareWith(password, salt)('memory access', hindsight.mode, hindsight.url, key);
 }
 
-export function launchInputs(values, env, password, salt = randomBytes(16).toString('hex')) {
+export function launchInputs(values, env, password, salt = randomBytes(16).toString('hex'), resolved) {
   const tag = compareWith(password, salt);
   const chat = {};
   // Include every usable launch choice. The owner can select a different
@@ -56,7 +56,7 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
   const usesGeneration = name => name.startsWith('HINDSIGHT_API_') ||
     memory?.nativeAuth && (memory.key === name || memory.fields.includes(name));
   const generation = hindsight.mode === 'managed' ? tag('generation', hindsight.provider,
-    Object.entries(generationEnvironment(hindsight)).filter(([name]) => usesGeneration(name)).sort()) : undefined;
+    Object.entries(generationEnvironment(hindsight, resolved)).filter(([name]) => usesGeneration(name)).sort()) : undefined;
   return { salt, chat, generation, build: tag('build', build),
     access: memoryAccess(hindsight, password, salt, env.HINDSIGHT_API_KEY),
     receivers: tag('receivers', [...receiverNames].sort().map(name => [name, process.env[name]])),
@@ -66,7 +66,7 @@ export function launchInputs(values, env, password, salt = randomBytes(16).toStr
 
 // The wizard and structured controls approve the same whole change. Never
 // compare a selected connection with the launch shell or a list of key names.
-export function activation(record, values, models, credentials = {}) {
+export function activation(record, values, models, credentials = {}, resolved) {
   const active = record.inputs;
   const target = { startedAt: record.startedAt };
   const result = nextAction => ({ nextAction, [activationTarget]: target });
@@ -74,7 +74,7 @@ export function activation(record, values, models, credentials = {}) {
     service => service?.process && ownedProcess(service.process, receiptPath)) ||
     record.foreground && !ownedProcess(record.foreground, receiptPath)) return result('review');
   if (!active) return result('restart-jobber');
-  const requested = launchInputs(values, eveEnvironment(values.hindsight), connectionPassword(), active.salt);
+  const requested = launchInputs(values, eveEnvironment(values.hindsight), connectionPassword(), active.salt, resolved);
   target.inputs = requested;
   const changed = ['build', 'access', 'search', 'quick', 'receivers'].some(key => requested[key] !== active[key]);
   const unavailable = provider => !requested.chat[provider] || requested.chat[provider] !== active.chat[provider];

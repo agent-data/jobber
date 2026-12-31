@@ -93,9 +93,9 @@ async function availablePort(port, service) {
     });
   });
 }
-function hindsightEnvironment(config) {
+function hindsightEnvironment(config, resolved) {
   const h = config.hindsight;
-  return { ...generationEnvironment(h), HINDSIGHT_API_KEY: memoryKey(h.url),
+  return { ...generationEnvironment(h, resolved), HINDSIGHT_API_KEY: memoryKey(h.url),
     HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: h.embeddingsModel,
     HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: String(h.embeddingsForceCpu),
     HINDSIGHT_API_RERANKER_LOCAL_MODEL: h.rerankerModel,
@@ -131,7 +131,7 @@ export async function startManagedMemory(appRoot, receipt, databaseUri, committe
   saveReceipt(receipt);
   await waitReady(receipt.hindsight, '/health/ready', memoryHeaders(receipt.hindsight), 'Starting memory...');
   receipt.hindsight.members = groupMembers(receipt.hindsight.process);
-  if (committed) {
+  if (committed?.generation) {
     receipt.inputs.generation = committed.generation;
     if (receipt.refresh) receipt.refresh = { id: receipt.refresh.id, state: 'ready' };
   }
@@ -401,7 +401,8 @@ async function start(appRoot, previous, foreground) {
   const linqListeners = previous ? ownedListeners(previous.state === 'stopped' ? previous : readJson(receiptPath)).filter(pendingListener) : [];
   if (pendingBuild) console.error('Settings have pending changes. Starting the recorded build; rebuild and restart to apply requested settings.');
   const managedMemory = config.hindsight.mode === 'managed';
-  const chatgpt = managedMemory ? checkManagedLaunch(config.hindsight) : undefined;
+  const resolved = managedMemory ? checkManagedLaunch(config.hindsight) : undefined;
+  const chatgpt = resolved?.chatgpt;
   const port = await availablePort(config.runtime.port, 'Eve');
   bindWorkflowData(appRoot, config.runtime.workflowData);
   const logs = join(home, 'logs'); mkdirSync(logs, { recursive: true });
@@ -422,7 +423,7 @@ async function start(appRoot, previous, foreground) {
   const extracting = storage.pg0Home === local.pg0Home && storage.pg0Installation === local.pg0Installation &&
     !inspect(storage.pg0Installation);
   const password = createPassword();
-  receipt.inputs = launchInputs(config, eveEnv, password);
+  receipt.inputs = launchInputs(config, eveEnv, password, undefined, resolved);
   receipt.chatgptSelected = Object.values(models).some(model => model?.provider === 'chatgpt');
   const auth = authorization(password);
   stage('storage');
@@ -445,7 +446,7 @@ async function start(appRoot, previous, foreground) {
   saveReceipt(receipt);
   if (managedMemory) {
     stage('memory');
-    await startManagedMemory(appRoot, receipt, uri);
+    await startManagedMemory(appRoot, receipt, uri, { environment: hindsightEnvironment(config, resolved) });
   }
   stage('eve');
   const url = `http://127.0.0.1:${port}`;
@@ -722,13 +723,13 @@ function replacement(record) {
   if (!record || record.state !== 'ready' || record.hindsight.mode !== 'managed')
     throw new Error('Check the running managed memory service and retry setup.');
   const { values } = settings();
-  const plan = activation(record, values, modelSettingsReport(values.models).effective);
+  const resolved = checkManagedLaunch(values.hindsight);
+  const plan = activation(record, values, modelSettingsReport(values.models).effective, {}, resolved);
   if (plan.nextAction === 'save') return;
   if (plan.nextAction !== 'restart-hindsight')
     throw new Error('The running Jobber connection changed. Review the saved settings before restarting.');
-  const chatgpt = checkManagedLaunch(values.hindsight);
   return { startedAt: record.startedAt, generation: plan[activationTarget].inputs.generation,
-    configuration: values.hindsight, environment: hindsightEnvironment(values), chatgpt };
+    configuration: values.hindsight, environment: hindsightEnvironment(values, resolved), chatgpt: resolved.chatgpt };
 }
 function committedReplacement() {
   const child = spawnSync(process.execPath, [join(import.meta.dirname, 'runtime.mjs'), 'memory-inputs'],

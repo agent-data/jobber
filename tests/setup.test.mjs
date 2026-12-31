@@ -825,6 +825,15 @@ test('only managed built-in generation asks to install Hindsight’s local-llm e
   assert.ok(builtin.downloads.includes('hindsight-api-slim[local-llm]==1.3.1'), builtin.downloads.join(', '));
   assert.ok(builtin.downloads.includes('llama-cpp-python==0.3.38'));
   assert.equal(builtin.services.torchBackend, 'cpu');
+  const override = installation({ HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_PROVIDER: 'llamacpp' });
+  const refresh = override.inspect(...args, '--memory-provider', 'ollama');
+  assert.equal(refresh.memory.provider, 'ollama');
+  assert.match(refresh.services.builtin.issue, /Choose a GGUF/);
+  assert.ok(refresh.downloads.includes('hindsight-api-slim[local-llm]==1.3.1'));
+  assert.equal(override.inspect(...args, '--memory', 'external').services.builtin, undefined);
+  const indexed = installation({ HINDSIGHT_API_LLM_1_PROVIDER: 'llamacpp' }).inspect(...args);
+  assert.equal(indexed.services.builtin, undefined);
+  assert.doesNotMatch(indexed.downloads.join(' '), /llama-cpp|local-llm/);
   for (const choices of [[], ['--memory-provider', 'ollama'], ['--memory', 'external', '--memory-provider', 'llamacpp']]) {
     const review = inspect(...args, ...choices);
     assert.doesNotMatch([...review.downloads, ...review.services.guidance].join(' '), /llama-cpp|local-llm|GGUF/);

@@ -41,7 +41,7 @@ function generationSlots(provider, env, visit) {
     const target = prefix + 'PROVIDER';
     const base = prefix + 'BASE_URL';
     const key = prefix + 'API_KEY';
-    const connection = (env[target] || parent?.connection || provider).toLowerCase();
+    const connection = (env[target] || parent?.connection || provider || '').toLowerCase();
     const reset = resetOnProvider && env[target];
     const endpoint = env[base] ? base : reset ? undefined : parent?.endpoint;
     const endpointOwner = env[base] ? connection : reset ? undefined : parent?.endpointOwner;
@@ -59,6 +59,19 @@ function generationSlots(provider, env, visit) {
     const member = /^(HINDSIGHT_API_(?:(?:RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_)?LLM_\d+_)PROVIDER$/.exec(name);
     if (member && env[name]) slot(member[1]);
   }
+}
+
+// Before installation only unindexed providers are unambiguous. Indexed
+// declarations need Hindsight's effective strategy and member list.
+export function builtInSelection(provider, env = process.env) {
+  let direct = false;
+  let indexed = false;
+  generationSlots(provider, env, ({ prefix, connection }) => {
+    if (connection !== 'llamacpp') return;
+    if (/_[0-9]+_$/.test(prefix)) indexed = true;
+    else direct = true;
+  });
+  return { direct, indexed };
 }
 
 // A process override wins per variable. Never assemble a new target with
@@ -181,8 +194,19 @@ export function memoryConnection(provider, input = privateInput) {
   return { route, client: keyedServer ? 'openai' : client, custom, credential, endpoint, prefix: target.prefix };
 }
 
-export function generationEnvironment(hindsight) {
-  return childEnvironment(hindsight, memoryConnection(hindsight.provider));
+export function generationEnvironment(hindsight, resolved) {
+  const env = childEnvironment(hindsight, memoryConnection(hindsight.provider));
+  let active = resolved?.llamacpp;
+  if (active === undefined) {
+    const { direct, indexed } = builtInSelection(hindsight.provider, env);
+    active = direct || indexed && hindsight.python && readManagedGeneration(hindsight).llamacpp;
+  }
+  if (active) env.HINDSIGHT_API_LLAMACPP_GPU_LAYERS ??= '0';
+  else {
+    delete env.HINDSIGHT_API_LLAMACPP_MODEL_PATH;
+    delete env.HINDSIGHT_API_LLAMACPP_GPU_LAYERS;
+  }
+  return env;
 }
 
 function childEnvironment({ provider, model, reasoning, embeddingsProvider, rerankerProvider, knowledgeEmbeddingsProvider },
@@ -212,7 +236,6 @@ function childEnvironment({ provider, model, reasoning, embeddingsProvider, rera
       (client === 'volcano' ? ' for Ark, or supply an independent HINDSIGHT_API_LLM_BASE_URL and key.' : '.'));
   if (endpoint) memory.HINDSIGHT_API_LLM_BASE_URL = endpoint;
   memory.HINDSIGHT_API_LLM_PROVIDER = client;
-  if (client?.toLowerCase() === 'llamacpp') memory.HINDSIGHT_API_LLAMACPP_GPU_LAYERS ??= '0';
   generationSlots(provider, memory, ({ base, key, connection, endpoint: inherited, endpointOwner }) => {
     // LiteLLM can substitute both host and credential from the Hub's
     // download environment. Preserve the local cache and token-file path.
@@ -278,15 +301,15 @@ export function readManagedGeneration(hindsight, previous) {
 
 export function checkManagedLaunch(hindsight) {
   if (!hindsight.provider || !hindsight.model) throw new Error(`Run ${command('setup')} to resolve managed Hindsight generation, then rebuild and restart.`);
-  if (hindsight.provider.toLowerCase() === 'llamacpp') {
+  const info = readManagedGeneration(hindsight);
+  if (info.llamacpp) {
     const { issue } = builtInModel();
     if (issue) throw new Error(issue + ' Run ' + command('setup') + ' to review built-in memory.');
   }
-  const info = readManagedGeneration(hindsight);
   if (info.missingLlamaCpp) throw new Error('Built-in Hindsight needs the local-llm extra. Run ' + command('setup') + ' to prepare it or choose another memory provider.');
   if (info.missing.length) throw new Error('Configure matching memory settings before starting: ' + info.missing.join(', '));
   if (info.needsKey && !info.hasKey) throw new Error(authentication(info, info.credential));
-  return info.chatgpt;
+  return { chatgpt: info.chatgpt, llamacpp: info.llamacpp };
 }
 
 // Readiness probes only test database connectivity. Avoid the billable LLM
@@ -336,7 +359,7 @@ export function memorySetup(hindsight, main, previous) {
     info.missing.length ? 'Before starting, configure matching ' + info.missing.join(', ') + '.' : '',
     'Access and inference are unverified.',
   ].filter(Boolean).join(' ');
-  return { provider, route: info.route, client, custom: info.custom, maxCompletion: info.maxCompletion,
+  return { provider, route: info.route, client, llamacpp: info.llamacpp, custom: info.custom, maxCompletion: info.maxCompletion,
     structuredOutputInPrompt: info.structuredOutputInPrompt,
     ...(requiresModel ? { requiresModel } : mapDefault ? { defaultModel: info.model } : { model: info.model }), message, chatgpt: info.chatgpt, chatgptRequired: info.chatgptRequired,
     credential: info.needsKey ? info.credential ?? dedicated : memoryProviders[provider]?.optionalKey ? info.credential : undefined,

@@ -975,7 +975,7 @@ test('built-in generation uses the installed Hindsight default, CPU settings and
     process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH = '';
     const env = generationEnvironment(h);
     if (process.argv[2] === 'absent') assert.throws(() => checkManagedLaunch(h), /local-llm/);
-    else assert.equal(checkManagedLaunch(h), false);
+    else assert.deepEqual(checkManagedLaunch(h), { chatgpt: false, llamacpp: true });
     execFileSync(h.python, ['-I', '-B', '-c',
       'from hindsight_api.config import HindsightConfig; c=HindsightConfig.from_env(); assert c.llamacpp_gpu_layers==0 and c.llamacpp_model_path is None and c.skip_llm_verification'],
       { env });
@@ -984,4 +984,73 @@ test('built-in generation uses the installed Hindsight default, CPU settings and
   `, memory.model, services.packages['llama-cpp-python'] ? 'installed' : 'absent'],
   { env: { HOME: home, JOBBER_HOME: home, PATH: process.env.PATH, JOBBER_HINDSIGHT_PYTHON: python } });
   assert.equal(result.status, 0, result.stderr.toString());
+});
+
+test('active llama.cpp memory overrides require the same approval and CPU settings as the primary', () => {
+  const { env } = installation();
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { checkManagedLaunch, generationEnvironment } from './scripts/managed-memory.mjs';
+    import { servicePlan } from './scripts/setup-services.mjs';
+    const h = { mode: 'managed', python: process.env.JOBBER_HINDSIGHT_PYTHON, provider: 'ollama', model: 'gemma3:12b' };
+    for (const role of ['MENTAL_MODEL_REFRESH', 'RETAIN']) {
+      const prefix = 'HINDSIGHT_API_' + role + '_LLM_';
+      process.env[prefix + 'PROVIDER'] = 'llamacpp';
+      process.env[prefix + 'MODEL'] = 'gemma-4-e2b-it';
+      if (role === 'RETAIN') process.env[prefix + 'BASE_URL'] = 'http://localhost:11434/v1';
+      assert.throws(() => checkManagedLaunch(h), /Choose a GGUF/);
+      const plan = servicePlan(h);
+      assert.match(plan.builtin.issue, /Choose a GGUF/);
+      process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH = '';
+      const child = generationEnvironment(h);
+      assert.equal(child.HINDSIGHT_API_LLM_PROVIDER, 'ollama');
+      assert.equal(child.HINDSIGHT_API_LLAMACPP_GPU_LAYERS, '0');
+      assert.equal(child.HINDSIGHT_API_LLAMACPP_MODEL_PATH, '');
+      if (!plan.localLLM) assert.throws(() => checkManagedLaunch(h), /local-llm/);
+      else assert.deepEqual(checkManagedLaunch(h), { chatgpt: false, llamacpp: true });
+      delete process.env.HINDSIGHT_API_LLAMACPP_MODEL_PATH;
+      for (const suffix of ['PROVIDER', 'MODEL', 'BASE_URL']) delete process.env[prefix + suffix];
+    }
+  `], { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('only reachable llama.cpp members in Hindsight’s installed chains require a GGUF', () => {
+  const { run, home } = installation();
+  const args = ['setup', '--json', '--provider', main.provider, '--model', main.model, '--memory-provider', 'ollama'];
+  const metadata = JSON.stringify({ mode: 'metadata', routes: [{ key: 'classification', value: 'sensitive', member: 1 }] });
+  for (const [active, overrides] of [
+    [false, { HINDSIGHT_API_LLM_1_PROVIDER: 'llamacpp' }],
+    [false, { HINDSIGHT_API_LLM_1_PROVIDER: 'ollama', HINDSIGHT_API_LLM_2_PROVIDER: 'llamacpp', HINDSIGHT_API_LLM_STRATEGY: metadata }],
+    [true, { HINDSIGHT_API_LLM_1_PROVIDER: 'llamacpp', HINDSIGHT_API_LLM_STRATEGY: metadata }],
+    [true, { HINDSIGHT_API_RETAIN_LLM_1_PROVIDER: 'llamacpp', HINDSIGHT_API_LLM_STRATEGY: '{"mode":"failover"}' }],
+    [true, { HINDSIGHT_API_REFLECT_LLM_1_PROVIDER: 'llamacpp', HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_STRATEGY: '{"mode":"round-robin"}' }],
+  ]) {
+    const result = run(args, overrides);
+    assert.equal(result.status, 0, result.stderr);
+    const { memory, services } = JSON.parse(result.stdout);
+    assert.equal(memory.provider, 'ollama');
+    assert.equal(memory.model, 'gemma3:12b');
+    assert.equal(memory.llamacpp, active);
+    if (active) assert.match(services.builtin.issue, /Choose a GGUF/);
+    else {
+      assert.equal(services.builtin, undefined);
+      assert.equal(services.localLLM, undefined);
+      assert.equal(services.packages['llama-cpp-python'], undefined);
+      assert.equal(services.issue, undefined);
+    }
+  }
+  assert.ok(!existsSync(join(home, '.hindsight', 'models')));
+});
+
+test('the local llama.cpp task has no independent key or remote URL to enter', () => {
+  const { run } = installation();
+  const result = run([...setupArgs, '--json', '--channel', 'terminal'], {
+    HINDSIGHT_API_RETAIN_LLM_PROVIDER: 'llamacpp', HINDSIGHT_API_RETAIN_LLM_MODEL: 'gemma-4-e2b-it',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const { memory, services, missing } = JSON.parse(result.stdout);
+  assert.equal(memory.provider, main.provider);
+  assert.match(services.builtin.issue, /Choose a GGUF/);
+  assert.deepEqual(missing, ['OPENAI_API_KEY', 'AGENT_DATA_API_KEY']);
 });

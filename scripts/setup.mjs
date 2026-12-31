@@ -85,7 +85,10 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     if (option === 'memory-url' && URL.parse(options[option])?.href === address.href) continue;
     throw new Error(`${sources[path]} overrides --${option}. Update that setting before changing it here.`);
   }
-  const services = servicePlan(values.hindsight);
+  const provider = values.hindsight.provider ?? memoryProvider(main?.provider);
+  let resolved;
+  const generation = () => resolved ??= memorySetup(values.hindsight, main, saved.hindsight);
+  const services = servicePlan({ ...values.hindsight, provider }, generation);
   const memory = { mode: values.hindsight.mode, origin: address.origin };
   const manualInputs = [];
   // Startup and memory sign-in need service prerequisites only.
@@ -123,9 +126,8 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   // provider ID should still leave the other roles visible.
   try { validateModelSettings(candidate, { review: true }); }
   catch (error) { error.modelReadiness = result.modelReadiness; throw error; }
-  const provider = values.hindsight.provider ?? memoryProvider(main.provider);
   if (!services.managed || services.hindsightInstalled || !provider)
-    Object.assign(memory, memorySetup(values.hindsight, main, saved.hindsight));
+    Object.assign(memory, generation());
   else {
     memory.provider = provider;
     memory.chatgpt = provider.toLowerCase() === 'chatgpt';
@@ -196,6 +198,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
     staged.push('HINDSIGHT_API_LLM_API_KEY', 'HINDSIGHT_API_LLM_BASE_URL',
       ...(target?.fields ?? []), ...(target?.memoryFields ?? []), target?.key);
   }
+  if (services.builtin && provider !== 'llamacpp') staged.push(...memoryProviders.llamacpp.memoryFields);
   for (const name of privateInputs.entered(staged)) keys.add(name);
   const credentials = Object.fromEntries([...keys].map(name => [name, privateInputs.source(name)]));
   const endpoints = [];
@@ -265,7 +268,7 @@ async function inspect(options, privateInputs, { reviewSoftware = true } = {}) {
   }
   if (result.nextAction === 'review') {
     const hindsight = { ...values.hindsight, provider: memory.provider, model: memory.model };
-    Object.assign(result, activation(record, { ...values, hindsight }, models, credentials));
+    Object.assign(result, activation(record, { ...values, hindsight }, models, credentials, memory));
     const changeOwner = options.login !== undefined && Boolean(record.foreground) !== candidate.login;
     if (result.nextAction !== 'review' && (repairs.length || changeOwner)) result.nextAction = 'restart-jobber';
     if (result.nextAction === 'review') next = 'Cannot verify the running services. Check ' + command('status') + ' before applying changes.';
@@ -468,6 +471,10 @@ async function applyReview(review, options, privateInputs, completed, approveIns
     }
     installSoftware(review.software, completed, resume);
     review = accountStatus(await inspect(remaining, privateInputs));
+    // Only the installed parser can say whether an indexed member is
+    // active. Return for a separate file and software decision before use.
+    if (!options.json && !services.builtin && review.services.builtin)
+      return { ...review, status: 'memory-builtin' };
     // Hindsight's installed provider decides whether it needs an API key.
     // Continue from this writer’s committed values. Never replay receivers.
     const { credential } = review.memory;

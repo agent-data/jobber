@@ -6,6 +6,7 @@ import { machine } from 'node:os';
 import { dirname, join } from 'node:path';
 import { processIdentity } from './process-identity.mjs';
 import { builtInModel } from './llamacpp.mjs';
+import { builtInSelection, readManagedGeneration } from './managed-memory.mjs';
 import { defaults, home } from './settings.mjs';
 import { platformEnvironment, uvExecutable } from './service-environment.mjs';
 
@@ -141,9 +142,10 @@ function wheelIssue(plan) {
 
 // Inspect the actual executable and installed distributions without resolving
 // packages or fetching Python. https://docs.astral.sh/uv/pip/inspection/
-export function servicePlan(hindsight) {
+export function servicePlan(hindsight, resolve = () => readManagedGeneration(hindsight)) {
   const managed = hindsight.mode === 'managed';
-  const builtin = managed && hindsight.provider?.toLowerCase() === 'llamacpp';
+  const selection = managed ? builtInSelection(hindsight.provider) : {};
+  let builtin = selection.direct;
   const binary = process.env.PG0_EXECUTABLE;
   const requested = [...(managed ? ['hindsight-api'] : []), ...(managed || !binary ? ['pg0-embedded'] : [])];
   const work = { uv: false, python: false, environment: false, pins: [] };
@@ -161,7 +163,7 @@ export function servicePlan(hindsight) {
     const python = hindsight.python;
     const custom = python !== defaults().hindsight.python;
     if (existsSync(python)) {
-      const metadata = read(python, ['-I', '-B', '-c', probe, ...Object.keys(versions), ...(builtin ? ['llama-cpp-python'] : [])]);
+      const metadata = read(python, ['-I', '-B', '-c', probe, ...Object.keys(versions), ...(builtin || selection.indexed ? ['llama-cpp-python'] : [])]);
       if (!metadata) plan.issue ??= 'Check the selected Python executable in JOBBER_HINDSIGHT_PYTHON.';
       else Object.assign(plan, JSON.parse(metadata));
       if (plan.uv && read(uv, [...offline, 'pip', 'check', '--python', python]) === undefined)
@@ -181,6 +183,12 @@ export function servicePlan(hindsight) {
       const pin = name + '==' + versions[name];
       if (custom || plan.packages[name]) plan.issue ??= `Select an environment with ${pin}. Setup leaves the existing installation intact.`;
       else work.pins.push(pin);
+    }
+    if ((builtin || selection.indexed) && hindsight.provider && plan.packages['hindsight-api'] === versions['hindsight-api'])
+      builtin = resolve().llamacpp;
+    if (!builtin) {
+      delete plan.localLLM;
+      delete plan.packages['llama-cpp-python'];
     }
     if (builtin && !plan.localLLM) {
       if (custom) plan.issue ??= 'Your selected Python needs ' + localLLM + ' with llama-cpp-python[server]. Install it there yourself or choose another memory provider. Jobber leaves custom environments unchanged.';

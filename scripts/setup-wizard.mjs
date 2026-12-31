@@ -100,12 +100,12 @@ async function showReview(review, { notificationPreferences: draft, channel, che
   showModelIssues(review.modelReadiness);
   const { memory, services } = review;
   say('Memory         ' + (services.managed
-    ? 'Local Hindsight (CPU) · ' + [memory.provider, services.builtin ? 'GGUF file' : memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
+    ? 'Local Hindsight (CPU) · ' + [memory.provider, memory.provider === 'llamacpp' ? 'GGUF file' : memoryModelLabel(memory.model) ?? 'provider default'].filter(Boolean).join(' / ')
     : 'External Hindsight · ' + memory.origin));
   if (services.builtin?.message) say(services.builtin.message);
-  if (services.managed && !services.hindsightInstalled && !memory.chatgpt && !services.builtin)
+  if (services.managed && !services.hindsightInstalled && !memory.chatgpt && memory.provider !== 'llamacpp')
     say('               Setup will check memory access after installation and ask for any missing key.');
-  if (!services.builtin && services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
+  if (memory.provider !== 'llamacpp' && services.managed && memory.model && !services.hindsightInstalled) say('Install Hindsight before browsing memory models.');
   if (memory.missing?.length) say('Memory needs ' + memory.missing.join(', ') + '.');
   if (memory.chatgpt && !memory.chatgptRequired)
     say('Other configured providers may handle memory and charge separately.');
@@ -206,7 +206,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
   if (chat?.optionalKey && chat.base) say('Chat server    ' + (URL.parse(serverURL(chat))?.origin ?? 'address needed'));
   say('Memory         ' + (services.managed
     ? sharedProvider ? sharedProvider.name + ' (unchanged)' + (memory.model ? ' · ' + memoryModelLabel(memory.model) : '')
-      : 'Local Hindsight (CPU) · ' + memory.provider + (services.builtin ? ' / GGUF file' : memory.model ? ' / ' + memoryModelLabel(memory.model) : '')
+      : 'Local Hindsight (CPU) · ' + memory.provider + (memory.provider === 'llamacpp' ? ' / GGUF file' : memory.model ? ' / ' + memoryModelLabel(memory.model) : '')
     : 'External Hindsight · ' + memory.origin));
   const target = memoryProviders[memory.route] ?? memoryProviders[memory.provider];
   if (services.managed && target) {
@@ -215,7 +215,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
     say('Memory access  ' + target.name + ' · ' + (memory.credential === 'HINDSIGHT_API_LLM_API_KEY' && target.client ? 'separate connection' :
       memory.provider === 'chatgpt' ? 'separate sign-in and plan permission' : target.access));
     if (target.instructions) say(target.instructions);
-    if (memory.provider !== 'gateway' && !services.builtin && !memory.custom && memory.model) {
+    if (memory.provider !== 'gateway' && memory.provider !== 'llamacpp' && !memory.custom && memory.model) {
       const creator = lists.matching(memory.route, memory.credential)?.models.find(row => row.id === memory.model)?.creator;
       if (creator) say('Memory creator ' + creator);
     }
@@ -234,7 +234,7 @@ function showDecision(view, edits, lists, sharedProvider, visiting) {
     if (view.login.selected) say('Login can resume paid work. Save the required connections privately. Login may lack terminal environment variables.');
   } else say(view.login.reason + ' ' + view.login.next);
   if (nextAction === 'install') {
-    say(services.builtin ? 'After installation, review your settings and choose whether to start Jobber.' :
+    say(memory.provider === 'llamacpp' ? 'After installation, review your settings and choose whether to start Jobber.' :
       'After installation, choose the memory model and whether to start Jobber.');
     return 'Install software';
   }
@@ -565,7 +565,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     // A single private input name can represent different accounts. Drop
     // only its unsaved value before inspecting or browsing the new route.
     const dedicated = 'HINDSIGHT_API_LLM_API_KEY';
-    if (provider?.toLowerCase() !== 'llamacpp') inputs.discard([modelPath]);
+    if (mode === 'external' || draftProvider === 'llamacpp') inputs.discard([modelPath]);
     if (draftProvider) inputs.discard([dedicated, 'HINDSIGHT_API_LLM_BASE_URL']);
     lists.invalidate(dedicated);
     draftProvider = provider;
@@ -648,8 +648,10 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         const dedicated = connection.credential === 'HINDSIGHT_API_LLM_API_KEY';
         if (target?.instructions) say(target.instructions);
         if (plan.builtin) {
+          if (current !== 'llamacpp') say('A memory operation also uses built-in llama.cpp.');
           if (plan.issue || plan.builtin.message) say(plan.issue ?? plan.builtin.message);
-        } else say('Local memory sends conversation details and job evidence to ' + label +
+        }
+        if (current !== 'llamacpp') say('Local memory sends conversation details and job evidence to ' + label +
           (dedicated ? ' using its own connection.' : current === 'chatgpt' ? '.' : ' for generation.') + ' Usage can cost money.');
         if (current === 'chatgpt' && needsInstall) say('Hindsight needs its own permission to use your ChatGPT plan.');
         if (current === 'gateway') say('Jobber will look up the installed default in the public Gateway catalog.');
@@ -724,7 +726,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (initialSetup) return memory(true);
   }
   async function changeMemoryModel(view) {
-    if (view.services.builtin) return chooseGGUF();
+    if (view.memory.provider === 'llamacpp') return chooseGGUF();
     const { hindsight } = previewSettings(setupCandidate(saved, main, edits)).values;
     const shared = view.memory.route === main.provider && !view.memory.custom &&
       view.memory.credential === providerKeys[main.provider] && main.provider !== 'chatgpt';
@@ -821,13 +823,14 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
         current => current.downloads.every(item => view.downloads.includes(item)) || approveDownloads(current), collectMemoryKey);
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       if (result.status === 'memory-paused') return paused('Settings saved. Memory setup paused.');
-      if (!['memory-ready', 'memory-model', 'memory-install-failed'].includes(result.status)) return unfinished(result);
+      if (!['memory-ready', 'memory-model', 'memory-builtin', 'memory-install-failed'].includes(result.status)) return unfinished(result);
       resumeSavedDraft();
       view = result;
     }
     if (view.services.managed && (view.downloads.length || choice === 'defer')) {
       const pending = await saveMemory(choice === 'defer');
       if (pending) return pending;
+      if (view.status === 'memory-builtin') return initialMemory(true);
       if (view.status === 'memory-install-failed')
         return await retryMemory(view) ? initialMemory(true) : paused('Memory setup paused.', 'incomplete');
     }
@@ -845,7 +848,7 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
     if (view.memory.model) {
       const installed = !configured && proposed === view.memory.model && view.memory.provider !== 'litellmrouter';
       if (view.services.builtin) say(view.services.builtin.message);
-      else say('  Memory model   ' + memoryModelLabel(view.memory.model) + (installed ? ' (Hindsight default)' : ''));
+      if (view.memory.provider !== 'llamacpp') say('  Memory model   ' + memoryModelLabel(view.memory.model) + (installed ? ' (Hindsight default)' : ''));
       say('Use Review or change settings to change the memory model.');
       if (!configured && !edits['memory-model']) edits['memory-model'] = view.memory.model;
     }
@@ -1060,14 +1063,15 @@ export async function wizard({ inputs, runtime, needsChecklist, check, review, p
       if (result.status === 'deferred') return paused('Settings saved.', 'deferred');
       // An install-only approval never includes launch, even if a package
       // repair makes a previously configured model available.
-      if (result.status === 'memory-install-failed' || result.status === 'memory-model' ||
+      if (result.status === 'memory-install-failed' || result.status === 'memory-builtin' || result.status === 'memory-model' ||
           (result.status === 'prepared' && view.nextAction === 'install')) {
         resumeSavedDraft();
         botChecks.clear();
         lineChecks.clear();
         preparedVisits = visiting;
         preparedApprovals = [...approvals].filter(([id]) => visiting.has(id));
-        if (result.status === 'memory-install-failed') {
+        if (result.status === 'memory-builtin') await memory();
+        else if (result.status === 'memory-install-failed') {
           if (!await retryMemory(result)) return paused('Memory setup paused.', 'incomplete');
           await memory();
         } else afterInstall = result;

@@ -78,7 +78,7 @@ def foreign_federation(provider, endpoint):
             and endpoint and endpoint.rstrip("/") != "https://api.anthropic.com")
 
 
-chatgpt = required = False
+chatgpt = required = llamacpp = False
 chains = {}
 overrides = []
 missing = []
@@ -135,6 +135,7 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
         fallback = config.reflect_llm_litellmrouter_config if operation == "mental_model_refresh" else None
         check_router(getattr(config, prefix + "litellmrouter_config") or fallback or config.llm_litellmrouter_config,
                      prefix)
+    llamacpp |= "llamacpp" in providers
     if "chatgpt" in providers:
         chatgpt = True
         # Failover and round-robin can try another member. Metadata routes
@@ -149,8 +150,8 @@ for operation in ("", "retain", "reflect", "consolidation", "mental_model_refres
     if not (provider or model or url or key):
         continue
     overrides.append(f"{operation}: {target} / {model_label(model or parent_model)}")
-    if target.lower() in {"chatgpt", "litellmrouter"}:
-        # Both discard the inherited key and URL. Other providers can
+    if target.lower() in {"chatgpt", "litellmrouter", "llamacpp"}:
+        # These discard the inherited key and URL. Other providers can
         # still inherit them, including children of this route. See managed-memory.md.
         continue
     env = "HINDSIGHT_API_" + prefix.upper()
@@ -232,7 +233,8 @@ print(json.dumps({
     "effort": config.llm_reasoning_effort,
     "needsKey": requires_api_key(config.llm_provider),
     "hasKey": bool((config.llm_api_key or "").strip()),
-    "missingLlamaCpp": config.llm_provider.lower() == "llamacpp" and find_spec("llama_cpp") is None,
+    "llamacpp": llamacpp,
+    "missingLlamaCpp": llamacpp and find_spec("llama_cpp") is None,
     "hasDefault": config.llm_provider.lower() in PROVIDER_DEFAULT_MODELS,
     "explicitOnly": config.llm_provider.lower() == "litellmrouter" or is_custom_llm_provider(config.llm_provider),
     "overrides": overrides,
